@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.79 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.80 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.79"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.80"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -53,16 +53,20 @@ function onOpen() {
     .addItem("📅 Monitor by Date Range", "openDateRangeDialog")
     .addItem("📊 Dashboard", "openDashboard")
     .addItem("🔁 Recategorize Saved Transactions", "recategorizeAllTransactionsPrompt")
+    .addItem("✂️ Split Transaction", "openSplitDialog")   // v1.1.80
     .addItem("📬 Send Daily Summary Now", "sendDailySummaryNow")
     .addItem("🗓️ Send Monthly Summary Now", "sendMonthlySummaryNow")
     .addItem("📈 Refresh Investments", "refreshInvestmentsNow")
     .addItem("➕ Add Balance or Deposit", "openValuationDialog")
     .addItem("📋 Paste Broker Positions", "openPortfolioPasteDialog")   // v1.1.48
+    .addItem("🔗 Connect IBKR", "openIbkrDialog")   // v1.1.80
     .addItem("🙈 Show / Hide Settings Tabs", "toggleSettingsTabs")
     .addItem("⚙️ View Config", "viewConfig")
     .addSeparator()
     .addItem("🗑️ Reset System", "resetSystem")
     .addToUi();
+  // v1.1.80: a run cut off at 6 minutes left its sheets protected (warning only) — removed once it is surely over
+  removeRunProtections(RUN_PROTECTION_STALE_MS);
 }
 
 /**
@@ -113,7 +117,7 @@ const DEFERRABLE_STEPS = ['sort', 'recategorize', 'investments'];
 let RUN_STARTED_AT = 0;
 let runClock = () => Date.now();   // replaceable in tests
 
-function withRunLock(fn) {
+function withRunLock(fn, opts) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) {
     Logger.log("Another run is in progress — skipped.");
@@ -122,15 +126,80 @@ function withRunLock(fn) {
   }
   RUN_STARTED_AT = runClock();   // v1.1.36
   RUN_LOCK_ALERTS = [];          // v1.1.77
+  const guarded = !!(opts && opts.protect);   // v1.1.80
   try {
+    if (guarded) protectSheetsForRun();
     return fn();
   } finally {
+    if (guarded) unprotectSheetsAfterRun();
     if (PROGRESS_TOAST_OPEN) safeToast("Finished.", "📊 Financial Tracker", 3);   // v1.1.33
     lock.releaseLock();
     const alerts = RUN_LOCK_ALERTS;
     RUN_LOCK_ALERTS = null;
     alerts.forEach(message => safeAlert(message, true));
   }
+}
+
+/**
+ * v1.1.80 (requested): the sheets where an edit during a run loses or misplaces data are protected while it runs:
+ * rows typed in Bank Transfers / Incoming Transfers after the run imported them are wiped when it rebuilds those
+ * sheets, a row inserted or deleted in Transactions shifts the rows it writes categories to by number, and a row typed
+ * at the end of the Investment Ledger can be overwritten by the rows the run adds. Only those four: protecting every
+ * sheet the run rewrites, one by one, was slow (reported), and an edit in a Raw_ sheet, the Dashboard or Holdings is
+ * lost with or without a run (they are rebuilt). An owner can always edit a protected sheet, so it is WARNING-ONLY:
+ * Sheets asks before an edit (to confirm in the real sheet that the owner gets the warning too). Only protections
+ * marked as the tracker's are ever changed or removed; a sheet you protected yourself is skipped. The run removes the
+ * protections it made directly (no going through the sheets). A run cut off at 6 minutes leaves its protection: the
+ * next run removes it (it holds the lock, so no run of ours is on), and opening the sheet removes one older than
+ * RUN_PROTECTION_STALE_MS.
+ */
+const RUN_PROTECTION_MARK = 'Financial Tracker is updating this sheet';
+const RUN_PROTECTION_STALE_MS = 7 * 60 * 1000;   // Apps Script stops a run at 6 minutes
+// a function: INCOMING_SHEET and INVESTMENT_LEDGER_SHEET are defined in files loaded after this one
+function runProtectedSheets() { return [TRANSACTIONS_SHEET, 'Bank Transfers', INCOMING_SHEET, INVESTMENT_LEDGER_SHEET]; }
+let RUN_PROTECTIONS = [];
+function isRunProtectionOfOurs(p) { return String(p.getDescription() || '').indexOf(RUN_PROTECTION_MARK) === 0; }
+function protectSheetsForRun() {
+  const started = Date.now();
+  RUN_PROTECTIONS = [];
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const description = RUN_PROTECTION_MARK + ' — edits now may be lost; wait for it to finish · ' + new Date().toISOString();
+    runProtectedSheets().forEach(name => {
+      const sheet = ss.getSheetByName(name);
+      if (!sheet) return;
+      let yours = false;
+      sheet.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(p => {
+        if (isRunProtectionOfOurs(p)) p.remove();   // left by a run that is over: this one holds the lock
+        else yours = true;
+      });
+      if (yours) return;                           // a protection of yours: left alone
+      RUN_PROTECTIONS.push(sheet.protect().setDescription(description).setWarningOnly(true));
+    });
+  } catch (error) { Logger.log('Could not protect the sheets for the run: ' + error); }   // never stops a run
+  Logger.log('⏱ protect: ' + Math.round((Date.now() - started) / 1000) + ' s');
+}
+function unprotectSheetsAfterRun() {
+  const started = Date.now();
+  RUN_PROTECTIONS.forEach(p => { try { p.remove(); } catch (error) { Logger.log('Could not remove the run protection: ' + error); } });
+  RUN_PROTECTIONS = [];
+  Logger.log('⏱ unprotect: ' + Math.round((Date.now() - started) / 1000) + ' s');
+}
+/** On opening the sheet: the tracker's run protections older than `minAgeMs` (a run cut off at 6 minutes) are removed. */
+function removeRunProtections(minAgeMs) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    runProtectedSheets().forEach(name => {
+      const sheet = ss.getSheetByName(name);
+      if (!sheet) return;
+      sheet.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(p => {
+        if (!isRunProtectionOfOurs(p)) return;
+        const at = Date.parse((String(p.getDescription()).match(/· (\S+)$/) || [])[1] || '');
+        if (minAgeMs && isFinite(at) && Date.now() - at < minAgeMs) return;
+        p.remove();
+      });
+    });
+  } catch (error) { Logger.log('Could not remove the run protection: ' + error); }
 }
 
 /**
@@ -1046,7 +1115,8 @@ function runGmailMonitorCore(search, config) {
       // recategorize, the snapshot was never taken, and the next email had no daily change.
       ["investments", () => {
         safeToast("Updating investments...", "📊 Financial Tracker", -1);
-        investments = runInvestmentsStep(search.range);
+        // v1.1.80: IBKR's report was requested as the run started; here it waits a little more at most
+        investments = runInvestmentsStep(search.range, { ibkrWaits: IBKR_RUN_WAITS_MS });
         styleInvestmentSheets();   // v1.1.43: only these — the full styling runs with recategorize
       }],
       ["recategorize", () => {
@@ -1075,7 +1145,9 @@ function runGmailMonitorCore(search, config) {
     steps.forEach(([name, fn]) => {
       // v1.1.43: a stopped run leaves the heavy steps to the run that completes the range; and no step starts late
       if (stopped && DEFERRABLE_STEPS.indexOf(name) !== -1) { deferred.push(name); return; }
-      if (runClock() - (RUN_STARTED_AT || runClock()) > RUN_STEPS_DEADLINE_MS) { deferred.push(name); return; }
+      // v1.1.80: "open Dashboard" only selects a sheet (instant) — left for later it made the summary of a complete
+      // run say "run it again" (reported: the 6 AM run of Nov 4 ended at 5 min 7 s with every sheet up to date)
+      if (name !== 'open Dashboard' && runClock() - (RUN_STARTED_AT || runClock()) > RUN_STEPS_DEADLINE_MS) { deferred.push(name); return; }
       inProgress.step = name;
       recordLastRun(inProgress);
       const started = Date.now();
@@ -1132,9 +1204,10 @@ function buildRunSummary(r) {
   const inv = r.investments;   // v1.1.29
   if (inv && (inv.parsed || inv.deposits || inv.unparsed || inv.saved)) {
     lines.push("📈 Investments: " + inv.saved + " new ledger row(s) (" + inv.parsed + " from broker emails, " +
-      inv.deposits + " deposit(s) from bank transfers) · duplicates " + inv.duplicates);
+      inv.deposits + " deposit(s) from bank transfers" + (inv.ibkr ? ", " + inv.ibkr.saved + " from IBKR" : "") + ") · duplicates " + inv.duplicates);
     if (inv.unparsed) lines.push("⚠️ Broker emails not read: " + inv.unparsed + " — left UNREAD; details in View > Executions");
   }
+  if (inv && inv.ibkr) ibkrRunLine(inv.ibkr).forEach(l => lines.push(l));   // v1.1.80
   if (inv && inv.warnings && inv.warnings.length) lines.push("⚠️ Holdings: " + inv.warnings.join(" · "));
   const rd = r.rides;   // v1.1.67
   if (rd && (rd.holds || rd.adjusted || rd.charged || rd.unmatched)) {
@@ -1200,6 +1273,8 @@ function runGmailMonitor() {
       if (!config) return;
       Logger.log("🔄 Starting Gmail Monitor... (" + SCRIPT_VERSION + ")");
       Logger.log("Tracking banks: " + JSON.stringify(config.banksToTrack));
+      // v1.1.80: IBKR builds its report while the emails are searched and read; the investments step collects it
+      requestIbkrReport();
       safeToast("Searching Gmail...", "📊 Financial Tracker", -1);
       const win = computeDailyWindow(new Date());
       const search = searchTransactionEmailsByDateRange(win.startStr, win.endStr, config.banksToTrack);
@@ -1208,7 +1283,7 @@ function runGmailMonitor() {
       Logger.log("❌ Error in Gmail Monitor: " + error);
       safeAlert("❌ Error: " + error.toString());
     }
-  });
+  }, { protect: true });   // v1.1.80: the sheets it rewrites warn before an edit
 }
 
 
@@ -1327,6 +1402,7 @@ function runGmailMonitorForDateRange(startDate, endDate) {
       const config = requireConfig();
       if (!config) return;
       Logger.log("🔄 Starting Gmail Monitor for range " + startDate + " to " + endDate + "... (" + SCRIPT_VERSION + ")");
+      requestIbkrReport();   // v1.1.80: as in runGmailMonitor
       safeToast("Searching Gmail for " + startDate + " to " + endDate + "...", "📊 Financial Tracker", -1);
       const search = searchTransactionEmailsByDateRange(startDate, endDate, config.banksToTrack);
       runGmailMonitorCore(search, config);
@@ -1334,7 +1410,7 @@ function runGmailMonitorForDateRange(startDate, endDate) {
       Logger.log("❌ Error in date-range monitor: " + error);
       safeAlert("❌ Error: " + error.toString());
     }
-  });
+  }, { protect: true });   // v1.1.80: the sheets it rewrites warn before an edit
 }
 
 
@@ -1369,7 +1445,7 @@ function recategorizeAllTransactionsPrompt() {
     } catch (error) {
       safeAlert("❌ Error: " + error.toString());
     }
-  });
+  }, { protect: true });   // v1.1.80: the sheets it rewrites warn before an edit
 }
 
 function viewConfig() {
@@ -2002,7 +2078,8 @@ function categorizeTransaction(text) {
  * Rule or by hand): a bank's own tax-and-commission row, a loan installment, or a deposit to a broker listed in
  * Investment Accounts (`investmentKeywords`: their deposit keywords). '' when it is none of them.
  */
-const TRANSFER_FEE_RE = /\bimpuestos?\s+y\s+comisi[óo]n/i;
+// v1.1.80: also BANESCO's statement rows — the 0.15% tax (Ley 288-04) and the interest withheld — so Recategorize keeps them
+const TRANSFER_FEE_RE = /\bimpuestos?\s+y\s+comisi[óo]n|\bLey\s*288-?04\b|\bretenci[óo]n\s+de\s+intereses\b/i;
 const LOAN_PAYMENT_RE = /^\s*pago de pr[ée]stamo\b/i;
 function autoTransferCategory(text, investmentKeywords) {
   const t = String(text || '');
@@ -2054,10 +2131,12 @@ function isFixedCategory(category) {
   return !!(DEFAULT_CATEGORIES[category] && DEFAULT_CATEGORIES[category].fixed);
 }
 
-/** v1.1.70: categories that are never spending: Exclude and Investments & savings (case and spaces ignored). */
+/** v1.1.70: categories that are never spending: Exclude and Investments & savings (case and spaces ignored).
+ *  v1.1.80: and Split — a row shared among categories, whose parts below it count instead (11_split.gs). */
+const SPLIT_CATEGORY = 'Split';
 function isReservedCategory(category) {
   const c = String(category === null || category === undefined ? '' : category).trim().toUpperCase();
-  return c === EXCLUDE_CATEGORY.toUpperCase() || c === INVESTMENT_CATEGORY.toUpperCase();
+  return c === EXCLUDE_CATEGORY.toUpperCase() || c === INVESTMENT_CATEGORY.toUpperCase() || c === SPLIT_CATEGORY.toUpperCase();
 }
 /** v1.1.70: a row with this category counts as spending (given a spending Type): set, and not a reserved one. */
 function isSpendingCategory(category) {
@@ -2185,6 +2264,9 @@ const EXCLUDE_CATEGORY = 'Exclude';
  */
 const EXCLUDE_COLOR = ['#F3F4F6', '#4B5563'];   // #6B7280 was 4.39:1 — below WCAG AA (caught by v128 test)
 const INVESTMENT_COLOR = ['#ECFDF5', '#065F46'];   // v1.1.70
+// v1.1.80: the row a split leaves (its parts count) — dark, unlike every category chip. Only in the data sheets
+// (dataSheetRules), never in categoryPalette: that also feeds the Custom Rules dropdown, and a rule can't split.
+const SPLIT_COLOR = ['#475569', '#FFFFFF'];
 const CUSTOM_CATEGORY_COLORS = [
   ['#CFFAFE', '#0E7490'], ['#FAE8FF', '#A21CAF'], ['#D1FAE5', '#047857'], ['#FEF3C7', '#92400E'], ['#FCE7F3', '#9D174D']
 ];
@@ -2237,7 +2319,7 @@ function getCustomCategoryNames(userEmail) {
  *              Transferencia ("<Nombre>, ¡Transferencia exitosa!"): HTML only
  *              (empty plain part); real sample seen in v1.1.66, see
  *              extractLAFISETransferTransactions().
- *   BANESCO  — notificaciones@banesco.com.do
+ *   BANESCO  — notificaciones@banesco.com.do; transfers also from canalesdigitales@banesco.com.do (v1.1.80)
  *              Consumo, approved ("Alerta de Consumo Banesco RD"): one
  *              sentence — "...consumo de RD$ 2,640.00, en MERCHANT y su
  *              estado es aprobada." Merchant comes AFTER the amount here,
@@ -2307,7 +2389,10 @@ const BANK_PATTERNS = {
     name: 'BANESCO',
     fromDomain: 'banesco.com.do',
     // v1.1.51: the monthly savings statement (a PDF) — Banesco doesn't notify most incoming transfers
-    searchQuery: 'from:notificaciones@banesco.com.do OR from:estadodecuenta@banesco.com.do',
+    // v1.1.80: transfers also come from canalesdigitales@ ("Hola <name> - Transferencia enviada"); that address runs on a
+    // mailing platform, so only its transfer emails are searched
+    searchQuery: 'from:notificaciones@banesco.com.do OR from:estadodecuenta@banesco.com.do' +
+      ' OR (from:canalesdigitales@banesco.com.do subject:transferencia)',
     extractors: { consumo: extractBANESCOConsumoTransactions, transfer: extractBANESCOTransferTransactions,
       incoming: extractBANESCOIncomingTransactions },   // v1.1.62: "Notificación de Transferencia Recibida"
     statement: { subject: /ESTADO DE CUENTA DE AHORROS/i, parse: parseBanescoSavingsStatement },
@@ -2528,10 +2613,12 @@ const TYPE_SUBJECT_KEYWORDS = {
   // v1.1.51: money received. First: its body says "TRANSFERENCIA ... RECIBIDA" and "PAGOS AL INSTANTE", which are
   // Transfer keywords — without this, a received transfer would be read as one sent.
   'Incoming': ['TRANSFERENCIA ENTRANTE', 'PAGO AL INSTANTE RECIBIDO',   // v1.1.61: Scotiabank
-    'NOTIFICACIÓN DE TRANSFERENCIA RECIBIDA', 'NOTIFICACION DE TRANSFERENCIA RECIBIDA'],   // v1.1.62: BANESCO
+    'NOTIFICACIÓN DE TRANSFERENCIA RECIBIDA', 'NOTIFICACION DE TRANSFERENCIA RECIBIDA',   // v1.1.62: BANESCO
+    '- TRANSFERENCIA RECIBIDA'],   // v1.1.80: BANESCO's new template, "Hola <name> - Transferencia recibida" (no sample yet)
   'Transfer': [
     '¡TRANSFERENCIA EXITOSA!',              // LAFISE
     'NOTIFICACIÓN DE TRANSFERENCIA REALIZADA', 'NOTIFICACION DE TRANSFERENCIA REALIZADA', // BANESCO
+    '- TRANSFERENCIA ENVIADA',                // BANESCO's new template, "Hola <name> - Transferencia enviada" (v1.1.80)
     'TRANSACCIONES ENTRE MIS PRODUCTOS',    // BHD
     'TRANSACCIÓN INTERBANCARIA', 'TRANSACCION INTERBANCARIA',   // BDI (v1.1.60)
     'AVISO DE TRANSFERENCIA',                 // LAFISE online banking, to another bank (v1.1.63)
@@ -3220,14 +3307,21 @@ function extractBANESCOConsumoTransactions(text) {
  * just for the description/record.
  */
 function extractBANESCOTransferTransactions(text) {
-  const re = /Monto:\s*(?:RD|DOP|USD|US\$|EUR|COP)?\s*\$?\s*([\d,]+\.?\d*)[\s\S]*?Nombre del Beneficiario:\s*([^\n]+)/gi;
+  // v1.1.80: the new template (canalesdigitales@) writes the currency AFTER the amount ("Monto: 12,345.67DOP"), and a
+  // field can be empty ("Banco Beneficiario:" ⏎), so a label's value never continues on the next line
+  const re = /Monto:\s*(?:RD|DOP|USD|US\$|EUR|COP)?\s*\$?\s*([\d,]+\.?\d*)[ \t]*(RD\$|US\$|DOP|USD|EUR)?[\s\S]*?Nombre del Beneficiario:[ \t*]*([^\n]*)/gi;
   const results = [];
   let m;
   while ((m = re.exec(text)) !== null) {
+    const after = text.substring(m.index, m.index + 800);
     // v1.1.23: the bank's own unique id ("No. Referencia: E000073.A1195451") — the same
     // transfer notice arrived twice in one thread, with identical content.
-    const refM = text.substring(m.index, m.index + 800).match(/No\.?\s*Referencia:\s*([A-Za-z0-9.\-]{4,40})/i);
-    results.push({ merchant: m[2].trim().substring(0, 50), amount: parseFloat(m[1].replace(/,/g, '')), currency: detectCurrencyFromMatch(m[0]), context: m[0].replace(/\s+/g, ' ').trim(), ref: refM ? refM[1] : '' });
+    const refM = after.match(/No\.?\s*Referencia:\s*([A-Za-z0-9.\-]{4,40})/i);
+    let name = flatText(m[3]);
+    if (!name) name = flatText((after.match(/Concepto:[ \t*]*LBTR[ \t]+([^\n]+)/i) || [])[1] || '');   // v1.1.80
+    if (!name) name = 'Transferencia Banesco' + (refM ? ' (ref: ' + refM[1] + ')' : '');
+    results.push({ merchant: name.substring(0, 50), amount: parseFloat(m[1].replace(/,/g, '')),
+      currency: m[2] ? moneyCurrency(m[2]) : detectCurrencyFromMatch(m[0]), context: m[0].replace(/\s+/g, ' ').trim(), ref: refM ? refM[1] : '' });
   }
   return results;
 }
@@ -3756,7 +3850,7 @@ function parseBanescoSavingsStatement(text) {
   const flat = raw.replace(/(?:RD|US)\$\s?(?=-?\d)/g, '');
   const num = s => Number(String(s).replace(/,/g, ''));
   const total = re => { const m = flat.match(re); return m ? num(m[1]) : null; };
-  const out = { holder: '', currency: currency, rows: [], incoming: [], problems: [] };
+  const out = { holder: '', currency: currency, rows: [], incoming: [], outgoing: [], problems: [] };
   const opening = total(/Balance mes anterior:?\s*(-?[\d,]+\.\d{2})/i), closing = total(/Balance al corte:?\s*(-?[\d,]+\.\d{2})/i);
   const credits = total(/Cr[ée]ditos del mes:?\s*([\d,]+\.\d{2})/i), debits = total(/D[ée]bitos del mes:?\s*([\d,]+\.\d{2})/i);
   const holder = flat.match(/(?:Enero|Febrero|Marzo|Abril|Mayo|Junio|Julio|Agosto|Septiembre|Octubre|Noviembre|Diciembre)\s+\d{4}\s+([A-ZÁÉÍÓÚÑÜ][A-ZÁÉÍÓÚÑÜ .]{4,}?)\s+Cuenta/i)
@@ -3795,6 +3889,50 @@ function parseBanescoSavingsStatement(text) {
     out.incoming.push({ day: r.day, amount: r.amount, balance: r.balance, currency: out.currency, description: r.description,
       merchant: name || (ach ? 'ACH transfer (sender not in the statement)' : r.description), own: own });
   });
+  out.outgoing = banescoStatementDebits(out, flat);
+  return out;
+}
+
+/**
+ * v1.1.80: the statement's DEBITS (reported: in October 2026 Banesco emailed 3 of ~15 transfers sent, and only credits
+ * were read). Each is a Transfer — to the holder, Exclude; "Pago Tdc <card>" a Card Payment, the card shown by its last 4
+ * only; interest withheld, Bank fees & taxes (TRANSFER_FEE_RE, which Recategorize reads too). The 0.15% tax (Ley 288-04: one row of cents after each
+ * transfer) is ONE row per statement, at the cut date. A debit already notified — by email, or typed in Bank Transfers —
+ * is recognized when saved (findStatementPair, 04_sheetsWriter.gs).
+ */
+const BANESCO_TAX_RE = /\bLey\s*288-?04\b/i;
+const BANESCO_CARD_PAYMENT_RE = /^Pago\s+(?:TDC|TC|Tarjeta)\b/i;
+const STATEMENT_MONTHS = { ENE: 1, FEB: 2, MAR: 3, ABR: 4, MAY: 5, JUN: 6, JUL: 7, AGO: 8, SEP: 9, SEPT: 9, OCT: 10, NOV: 11, DIC: 12 };
+function banescoStatementDebits(parsed, flat) {
+  const debits = parsed.rows.filter(r => r.direction === 'debit');
+  const holderKey = parsed.holder ? normalizedWords(parsed.holder).slice(0, 2).join(' ') : '';
+  const out = [];
+  let tax = 0;
+  debits.forEach(r => {
+    const d = r.description;
+    if (BANESCO_TAX_RE.test(d)) { tax += r.amount; return; }
+    const base = { day: r.day, amount: r.amount, balance: r.balance, currency: parsed.currency, description: d, own: false };
+    if (BANESCO_CARD_PAYMENT_RE.test(d)) {
+      const last4 = (d.replace(/\D/g, '').match(/(\d{4})$/) || [])[1];
+      const masked = 'Pago TDC' + (last4 ? ' ****' + last4 : '');
+      out.push(Object.assign(base, { type: 'Card Payment', merchant: masked, description: masked, category: EXCLUDE_CATEGORY }));
+      return;
+    }
+    if (TRANSFER_FEE_RE.test(d)) { out.push(Object.assign(base, { type: 'Transfer', merchant: d, category: autoTransferCategory(d, []) })); return; }
+    const lbtr = /^LBTR\b/i.test(d);
+    const name = lbtr ? d.replace(/^LBTR\s+/i, '').trim() : '';
+    const own = !!parsed.holder && ((lbtr && sameHolder(name, parsed.holder)) ||
+      (holderKey.length > 3 && (' ' + normalizedWords(d).join(' ') + ' ').indexOf(' ' + holderKey + ' ') !== -1));
+    out.push(Object.assign(base, { type: 'Transfer', merchant: name || d, category: own ? EXCLUDE_CATEGORY : '', own: own }));
+  });
+  if (tax > 0) {
+    // "Fecha de Corte: 30/SEP/2026" in the real September 2026 statement; "Fecha al corte:" in the August layout
+    const cut = flat.match(/Fecha (?:al|de) corte:?\s*(\d{1,2})\/([A-Za-z]{3,4}|\d{1,2})\/(\d{4})/i);
+    const month = cut ? (STATEMENT_MONTHS[cut[2].toUpperCase()] || Number(cut[2]) || 0) : 0;
+    const day = month ? cut[3] + '-' + String(month).padStart(2, '0') + '-' + cut[1].padStart(2, '0') : parsed.rows[parsed.rows.length - 1].day;
+    out.push({ day: day, amount: Math.round(tax * 100) / 100, balance: 0, currency: parsed.currency, description: 'Imp. Art. 12 Ley 288-04',
+      type: 'Transfer', merchant: 'Impuesto 0.15% (Ley 288-04)', category: autoTransferCategory('Ley 288-04', []), own: false, tax: true });
+  }
   return out;
 }
 
@@ -3992,7 +4130,8 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
       ['Transaction', 'Card Payment', 'Cashback'].map(t => items.filter(i => i.type === t).length + ' ' + t).join(', '));
     return { items: items, status: items.length ? 'ok' : 'filtered' };
   }
-  if (!parsed.incoming.length) return { items: [], status: 'filtered' };   // nothing received by transfer this month
+  const outgoing = parsed.outgoing || [];
+  if (!parsed.incoming.length && !outgoing.length) return { items: [], status: 'filtered' };   // no movement this month
   const items = parsed.incoming.map(x => {
     let category = findCustomRuleOverride(x.merchant, rawCustomRules);
     if (x.own) category = EXCLUDE_CATEGORY;
@@ -4004,7 +4143,21 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
       // v1.1.55: the row itself, not its position — positions moved once every credit was taken
       messageId: baseMessageId + '_' + x.day.replace(/-/g, '') + '-' + Math.round(x.amount * 100) + '-' + Math.round(x.balance * 100) };
   });
-  Logger.log('Statement read | ' + bank + ' | ' + parsed.rows.length + ' rows, ' + items.length + ' incoming transfer(s)');
+  const received = items.length;
+  // v1.1.80: the debits — "OUT" in the reference keeps them apart from the credits and from card statements' rows
+  outgoing.forEach(x => {
+    let category = x.category;
+    if (!category) category = findCustomRuleOverride(x.merchant, rawCustomRules) || findCustomRuleOverride(x.description, rawCustomRules) ||
+      autoTransferCategory(x.merchant, []);
+    const p = x.day.split('-').map(Number);
+    const key = x.tax ? 'TAX:' + x.day + ':' + x.amount.toFixed(2) : x.day + ':' + x.amount.toFixed(2) + ':' + x.balance.toFixed(2);
+    items.push({ date: new Date(p[0], p[1] - 1, p[2], 12), bank: bank, merchant: x.merchant, amount: x.amount, currency: x.currency,
+      category: category || '', type: x.type, description: x.own ? x.merchant + OWN_ACCOUNT_SUFFIX : x.merchant,
+      reversal: false, timeKey: '', txRef: bank + ':STMT:OUT:' + key, subject: subject, timestamp: new Date().toISOString(),
+      isCredit: false, isCashback: false, messageId: baseMessageId + '_out-' + key.replace(/[:.]/g, '-') });
+  });
+  Logger.log('Statement read | ' + bank + ' | ' + parsed.rows.length + ' rows, ' + received + ' incoming transfer(s), ' +
+    outgoing.length + ' debit(s)');
   return { items: items, status: 'ok' };
 }
 
@@ -4391,7 +4544,8 @@ function extractSCOTIABANKTransferTransactions(text) {
 function extractBANESCOIncomingTransactions(text) {
   const raw = String(text || '');
   const flat = flatText(raw);
-  const amt = flat.match(/Monto:\s*(RD\$|US\$|DOP|USD|EUR)?\s*([\d,]+\.\d{2})/i);
+  // v1.1.80: or the currency after the amount, as the new template writes it ("Monto: 15,000.00DOP")
+  const amt = flat.match(/Monto:\s*(RD\$|US\$|DOP|USD|EUR)?\s*([\d,]+\.\d{2})\s*(RD\$|US\$|DOP|USD|EUR)?(?![A-Za-z])/i);
   if (!amt) return [];
   // each field is on its own line, as in the email sent ("Nombre del Beneficiario: X" ⏎ "Concepto: …")
   const field = re => { const m = raw.match(re); return m ? flatText(m[1]) : ''; };
@@ -4401,7 +4555,7 @@ function extractBANESCOIncomingTransactions(text) {
   const fromBank = field(/Banco (?:Ordenante|Origen|Emisor|Remitente):[ \t*]*([^\n]+)/i);
   const ref = (flat.match(/No\.?\s*Referencia:\s*([A-Za-z0-9.\-]{4,40})/i) || [])[1] || '';
   const merchant = sender || ('Transferencia recibida' + (fromBank ? ' desde ' + fromBank : ''));
-  return [{ amount: moneyNumber(amt[2]), currency: amt[1] ? moneyCurrency(amt[1]) : 'DOP', merchant: merchant.substring(0, 50),
+  return [{ amount: moneyNumber(amt[2]), currency: moneyCurrency(amt[1] || amt[3]), merchant: merchant.substring(0, 50),
     own: !!(sender && beneficiary && sameHolder(sender, beneficiary)), ref: ref ? 'IN:' + ref : '', context: 'incoming transfer' }];
 }
 
@@ -4580,7 +4734,27 @@ const CANONICAL_SHEET_ORDER = [
 // it's edited often, and the summary emails link to it (a hidden sheet can't be opened from a link).
 const SETTINGS_TABS = ["Investment Accounts", "Configuration", "Categories"];
 
-/** v1.1.37: hides the settings tabs, or shows them again if any is hidden. Never done automatically. */
+/**
+ * v1.1.80 (requested): sheets that only keep data or settings and are rarely opened — the Raw_<BANK> sheets, Portfolio
+ * History, Investment Accounts, Configuration and Categories — are hidden at the end of every recategorize. Hidden, they
+ * are still read, rebuilt and styled as before; one shown by hand (🙈 Show / Hide Settings Tabs, the sheet list, or
+ * opened from 📘 Start here) is hidden again by the next recategorize. Visible: Custom Rules (edited often; the emails
+ * link to it) and the Investment Ledger (edited by hand at times; Holdings sends you there; its problem rows are marked
+ * in it).
+ */
+// the settings tabs of 🙈 Show / Hide Settings Tabs, and Portfolio History (a literal: HISTORY_SHEET is defined in a
+// file loaded after this one)
+const AUTO_HIDDEN_SHEETS = SETTINGS_TABS.concat(['Portfolio History']);
+function hideStorageSheets() {
+  SpreadsheetApp.getActiveSpreadsheet().getSheets().forEach(sheet => {
+    const name = sheet.getName();
+    if ((name.indexOf('Raw_') !== 0 && AUTO_HIDDEN_SHEETS.indexOf(name) === -1) || sheet.isSheetHidden()) return;
+    try { sheet.hideSheet(); } catch (error) { Logger.log('Could not hide ' + sheet.getName() + ': ' + error); }
+  });
+}
+
+/** v1.1.37: hides the settings tabs, or shows them again if any is hidden. v1.1.80: they are also
+ * hidden again by every recategorize (hideStorageSheets). */
 function toggleSettingsTabs() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tabs = SETTINGS_TABS.map(n => ss.getSheetByName(n)).filter(Boolean);
@@ -4710,18 +4884,60 @@ function getOrCreateTransfersSheet(name) {
  * `max`. autoResizeColumns() fits text tightly, so `pad` leaves room for the
  * filter button in the header. Hidden columns are left alone.
  */
+// v1.1.80: the sheets whose styling sets every column back to a base width on every run (styleLedgerSheet,
+// styleHistorySheet, styleAccountsSheet): they get the fitted widths back after it. A test checks this list against
+// what the styling does.
+function widthsResetByStyle() { return [INVESTMENT_LEDGER_SHEET, HISTORY_SHEET, INVESTMENT_ACCOUNTS_SHEET]; }
+
 function autoFitColumns(sheet, options) {
   const o = Object.assign({ min: 60, max: 420, pad: 24 }, options || {});
   const lastCol = sheet.getLastColumn();
-  if (lastCol < 1 || sheet.getLastRow() < 1) return;
-  for (let c = 1; c <= lastCol; c++) {
-    if (sheet.isColumnHiddenByUser(c)) continue;
-    const before = sheet.getColumnWidth(c);
-    sheet.autoResizeColumns(c, 1);
-    const fitted = sheet.getColumnWidth(c) + o.pad;
-    // the cap only limits automatic growth — a width you set by hand is never reduced
-    sheet.setColumnWidth(c, Math.max(before, Math.min(o.max, Math.max(o.min, fitted))));
+  const lastRow = sheet.getLastRow();
+  if (lastCol < 1 || lastRow < 1) return;
+  // v1.1.80: only when needed, and decided without asking Sheets for each column. Manual Recategorizes of Nov 4:
+  // "column widths" 55 s column by column, the same in one pass per sheet, and still 44 s when no sheet needed a fit —
+  // reading every column's width and whether it is hidden (some 300 calls) was the cost, not the fit. Now one read of
+  // the sheet's text decides: it is fitted only when a column's longest text grew or the sheet is a new one (another
+  // id: made again). What the last fit saw is kept in the script properties (COLUMN_FIT:<sheet>). A width you set by
+  // hand is kept (never reduced when fitting, untouched otherwise).
+  const text = sheet.getRange(1, 1, lastRow, lastCol).getDisplayValues();
+  const lens = [];
+  for (let c = 1; c <= lastCol; c++) lens[c] = 0;
+  text.forEach(r => { for (let c = 1; c <= lastCol; c++) { const n = String(r[c - 1]).length; if (n > lens[c]) lens[c] = n; } });
+  const props = PropertiesService.getScriptProperties();
+  const key = 'COLUMN_FIT:' + sheet.getName();
+  let last = null;
+  try { last = JSON.parse(props.getProperty(key) || 'null'); } catch (error) { last = null; }
+  const known = last && last.id === sheet.getSheetId() && last.cols;
+  const grown = known ? lens.findIndex((n, c) => c >= 1 && !(last.cols[c] && n <= last.cols[c].len)) : -1;
+  if (known && grown === -1) {
+    // nothing wider: only a sheet whose styling just set its base widths gets the fitted ones back (writes, no reads)
+    if (widthsResetByStyle().indexOf(sheet.getName()) !== -1) {
+      Object.keys(last.cols).forEach(c => { if (last.cols[c].width) sheet.setColumnWidth(Number(c), last.cols[c].width); });
+    }
+    return;
   }
+  Logger.log('↔ Column widths fitted: ' + sheet.getName() + ' (' + (!last ? 'first fit' : !known ? 'a new sheet' : 'longer text') + ')');
+  // in one pass: every width read first, one fit per run of visible columns, then every width set — each read after a
+  // write makes Sheets apply the pending changes
+  const cols = [];
+  for (let c = 1; c <= lastCol; c++) if (!sheet.isColumnHiddenByUser(c)) cols.push({ c: c, before: sheet.getColumnWidth(c) });
+  for (let i = 0; i < cols.length;) {
+    let j = i;
+    while (j + 1 < cols.length && cols[j + 1].c === cols[j].c + 1) j++;
+    sheet.autoResizeColumns(cols[i].c, cols[j].c - cols[i].c + 1);
+    i = j + 1;
+  }
+  cols.forEach(x => { x.fitted = sheet.getColumnWidth(x.c) + o.pad; });
+  const seen = { id: sheet.getSheetId(), cols: {} };
+  for (let c = 1; c <= lastCol; c++) seen.cols[c] = { len: lens[c] };   // hidden columns too: no width of theirs is set
+  // the cap only limits automatic growth — a width you set by hand is never reduced
+  cols.forEach(x => {
+    const width = Math.max(x.before, Math.min(o.max, Math.max(o.min, x.fitted)));
+    sheet.setColumnWidth(x.c, width);
+    seen.cols[x.c].width = width;
+  });
+  try { props.setProperty(key, JSON.stringify(seen)); } catch (error) { /* only saves time next run */ }
 }
 
 /**
@@ -4780,6 +4996,8 @@ function dataSheetRules(sheet, L, palette) {
   if (noCategory) rules.push(rule().whenFormulaSatisfied(noCategory).setBackground(SHEET_THEME.attention).setRanges([all]).build());
   palette.forEach(p => rules.push(rule().whenTextEqualTo(p.name).setBackground(p.bg).setFontColor(p.fg)
     .setRanges([col(L.category)]).build()));
+  rules.push(rule().whenTextEqualTo(SPLIT_CATEGORY).setBackground(SPLIT_COLOR[0]).setFontColor(SPLIT_COLOR[1])   // v1.1.80
+    .setRanges([col(L.category)]).build());
   if (L.type && L.transfersOnlyWhenType) {
     Object.keys(TYPE_COLORS).forEach(t => rules.push(rule().whenTextEqualTo(t).setBackground(TYPE_COLORS[t][0])
       .setFontColor(TYPE_COLORS[t][1]).setRanges([col(L.type)]).build()));
@@ -5005,8 +5223,21 @@ function dayNumber(date) {
 }
 /** The closest unpaired credit of the other kind (statement ↔ notified) for this one, or null. */
 function findIncomingPair(index, key, day, statement) {
+  return findStatementPair(index.incoming, key, day, statement);
+}
+/**
+ * v1.1.80: the same for money SENT — a BANESCO statement debit ("…:STMT:OUT:…") and a notified one (its email, or a row
+ * typed in Bank Transfers) of the same bank, currency and amount, at most STATEMENT_MATCH_DAYS apart. A card payment
+ * counts as sent, too: typed by hand it is a Transfer, in the statement a Card Payment.
+ */
+const OUTGOING_PAIR_TYPES = { 'Transfer': true, 'Card Payment': true };
+function isStatementOutRef(ref) { return /:STMT:OUT:/.test(String(ref || '')); }
+function isOutgoingPairRow(type, amount, ref) {
+  return !!OUTGOING_PAIR_TYPES[type || ''] && Number(amount) > 0 && (isStatementOutRef(ref) || !isStatementRef(ref));
+}
+function findStatementPair(lists, key, day, statement) {
   let best = null;
-  (index.incoming[key] || []).forEach(e => {
+  ((lists || {})[key] || []).forEach(e => {
     if (e.paired || e.statement === statement || !(Math.abs(e.day - day) <= STATEMENT_MATCH_DAYS)) return;
     if (!best || Math.abs(e.day - day) < Math.abs(best.day - day)) best = e;
   });
@@ -5055,6 +5286,7 @@ function buildExistingIndex(values) {
   const legacyKeys = new Set();
   const refs = new Set();
   const incoming = {};
+  const outgoing = {};   // v1.1.80
   const card = {};
   for (let i = 1; i < values.length; i++) {
     const row = values[i];
@@ -5062,21 +5294,32 @@ function buildExistingIndex(values) {
     if (id) messageIds.add(String(id));
     else legacyKeys.add(legacyKey(row[TX_COL.DATE], row[TX_COL.BANK], row[TX_COL.AMOUNT]));
     if (row[TX_COL.TX_REF]) refs.add(String(row[TX_COL.TX_REF]));
+    if (isSplitPart(id)) continue;   // v1.1.80: a part of a split row is never a notice — the row it splits is
     if (row[TX_COL.TYPE] === 'Incoming' && row[TX_COL.DATE]) {
       const key = incomingKey(row[TX_COL.BANK], row[TX_COL.CURRENCY], row[TX_COL.AMOUNT]);
       (incoming[key] = incoming[key] || []).push({ day: dayNumber(row[TX_COL.DATE]), statement: isStatementRef(row[TX_COL.TX_REF]), paired: false });
     }
     const type = row[TX_COL.TYPE] || 'Transaction';
+    if (row[TX_COL.DATE] && isOutgoingPairRow(type, row[TX_COL.AMOUNT], row[TX_COL.TX_REF])) {   // v1.1.80
+      const key = incomingKey(row[TX_COL.BANK], row[TX_COL.CURRENCY], row[TX_COL.AMOUNT]);
+      (outgoing[key] = outgoing[key] || []).push({ day: dayNumber(row[TX_COL.DATE]), statement: isStatementOutRef(row[TX_COL.TX_REF]), paired: false });
+    }
     if (CARD_PAIR_TYPES[type] && row[TX_COL.DATE] && !String(row[TX_COL.DESCRIPTION] || '').endsWith(RIDE_HOLD_SUFFIX)) {
       const entry = cardPairEntry(row[TX_COL.DATE], row[TX_COL.CURRENCY], row[TX_COL.AMOUNT], row[TX_COL.MERCHANT], row[TX_COL.TX_REF]);
       addCardEntry({ card: card }, cardPairKey(row[TX_COL.BANK], type, row[TX_COL.AMOUNT]), entry);
     }
   }
-  const index = { messageIds: messageIds, legacyKeys: legacyKeys, refs: refs, incoming: incoming, card: card };
+  const index = { messageIds: messageIds, legacyKeys: legacyKeys, refs: refs, incoming: incoming, outgoing: outgoing, card: card };
   // both copies saved before v1.1.66: paired now, so neither is taken as the copy of a later credit
   Object.keys(incoming).forEach(key => incoming[key].forEach(e => {
     if (!e.statement || e.paired) return;
     const other = findIncomingPair(index, key, e.day, true);
+    if (other) { e.paired = true; other.paired = true; }
+  }));
+  // v1.1.80: the same for debits — a statement debit saved next to its notice (e.g. both typed and read) pairs here
+  Object.keys(outgoing).forEach(key => outgoing[key].forEach(e => {
+    if (!e.statement || e.paired) return;
+    const other = findStatementPair(outgoing, key, e.day, true);   // the notice of this statement debit
     if (other) { e.paired = true; other.paired = true; }
   }));
   return index;
@@ -5086,6 +5329,7 @@ function selectNewTransactions(transactions, index) {
   const fresh = [];
   let duplicates = 0;
   if (!index.incoming) index.incoming = {};
+  if (!index.outgoing) index.outgoing = {};   // v1.1.80
   if (!index.card) index.card = {};
   for (const t of transactions) {
     const id = t.messageId ? String(t.messageId) : '';
@@ -5108,6 +5352,18 @@ function selectNewTransactions(transactions, index) {
         continue;
       }
       (index.incoming[inKey] = index.incoming[inKey] || []).push({ day: day, statement: statement, paired: false });
+    }
+    if (isOutgoingPairRow(t.type, t.amount, ref)) {   // v1.1.80: a statement debit and its notice (email, typed row)
+      const oKey = incomingKey(t.bank, t.currency, t.amount), day = dayNumber(t.date), statement = isStatementOutRef(ref);
+      const pair = findStatementPair(index.outgoing, oKey, day, statement);
+      if (pair) {
+        pair.paired = true;
+        duplicates++;
+        Logger.log('Already saved from ' + (statement ? 'its notice' : 'the statement') + ': ' + t.bank + ' ' + (t.currency || 'DOP') + ' ' +
+          Number(t.amount).toFixed(2) + ' sent ' + normalizeDateForCompare(t.date) + ' — not saved twice');
+        continue;
+      }
+      (index.outgoing[oKey] = index.outgoing[oKey] || []).push({ day: day, statement: statement, paired: false });
     }
     if (CARD_PAIR_TYPES[t.type || 'Transaction']) {   // v1.1.72: a card statement's row and the alert of the same purchase
       const cKey = cardPairKey(t.bank, t.type || 'Transaction', t.amount), entry = cardPairEntry(t.date, t.currency, t.amount, t.merchant, ref);
@@ -5169,7 +5425,7 @@ function resolveReversals(transactions, existingValues) {
     });
     for (let r = 1; !orig && r < (existingValues || []).length; r++) {
       const row = existingValues[r];
-      if (used.has('s' + r) || isReversalRow(row[TX_COL.AMOUNT])) continue;
+      if (used.has('s' + r) || isReversalRow(row[TX_COL.AMOUNT]) || isSplitPart(row[TX_COL.MESSAGE_ID])) continue;   // v1.1.80: parts
       if (row[TX_COL.BANK] === t.bank && Math.abs(Number(row[TX_COL.AMOUNT]) - amount) < 0.005 &&
           normalizeDateForCompare(row[TX_COL.DATE]) === day) {
         orig = { merchant: row[TX_COL.MERCHANT], category: row[TX_COL.CATEGORY] };
@@ -5357,6 +5613,9 @@ function computeRecategorization(row, rawCustomRules, investmentKeywords) {
  */
 function recategorizeAllTransactions(userEmail) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
+  // v1.1.80: where its time goes (167 s in the 6 AM run of Nov 4, which then reached the 5-minute brake)
+  let lap = Date.now();
+  const timeLap = name => { Logger.log('⏱ recategorize › ' + name + ': ' + Math.round((Date.now() - lap) / 1000) + ' s'); lap = Date.now(); };
   // v1.1.70: Custom Rules on an old one-to-one category name are renamed in the sheet first
   try { renameLegacyCustomRules(); } catch (error) { Logger.log('Could not rename old categories in Custom Rules: ' + error); }
   const rawCustomRules = getUserCustomRules(userEmail);
@@ -5368,6 +5627,11 @@ function recategorizeAllTransactions(userEmail) {
   try { importTypedTransferRows('Bank Transfers', 'Transfer'); } catch (error) { Logger.log('Could not save the rows typed in Bank Transfers: ' + error); }   // v1.1.57
 
   const txSheet = ss.getSheetByName(TRANSACTIONS_SHEET);
+  // v1.1.80: newest first again — the rows typed by hand (and a split's parts) were added at the end, and only the
+  // daily run sorted; the sheets rebuilt below follow Transactions' order (reported: Recategorize from the menu left
+  // Incoming Transfers out of date order)
+  if (txSheet) sortSheetByDateDesc(txSheet, TX_COL.DATE + 1);
+  timeLap('typed rows and sort');
   if (txSheet && txSheet.getLastRow() > 1) {
     const numRows = txSheet.getLastRow() - 1;
     const numCols = Math.max(txSheet.getLastColumn(), TX_NUM_COLS);
@@ -5428,8 +5692,15 @@ function recategorizeAllTransactions(userEmail) {
     if (renamed) Logger.log('🏷️ Categories set by hand moved to their v1.1.70 names: ' + renamed);
   }
 
+  timeLap('categories');
   const rebuildCounts = rebuildDerivedSheets();
-  formatDataSheets();   // v1.1.24; v1.1.28: styles too
+  timeLap('derived sheets');
+  // v1.1.24; v1.1.28: styles too (formatDataSheets, in its two parts to time each)
+  styleTrackerSheets();
+  timeLap('styles');
+  autoFitDataSheets();
+  timeLap('column widths');
+  hideStorageSheets();   // v1.1.80
   Logger.log("✅ Recategorized — " + totalChanged + " cell(s) updated | Rebuilt: " + rebuildCounts);
   return totalChanged;
 }
@@ -5885,7 +6156,8 @@ const DASH_MOVEMENTS = [
   ['💳 Credit card payments', 'Transactions!$L:$L,"Card Payment"', 'each purchase already counted'],
   ['🔁 Between your accounts', 'Transactions!$L:$L,"Transfer",Transactions!$F:$F,"' + EXCLUDE_CATEGORY + '"', 'sent to yourself'],
   ['📈 Investments & savings', 'Transactions!$F:$F,"' + INVESTMENT_CATEGORY + '"', 'deposits to your broker'],
-  ['📥 Money received', 'Transactions!$L:$L,"Incoming",Transactions!$F:$F,"<>' + EXCLUDE_CATEGORY + '"', 'from others'],
+  ['📥 Money received', 'Transactions!$L:$L,"Incoming",Transactions!$F:$F,"<>' + EXCLUDE_CATEGORY + '",Transactions!$F:$F,"<>' +
+    SPLIT_CATEGORY + '"', 'from others'],   // v1.1.80: a split row's parts are counted, not the row too
   ['🚫 Purchases left out', 'Transactions!$L:$L,"Transaction",Transactions!$F:$F,"' + EXCLUDE_CATEGORY + '"', 'Uber holds, Exclude by hand']
 ];
 
@@ -5961,7 +6233,7 @@ function categoriesOnlyInTransactions(named) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
   if (!sheet || sheet.getLastRow() < 2) return [];
   const known = new Set(named.map(c => String(c).trim().toUpperCase())
-    .concat([EXCLUDE_CATEGORY.toUpperCase(), INVESTMENT_CATEGORY.toUpperCase()]));   // v1.1.70: never spending rows
+    .concat([EXCLUDE_CATEGORY.toUpperCase(), INVESTMENT_CATEGORY.toUpperCase(), SPLIT_CATEGORY.toUpperCase()]));   // v1.1.70: never spending rows
   const out = [];
   sheet.getDataRange().getValues().slice(1).forEach(r => {
     const c = String(r[TX_COL.CATEGORY] === null || r[TX_COL.CATEGORY] === undefined ? '' : r[TX_COL.CATEGORY]).trim();
@@ -6256,7 +6528,7 @@ function buildOrRefreshDashboard() {
       const r = R.bankFirst + i;
       sheet.getRange(r, 10).setValue(bank).setFontWeight('bold');
       sheet.getRange(r, 11).setFormula('=' + fxSum(`Transactions!$B:$B,"${bank}",${spend},Transactions!$F:$F,"<>Exclude",` +
-        `Transactions!$F:$F,"<>${INVESTMENT_CATEGORY}",${periodCrit}`))   // v1.1.70: nor what went to investments
+        `Transactions!$F:$F,"<>${INVESTMENT_CATEGORY}",Transactions!$F:$F,"<>${SPLIT_CATEGORY}",${periodCrit}`))   // v1.1.70: nor investments; v1.1.80: nor a split row (its parts count)
         .setNumberFormat(moneyFmt).setHorizontalAlignment('right');
       sheet.getRange(r, 13).setFormula(`=SPARKLINE(K${r},{"charttype","bar";"max",${bankBarMax};"color1","${T.blue}"})`);
     });
@@ -6528,7 +6800,7 @@ function recordUnrecognized(entries, readIds, now) {
   const byId = {};
   rows.forEach(r => { byId[String(r[idCol])] = r; });
   (entries || []).forEach(e => {
-    const link = !/^(typed|notice):/.test(String(e.id)) ? '=HYPERLINK("https://mail.google.com/mail/u/0/#all/' + e.id + '","Open")' : '';   // v1.1.54: not an email → no link
+    const link = !/^(typed|notice|ibkr):/.test(String(e.id)) ? '=HYPERLINK("https://mail.google.com/mail/u/0/#all/' + e.id + '","Open")' : '';   // v1.1.54: not an email → no link (v1.1.80: nor an IBKR row)
     const snippet = String(e.snippet || '').replace(/<https?:[^>]*>/g, ' ').replace(/https?:\/\/\S+/g, ' ')   // v1.1.37: no link noise
       .replace(/\s+/g, ' ').trim().substring(0, 300);
     const known = byId[e.id];
@@ -6794,7 +7066,7 @@ function reconcileRideReceipts(now, since) {
     if ((r[TX_COL.TYPE] || 'Transaction') !== 'Transaction' || !RIDE_MERCHANT_RE.test(String(r[TX_COL.MERCHANT] || ''))) return;
     if (!r[TX_COL.DATE] || normalizeDateForCompare(r[TX_COL.DATE]) < fromKey) return;
     const id = String(r[TX_COL.MESSAGE_ID] || '');
-    if (!id || /^manual:/.test(id)) return;   // typed by hand: no alert email to look up
+    if (!id || /^manual:/.test(id) || isSplitPart(id)) return;   // typed by hand: no alert email to look up; v1.1.80: a split's part
     if (isStatementRef(r[TX_COL.TX_REF])) return;   // v1.1.72: a card statement's row is what was charged, not an alert
     rides.push({ i: i, gmailId: id.replace(/_\d+$/, ''), day: dayNumber(r[TX_COL.DATE]), state: rideRowState(r[TX_COL.DESCRIPTION]) });
   });
@@ -6983,7 +7255,7 @@ function computeDailySummary(values, opts) {
   const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
 
   const s = {
-    day: day, dayKey: dayKey, spent: 0, spentDayToDay: 0, purchases: 0, items: [], openTransfers: [], openTransfersTotal: 0,
+    day: day, dayKey: dayKey, spent: 0, spentDayToDay: 0, purchases: 0, received: 0, receivedCategories: [], items: [], openTransfers: [], openTransfersTotal: 0,
     mtd: 0, mtdFixed: 0, mtdByCategory: {}, prevByCategory: {}, prevMonthsWithData: 0,
     mtdOpenCount: 0, mtdOpenTotal: 0, firstKey: null,
     dayOfMonth: day.getDate(), daysInMonth: new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate(),
@@ -7009,15 +7281,23 @@ function computeDailySummary(values, opts) {
     const item = { merchant: String(r[TX_COL.MERCHANT] || ''), bank: String(r[TX_COL.BANK] || ''), category: cat, amount: amt, type: type };
 
     if (spend && (s.firstKey === null || key < s.firstKey)) s.firstKey = key;
+    // v1.1.80: money received toward a category (negative: a roommate's share, a split part) still reduces the month,
+    // but it is not a purchase of its day. Reported: two rent shares dated on the 3rd turned the day's purchases into
+    // "−RD$16,000 spent · No spending logged". Spent, the typical day and the last 7 days count what went out.
+    const out = spend && amt > 0;
     if (key === dayKey) {
-      if (spend) {
-        s.spent += amt; s.items.push(item); if (amt > 0) s.purchases++;
+      if (spend) s.items.push(item);
+      if (out) {
+        s.spent += amt; s.purchases++;
         if (!isBillCategory(cat)) s.spentDayToDay += amt;
+      } else if (spend && amt < 0) {
+        s.received += -amt;
+        if (s.receivedCategories.indexOf(cat) === -1) s.receivedCategories.push(cat);
       }
       if (open) { s.openTransfers.push(item); s.openTransfersTotal += amt; }
     }
-    if (spend && !isBillCategory(cat) && key >= windowStartKey && key < dayKey) dayToDayTotals[key] = (dayToDayTotals[key] || 0) + amt;
-    if (spend && key >= weekStartKey && key <= dayKey) dayTotals[key] = (dayTotals[key] || 0) + amt;
+    if (out && !isBillCategory(cat) && key >= windowStartKey && key < dayKey) dayToDayTotals[key] = (dayToDayTotals[key] || 0) + amt;
+    if (out && key >= weekStartKey && key <= dayKey) dayTotals[key] = (dayTotals[key] || 0) + amt;
     if (month === monthKey && key <= dayKey) {
       if (spend) {
         s.mtd += amt; s.mtdByCategory[cat] = (s.mtdByCategory[cat] || 0) + amt;
@@ -7152,13 +7432,23 @@ function summaryTypicalView(s) {
     : s.vsTypical < -0.1 ? { text: 'Below a typical day', tone: 'good' }
     : s.vsTypical > 0.1 ? { text: 'Above a typical day, not unusual', tone: 'info' }
     : { text: 'Close to a typical day', tone: 'info' };
+  // v1.1.80: the subject shows the day's total, rent included, but only day-to-day spending is compared — "RD$38,000
+  // spent (−50% vs. typical day)" read as if the whole day was below a typical one. With fixed costs that day, say so.
+  const fixed = s.spent - s.spentDayToDay;
+  const hasFixed = fixed >= 0.005;
+  const fixedNote = hasFixed ? ' · bills and fixed costs (' + summaryMoney(fixed) + ') not compared' : '';
   if (s.sporadic.length) {
     const first = s.sporadic[0];
     return { chip: chip,
       line: 'Includes ' + summarySporadicText(s.sporadic) + ' · ' + (s.restDayToDay > 0
         ? 'the rest of the day (' + summaryMoney(s.restDayToDay) + ') ' + summarySignedPct(s.vsTypicalRest) + ' vs. a typical day (' + typical + ')'
-        : 'nothing else day-to-day (a typical day is ' + typical + ')'),
+        : 'nothing else day-to-day (a typical day is ' + typical + ')') + fixedNote,
       subject: ' (incl. ' + first.merchant + ' ' + summaryMoney(first.amount) + (s.sporadic.length > 1 ? ' and ' + (s.sporadic.length - 1) + ' more' : '') + ')' };
+  }
+  if (hasFixed) {
+    return { chip: chip,
+      line: 'Day-to-day ' + summaryMoney(s.spentDayToDay) + ' ' + summarySignedPct(s.vsTypical) + ' vs. a typical day (' + typical + ')' + fixedNote,
+      subject: ' (day-to-day ' + summaryMoney(s.spentDayToDay) + ', ' + summarySignedPct(s.vsTypical) + ' vs. typical day)' };
   }
   return { chip: chip, line: summarySignedPct(s.vsTypical) + ' vs. a typical day (' + typical + ')',
     subject: ' (' + summarySignedPct(s.vsTypical) + ' vs. typical day)' };
@@ -7408,8 +7698,11 @@ function buildDailySummaryEmail(s, opts) {
 
   // ---- hero
   if (sec.totals) {
+    // v1.1.80: money received toward a category that day, apart from what was spent
+    const receivedText = s.received > 0 ? summaryMoney(s.received) + ' received toward ' + s.receivedCategories.join(', ') : '';
     const chip = ekChip(view.chip.text, view.chip.tone) + (view.line ? '<div style="font-size:13px;color:' + EK.muted +
-      ';margin-top:8px">' + summaryEscape(view.line) + '</div>' : '');
+      ';margin-top:8px">' + summaryEscape(view.line) + '</div>' : '') + (receivedText ? '<div style="font-size:13px;color:' +
+      EK.muted + ';margin-top:6px">' + summaryEscape(receivedText) + ' (counted in the month, not as spending of the day)</div>' : '');
     rows.push('<tr><td style="padding:24px 28px 0">' +
       '<div style="font-size:13px;color:' + EK.muted + '">Spent yesterday · ' + s.purchases + ' purchase(s)</div>' +
       '<div style="font-size:40px;font-weight:800;color:' + EK.navy + ';line-height:1.15;margin:4px 0 10px">' +
@@ -7417,6 +7710,7 @@ function buildDailySummaryEmail(s, opts) {
     T.push('Yesterday (' + summaryLongDate(d) + '): ' + summaryMoney(s.spent) + ' · ' + s.purchases + ' purchase(s)' +
       (s.typicalDay !== null ? ' · typical day ' + summaryMoney(s.typicalDay) : '') + ' · ' + view.chip.text);
     if (view.line) T.push(view.line);
+    if (receivedText) T.push('Received toward your spending yesterday: ' + summaryMoney(s.received) + ' (' + s.receivedCategories.join(', ') + ')');
   }
 
   // ---- month KPIs + pace
@@ -8840,21 +9134,47 @@ function styleAccountsSheet(sheet) {
 }
 
 /** The investments part of a run: broker emails → ledger, bank deposits → ledger, Holdings rebuilt. */
-function runInvestmentsStep(range) {
+function runInvestmentsStep(range, opts) {
+  opts = opts || {};
   const ledgerSheet = getOrCreateLedgerSheet();
-  const ledgerIds = new Set(ledgerSheet.getLastRow() > 1
-    ? ledgerSheet.getRange(2, LG.ID + 1, ledgerSheet.getLastRow() - 1, 1).getValues().map(r => String(r[0])).filter(Boolean) : []);
+  const ledgerValues = ledgerSheet.getDataRange().getValues();
+  const ledgerIds = new Set(ledgerValues.slice(1).map(r => String(r[LG.ID] || '')).filter(Boolean));
   const capture = range ? captureBrokerEmails(range, ledgerIds)
     : { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
   const accounts = readInvestmentAccounts();
   const tx = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
   const deposits = tx ? brokerDepositsFromTransactions(tx.getDataRange().getValues(), accounts) : [];
-  const saved = saveInvestmentEvents(capture.events.concat(deposits));
+  // v1.1.80: Interactive Brokers, from its Flex report (only when connected)
+  const ibkr = readIbkrForLedger(ledgerValues, { waits: opts.ibkrWaits, onWait: opts.onIbkrWait });
+  const ibkrFresh = ibkr ? ibkr.events.filter(e => !ledgerIds.has(e.id)).length : 0;
+  const saved = saveInvestmentEvents(capture.events.concat(deposits, ibkr ? ibkr.events : []));
   if (capture.threads.length) markEmailsAsProcessed(capture.threads, capture.failedThreadIds);
+  let ibkrWarnings = [];
+  if (ibkr) {
+    if (ibkr.ok) {
+      ensureInvestmentAccount(IBKR_ACCOUNT, 'Broker', "Read from IBKR's Flex report (🔗 Connect IBKR) — deposits come in the report, " +
+        'so leave the deposit keyword empty');
+      ibkrWarnings = checkIbkrLedger(ledgerSheet.getDataRange().getValues(), ibkr.report);
+      const period = ibkrPeriodWarning(ibkr.report);   // v1.1.80
+      if (period) { ibkrWarnings.push(period); Logger.log('⚠️ ' + period); }
+    } else if (!ibkr.pending) ibkrWarnings = [ibkr.error];
+    recordIbkrRead(ibkr, ibkrFresh);
+  }
   const holdings = refreshHoldings();
   return { parsed: capture.parsed, skipped: capture.skipped, unparsed: capture.unparsed, deposits: deposits.length,
-    saved: saved.saved, duplicates: saved.duplicates, positions: holdings.positions.length, warnings: holdings.warnings,
-    unrecognized: capture.unrecognized, readIds: capture.readIds };
+    saved: saved.saved, duplicates: saved.duplicates, positions: holdings.positions.length, warnings: ibkrWarnings.concat(holdings.warnings),
+    unrecognized: capture.unrecognized.concat(ibkr ? ibkr.unrecognized : []), readIds: capture.readIds.concat(ibkr ? ibkr.readIds : []),
+    ibkr: ibkr ? { ok: ibkr.ok, pending: ibkr.pending, error: ibkr.error, saved: ibkrFresh, unread: ibkr.unrecognized.length } : null };
+}
+
+/** v1.1.80: lists an account in Investment Accounts if it isn't there (no deposit keyword). */
+function ensureInvestmentAccount(name, kind, notes) {
+  readInvestmentAccounts();
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET);
+  const names = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().map(r => String(r[0]).trim().toLowerCase()) : [];
+  if (names.indexOf(String(name).toLowerCase()) !== -1) return false;
+  sheet.getRange(sheet.getLastRow() + 1, 1, 1, ACCOUNTS_HEADERS.length).setValues([[name, kind, '', notes]]);
+  return true;
 }
 
 /** Rebuilds Holdings from the ledger. */
@@ -8944,18 +9264,26 @@ function refreshInvestmentsNow() {
   withRunLock(() => {
     try {
       safeToast('Refreshing investments...', '📈 Investments', -1);
-      const r = runInvestmentsStep(null);
+      // v1.1.80: also reads IBKR, if connected — here it may wait the full 100 s for the report
+      const r = runInvestmentsStep(null, { onIbkrWait: () => safeToast('Waiting for IBKR to prepare its report (up to 2 minutes)...', '📈 Investments', -1) });
+      if (r.unrecognized.length || r.readIds.length) {
+        recordUnrecognized(r.unrecognized, r.readIds, new Date());
+        const unrecognized = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
+        if (unrecognized) styleUnrecognizedSheet(unrecognized);
+      }
       formatDataSheets();
       ensureSheetOrder();
       const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOLDINGS_SHEET);
       if (sheet) SpreadsheetApp.setActiveSheet(sheet);
       safeToast('Done.', '📈 Investments', 3);   // v1.1.33: the progress toast used to stay open
-      safeAlert('📈 Investments refreshed\n\n' + r.positions + ' position(s) · ' + r.saved + ' new ledger row(s) from bank deposits' +
+      safeAlert('📈 Investments refreshed\n\n' + r.positions + ' position(s) · ' + r.saved + ' new ledger row(s)' +
+        (r.ibkr ? ' (' + r.ibkr.saved + ' from IBKR)' : ' from bank deposits') +
+        (r.ibkr ? ibkrRunLine(r.ibkr).map(l => '\n' + l).join('') : '') +
         (r.warnings.length ? '\n\n⚠️ ' + r.warnings.join('\n⚠️ ') : ''));
     } catch (error) {
       safeAlert('❌ Could not refresh investments: ' + error);
     }
-  });
+  }, { protect: true });   // v1.1.80: the sheets it rewrites warn before an edit
 }
 
 /* ======================================================================
@@ -9880,7 +10208,7 @@ const START_HERE_STALE_BALANCE_DAYS = 45;
 const START_HERE_STALE_RUN_HOURS = 36;
 // the only functions the sidebar's buttons may call, and the only tabs it may open
 const START_HERE_ACTIONS = ['openSetupWizard', 'openDateRangeDialog', 'openValuationDialog', 'refreshInvestmentsNow', 'openSheetByName',
-  'openPortfolioPasteDialog'];
+  'openPortfolioPasteDialog', 'openIbkrDialog'];
 const START_HERE_SHEETS = ['Unrecognized', 'Transactions', 'Bank Transfers', 'Incoming Transfers', 'Investment Ledger', 'Holdings', 'Custom Rules', 'Dashboard'];
 
 function openStartHere() {
@@ -10015,7 +10343,47 @@ function startHereStatus(now) {
     }
   }
 
+  // v1.1.80: split rows (✂️ Split Transaction) that no longer hold — their parts would count wrong or not at all
+  if (tx && tx.getLastRow() > 1) {
+    const broken = splitProblems(tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues());
+    if (broken.length) {
+      const why = { sum: 'its parts no longer add up to it', orphan: 'parts left without their row', notSplit: 'its category is no longer "' +
+        SPLIT_CATEGORY + '" but its parts are still there (counted twice)', noParts: '"' + SPLIT_CATEGORY + '" without parts (counted nowhere)' };
+      add('Your data', 'splits', broken.length + ' split transaction(s) to fix', 'warn',
+        broken.slice(0, 5).map(b => b.date + ' ' + b.merchant + ': ' + why[b.kind]).join('; ') + (broken.length > 5 ? '; …' : '') +
+        '. Select the row in Transactions and use 📊 Tracker › ✂️ Split Transaction to split it again or undo the split ' +
+        '(parts without their row: delete them — their Id starts with "split:").', open('Open Transactions', TRANSACTIONS_SHEET));
+    }
+  }
+
   // ---- Investments (optional)
+  // v1.1.80: Interactive Brokers, when connected — how its last read went
+  if (isIbkrConnected()) {
+    const last = ibkrLastRead();
+    const age = last && last.at ? Math.floor((now.getTime() - new Date(last.at).getTime()) / 86400000) : null;
+    const when = last && last.at ? day(new Date(last.at)) : '';
+    if (!last) {
+      add('Investments (optional)', 'ibkr', 'Interactive Brokers: connected', 'todo',
+        'Its report is read with every daily update. To read it now: Refresh Investments.',
+        { label: 'Refresh investments', fn: 'refreshInvestmentsNow' });
+    } else if (!last.ok && !last.pending) {
+      add('Investments (optional)', 'ibkr', 'Interactive Brokers: the last read failed (' + when + ')', 'error',
+        String(last.error || 'unknown error'), { label: 'Connect IBKR', fn: 'openIbkrDialog' });
+    } else if (age > IBKR_START_HERE_STALE_DAYS) {
+      add('Investments (optional)', 'ibkr', 'Interactive Brokers: last read ' + age + ' days ago', 'warn',
+        'It is read with every daily update. Check that the update runs, or read it now.',
+        { label: 'Refresh investments', fn: 'refreshInvestmentsNow' });
+    } else if (last.pending) {
+      add('Investments (optional)', 'ibkr', 'Interactive Brokers: report on its way', 'done',
+        'On ' + when + ' IBKR was still preparing it; the next update collects it.');
+    } else if (last.period) {   // v1.1.80: a report of a few days — a missed day would be lost
+      add('Investments (optional)', 'ibkr', 'Interactive Brokers: its report covers too few days', 'warn', String(last.period));
+    } else {
+      add('Investments (optional)', 'ibkr', 'Interactive Brokers: read on ' + when, 'done',
+        'Its report up to ' + (last.to || when) + ' is in the Investment Ledger (' + last.rows + ' new row(s) in that read' +
+        (last.unread ? '; ' + last.unread + ' not read, see Unrecognized' : '') + ').');
+    }
+  }
   const ledger = ss.getSheetByName(INVESTMENT_LEDGER_SHEET);
   const values = ledger ? ledger.getDataRange().getValues() : [];
   if (!ledger || values.length < 2) {
@@ -10027,13 +10395,16 @@ function startHereStatus(now) {
     const accounts = [...new Set(rows.map(r => String(r[LG.ACCOUNT]).trim()))];
     const positionAccounts = accounts.filter(a => rows.some(r => String(r[LG.ACCOUNT]).trim() === a && ['Snapshot', 'Buy', 'Sell'].indexOf(r[LG.TYPE]) !== -1));
     const hasSnapshot = a => rows.some(r => String(r[LG.ACCOUNT]).trim() === a && r[LG.TYPE] === 'Snapshot');
-    if (!positionAccounts.length) {
+    // v1.1.80: an account read from IBKR's report starts with the report: from its opening, or from a Snapshot it wrote
+    const fromReport = a => rows.some(r => String(r[LG.ACCOUNT]).trim() === a && String(r[LG.SOURCE]) === 'ibkr');
+    if (!positionAccounts.length && !accounts.some(fromReport)) {
       add('Investments (optional)', 'snapshot', "Your broker's positions", 'todo',
         "Paste the broker's portfolio screen — the tracker turns it into a Snapshot (one row per ticker and the cash).",
         { label: 'Paste broker positions', fn: 'openPortfolioPasteDialog' });
     }
     positionAccounts.forEach(a => {
       if (!hasSnapshot(a)) {
+        if (fromReport(a)) return;
         add('Investments (optional)', 'snapshot-' + a, a + ': positions', 'todo',
           "Orders are recorded, but positions need a Snapshot to start from — paste the broker's portfolio screen.",
           { label: 'Paste broker positions', fn: 'openPortfolioPasteDialog' });
@@ -10139,6 +10510,7 @@ function startHereHtml() {
     else if (a.fn === 'refreshInvestmentsNow') run.refreshInvestmentsNow();
     else if (a.fn === 'openSheetByName') run.openSheetByName(a.arg);
     else if (a.fn === 'openPortfolioPasteDialog') run.openPortfolioPasteDialog();
+    else if (a.fn === 'openIbkrDialog') run.openIbkrDialog();
   }
   load();
 </script></body></html>`;
@@ -10537,4 +10909,908 @@ function pdfToText(bytes) {
     }, '').replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
   });
   return pageTexts.join('\n\f\n');
+}
+
+// ====================================================================================================
+// 10_ibkr.gs
+// ====================================================================================================
+
+/**
+ * INTERACTIVE BROKERS (IBKR) — v1.1.80
+ *
+ * IBKR doesn't email its movements with amounts (its "Deposit Activity Update" says "A USD ****** … deposit"), so the
+ * tracker reads its Flex Web Service: a report ("Activity Flex Query") the user defines once in IBKR's portal, fetched
+ * with a token that can only read reports — it can't trade or move money, and the user can revoke it there.
+ *
+ *   1. SendRequest?t=<token>&q=<query id>&v=3  → a reference code
+ *   2. GetStatement?t=<token>&q=<reference>&v=3 → the report (XML), or "generation in progress" (try again shortly)
+ *
+ * IBKR builds the report from each business day's closing data, overnight: a movement shows up the day after.
+ *
+ * The token and the query id live in the script's properties — never in a sheet, the log or a summary (the token
+ * travels in the URL, so URLs are never logged).
+ */
+const IBKR_ACCOUNT = 'IBKR';
+const IBKR_TOKEN_PROPERTY = 'IBKR_FLEX_TOKEN';
+const IBKR_QUERY_PROPERTY = 'IBKR_FLEX_QUERY_ID';
+const IBKR_FLEX_BASE = 'https://ndcdyn.interactivebrokers.com/AccountManagement/FlexWebService/';
+// the waits before each new GetStatement attempt while IBKR builds the report: 100 s in all. Seen in Apps Script on the
+// first test: "in progress" (1019) for the whole 30 s the first version waited.
+const IBKR_FLEX_WAITS_MS = [5000, 5000, 10000, 10000, 15000, 15000, 20000, 20000];
+// a report IBKR hasn't finished stays requested: the next attempt collects it instead of asking for a new one (and
+// starting the wait over). Its reference — useless without the token — is kept for up to IBKR_PENDING_MAX_AGE_MS.
+const IBKR_PENDING_PROPERTY = 'IBKR_FLEX_PENDING';
+const IBKR_PENDING_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+// GetStatement answers these for a reference it no longer has: ask for a new report
+const IBKR_STALE_REFERENCE_CODES = ['1003', '1017'];
+// GetStatement answers these while the report isn't ready (or IBKR is busy): wait and ask again
+const IBKR_FLEX_RETRY_CODES = ['1001', '1004', '1005', '1006', '1007', '1008', '1009', '1019', '1021'];
+// what the user can fix, said in words (the codes are IBKR's)
+const IBKR_FLEX_ERROR_HINTS = {
+  '1003': 'IBKR has no report for this query right now — try again later.',
+  '1010': 'this is a legacy Flex Query, which IBKR no longer serves — create an Activity Flex Query.',
+  '1011': 'the Flex Web Service is not active — turn it on in IBKR (Flex Queries › Flex Web Service Configuration).',
+  '1012': 'the token has expired — generate a new one in IBKR and save it in 📊 Tracker › 🔗 Connect IBKR.',
+  '1013': 'IBKR refused the request because of an IP restriction on the token — remove the restriction (Google runs the script from changing IPs).',
+  '1014': 'the Query ID is not valid — check it in IBKR (Flex Queries, the number next to the query).',
+  '1015': 'the token is not valid — copy it again from IBKR (Flex Web Service Configuration).',
+  '1016': 'the account in the query is not valid.',
+  '1018': 'too many requests to IBKR in a short time — wait a minute and try again.',
+  '1020': 'IBKR could not validate the request — check the token and the Query ID.'
+};
+
+/** The saved connection → { queryId, token } (token '' if none). */
+function ibkrConnection() {
+  const props = PropertiesService.getScriptProperties();
+  return { queryId: String(props.getProperty(IBKR_QUERY_PROPERTY) || ''), token: String(props.getProperty(IBKR_TOKEN_PROPERTY) || '') };
+}
+
+function isIbkrConnected() {
+  const c = ibkrConnection();
+  return !!(c.queryId && c.token);
+}
+
+/** XML text → its characters (the five entities and numeric references). */
+function xmlUnescape(s) {
+  return String(s).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos);/gi, (m, e) => {
+    const k = e.toLowerCase();
+    if (k === 'amp') return '&'; if (k === 'lt') return '<'; if (k === 'gt') return '>';
+    if (k === 'quot') return '"'; if (k === 'apos') return "'";
+    const code = k.charAt(1) === 'x' ? parseInt(k.slice(2), 16) : parseInt(k.slice(1), 10);
+    return isFinite(code) ? String.fromCharCode(code) : m;
+  });
+}
+
+/**
+ * Every <tag …> element of a Flex report → an object of its attributes. Flex reports keep each row's data in the
+ * attributes of one element (<CashTransaction currency="USD" amount="500" … />), so this is all the reading they need,
+ * and it is plain JavaScript (testable in Node, unlike XmlService). Pure.
+ */
+function flexElements(xml, tag) {
+  const out = [];
+  // attribute by attribute, so a ">" inside a quoted value (legal in XML) doesn't end the element
+  const re = new RegExp('<' + tag + '((?:\\s+[^\\s=>/]+\\s*=\\s*(?:"[^"]*"|\'[^\']*\'))*)\\s*/?>', 'g');
+  let m;
+  while ((m = re.exec(String(xml || '')))) {
+    const attrs = {};
+    const attrRe = /([A-Za-z_][\w.\-]*)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+    let a;
+    while ((a = attrRe.exec(m[1] || ''))) attrs[a[1]] = xmlUnescape(a[2] !== undefined ? a[2] : a[3]);
+    out.push(attrs);
+  }
+  return out;
+}
+
+/** The text inside the first <tag>…</tag>, or ''. Pure. */
+function flexText(xml, tag) {
+  const m = String(xml || '').match(new RegExp('<' + tag + '(?:\\s[^>]*)?>([\\s\\S]*?)</' + tag + '>'));
+  return m ? xmlUnescape(m[1]).trim() : '';
+}
+
+/**
+ * A Flex Web Service answer → { kind: 'statement' } (the report itself), { kind: 'reference', reference, url }
+ * (SendRequest accepted), { kind: 'wait', code, message } (not ready yet) or { kind: 'error', code, message }. Pure.
+ */
+function parseFlexServiceResponse(text) {
+  const body = String(text || '');
+  if (/<FlexQueryResponse[\s>]/.test(body)) return { kind: 'statement' };
+  if (!/<FlexStatementResponse[\s>]/.test(body)) {
+    return { kind: 'error', code: '', message: 'IBKR answered something that is not a Flex response' };
+  }
+  const status = flexText(body, 'Status');
+  const code = flexText(body, 'ErrorCode');
+  const message = flexText(body, 'ErrorMessage');
+  if (/^success$/i.test(status) && flexText(body, 'ReferenceCode')) {
+    return { kind: 'reference', reference: flexText(body, 'ReferenceCode'), url: flexText(body, 'Url') };
+  }
+  if (code && IBKR_FLEX_RETRY_CODES.indexOf(code) !== -1) return { kind: 'wait', code: code, message: message };
+  return { kind: 'error', code: code, message: message || ('status "' + status + '"') };
+}
+
+/** An IBKR error → a sentence for the user (the hint when there is one, IBKR's own words otherwise). */
+function describeFlexError(r) {
+  const hint = IBKR_FLEX_ERROR_HINTS[r.code];
+  return 'IBKR' + (r.code ? ' error ' + r.code : '') + ': ' + (hint || r.message || 'unknown error');
+}
+
+function ibkrFlexGet(url) {
+  // muteHttpExceptions: an HTTP error comes back as a response, read below — never as an exception carrying the URL (token)
+  const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+  const code = response.getResponseCode();
+  if (code !== 200) throw new Error('IBKR answered HTTP ' + code);
+  return response.getContentText();
+}
+
+/**
+ * Fetches the report of the saved query → { ok: true, xml } or { ok: false, error, pending }. Asks for it (SendRequest)
+ * — or reuses a report requested before and not finished then — and collects it (GetStatement), waiting while IBKR
+ * builds it. `pending`: IBKR is still at it; the next attempt collects the same report. opts.onWait() is called once,
+ * before the first wait (a progress message). Never throws, never logs a URL.
+ */
+/** The report requested before and not collected yet, if it is of this query and recent enough → its reference, or null. */
+function ibkrPendingReport(props, queryId) {
+  let pending = null;
+  try { pending = JSON.parse(props.getProperty(IBKR_PENDING_PROPERTY) || 'null'); } catch (error) { pending = null; }
+  return pending && pending.queryId === queryId && pending.reference && pending.base &&
+    Date.now() - Number(pending.at) < IBKR_PENDING_MAX_AGE_MS ? pending : null;
+}
+
+/** SendRequest: asks IBKR for a new report and keeps its reference → { ref } or { error }. Throws only on a network error. */
+function ibkrSendRequest(c, props) {
+  const sent = parseFlexServiceResponse(ibkrFlexGet(IBKR_FLEX_BASE + 'SendRequest?t=' + encodeURIComponent(c.token) +
+    '&q=' + encodeURIComponent(c.queryId) + '&v=3'));
+  if (sent.kind !== 'reference') return { error: describeFlexError(sent) };
+  // IBKR names where to collect the report; only its own address is used (the token goes there)
+  const ref = { queryId: c.queryId, reference: sent.reference, at: Date.now(),
+    base: /^https:\/\/[a-z0-9.\-]+\.interactivebrokers\.com\//i.test(sent.url) ? sent.url : IBKR_FLEX_BASE + 'GetStatement' };
+  props.setProperty(IBKR_PENDING_PROPERTY, JSON.stringify(ref));
+  return { ref: ref };
+}
+
+/**
+ * v1.1.80: the daily run asks IBKR for the report as it starts, and collects it in its investments step, minutes later
+ * — IBKR builds it meanwhile (seen in Apps Script: more than 30 s). Does nothing if a recent request is still pending.
+ * Never throws; returns whether a report is on its way.
+ */
+function requestIbkrReport() {
+  try {
+    const c = ibkrConnection();
+    if (!c.queryId || !c.token) return false;
+    const props = PropertiesService.getScriptProperties();
+    if (ibkrPendingReport(props, c.queryId)) return true;
+    const sent = ibkrSendRequest(c, props);
+    if (sent.error) Logger.log('IBKR: could not request the report — ' + sent.error);
+    else Logger.log('IBKR: report requested; it is collected in the investments step');
+    return !sent.error;
+  } catch (error) {
+    Logger.log('IBKR: could not request the report — ' + String(error && error.message || error).replace(/t=[^&\s]+/g, 't=…'));
+    return false;
+  }
+}
+
+function fetchIbkrFlexStatement(connection, opts) {
+  opts = opts || {};
+  const waits = opts.waits || IBKR_FLEX_WAITS_MS;
+  const c = connection || ibkrConnection();
+  if (!c.queryId || !c.token) return { ok: false, error: 'IBKR is not connected — 📊 Tracker › 🔗 Connect IBKR.' };
+  const props = PropertiesService.getScriptProperties();
+  const t = encodeURIComponent(c.token);
+  let pending = ibkrPendingReport(props, c.queryId);
+  let waited = false;
+  try {
+    for (let round = 0; round < 2; round++) {
+      const reused = !!pending;
+      let ref = pending;
+      if (ref) {
+        Logger.log('IBKR: collecting the report requested before');
+      } else {
+        const sent = ibkrSendRequest(c, props);
+        if (sent.error) return { ok: false, error: sent.error };
+        ref = sent.ref;
+      }
+      let last = null, stale = false;
+      for (let attempt = 0; attempt <= waits.length; attempt++) {
+        if (attempt) {
+          if (!waited && opts.onWait) { try { opts.onWait(); } catch (error) { /* only a progress message */ } }
+          waited = true;
+          Utilities.sleep(waits[attempt - 1]);
+        }
+        const text = ibkrFlexGet(ref.base + '?t=' + t + '&q=' + encodeURIComponent(ref.reference) + '&v=3');
+        const r = parseFlexServiceResponse(text);
+        if (r.kind === 'statement') { props.deleteProperty(IBKR_PENDING_PROPERTY); return { ok: true, xml: text }; }
+        if (r.kind === 'wait') { last = r; Logger.log('IBKR: report not ready yet (' + r.code + '), waiting'); continue; }
+        props.deleteProperty(IBKR_PENDING_PROPERTY);
+        if (reused && IBKR_STALE_REFERENCE_CODES.indexOf(r.code) !== -1) {
+          Logger.log('IBKR: the report requested before is no longer there (' + r.code + ') — asking for a new one');
+          stale = true;
+          break;
+        }
+        return { ok: false, error: describeFlexError(r) };
+      }
+      if (stale) { pending = null; continue; }
+      return { ok: false, pending: true, error: 'IBKR is still preparing the report (' + (last && last.message || 'in progress') +
+        '). Try again in a few minutes: the next attempt collects this same report.' };
+    }
+    return { ok: false, error: 'IBKR did not keep the report it was asked for — try again.' };
+  } catch (error) {
+    return { ok: false, error: 'Could not reach IBKR: ' + String(error && error.message || error).replace(/t=[^&\s]+/g, 't=…') };
+  }
+}
+
+/** A Flex report → what it holds, for the connection test. Pure. */
+function summarizeFlexStatement(xml) {
+  const st = flexElements(xml, 'FlexStatement')[0] || {};
+  const account = String(st.accountId || '');
+  return {
+    account: account ? (account.length > 4 ? '…' + account.slice(-4) : account) : '',   // never the whole account number
+    from: st.fromDate || '', to: st.toDate || '', generated: st.whenGenerated || '',
+    statements: flexElements(xml, 'FlexStatement').length,
+    cashTransactions: flexElements(xml, 'CashTransaction').length,
+    trades: flexElements(xml, 'Trade').length,
+    openPositions: flexElements(xml, 'OpenPosition').length,
+    cashReport: flexElements(xml, 'CashReportCurrency').length
+  };
+}
+
+/* ----------------------------------------------------------------------------------------------------------------------
+ * v1.1.80: the report → Investment Ledger. Every row carries IBKR's own id (transactionID, tradeID), so the 30 days the
+ * report repeats every day are saved once. Anything the tracker can't read with certainty goes to Unrecognized with the
+ * reason — never a guess. First real report (Nov 2026): a deposit; the rows carry no accountId, a date without a time
+ * ("20261102"), and empty sections come as <Trades>\n</Trades>.
+ * -------------------------------------------------------------------------------------------------------------------- */
+const IBKR_LAST_READ_PROPERTY = 'IBKR_LAST_READ';
+// the daily run waits at most this long in its investments step (the report was requested as the run started);
+// a report not ready by then stays pending and the next run, or 📈 Refresh Investments, collects it
+const IBKR_RUN_WAITS_MS = [5000, 10000, 15000];
+const IBKR_CASH_TOLERANCE = 0.01;   // US$: the Ledger's cash and IBKR's Cash Report must agree to the cent
+const IBKR_START_HERE_STALE_DAYS = 3;
+// Cash Transactions "type" → what it is in the Ledger. withholding: a Dividend row with a negative amount, so a
+// dividend counts net — as HAPI's email gives it. interest: a Dividend row without a ticker (income, like a dividend).
+const IBKR_CASH_TYPES = {
+  'deposits/withdrawals': 'transfer',
+  'dividends': 'dividend', 'payment in lieu of dividends': 'dividend',
+  'withholding tax': 'withholding', '871(m) withholding': 'withholding',
+  'broker interest received': 'interest', 'bond interest received': 'interest',
+  'broker interest paid': 'fee', 'bond interest paid': 'fee', 'other fees': 'fee', 'broker fees': 'fee',
+  'commission adjustments': 'fee', 'advisor fees': 'fee'
+};
+
+/** "20261102", "20261028;202000", "2026-11-02" → "2026-11-02", or ''. Pure. */
+function flexDay(s) {
+  const m = String(s || '').match(/^(\d{4})-?(\d{2})-?(\d{2})/);
+  return m ? m[1] + '-' + m[2] + '-' + m[3] : '';
+}
+
+/** A Flex date → that day at noon, local time (never the day before, whatever the time zone). Pure. */
+function flexDate(s) {
+  const k = flexDay(s);
+  return k ? new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)) - 1, Number(k.slice(8, 10)), 12) : null;
+}
+
+/** A Flex number → a number, or NaN when it is empty or not a number. Pure. */
+function flexNumber(s) {
+  const t = String(s === undefined || s === null ? '' : s).replace(/,/g, '').trim();
+  return t === '' ? NaN : Number(t);
+}
+
+/**
+ * A Flex report → { error } or { from, to, events, unread, readIds, cash, positions }:
+ *   events     Ledger events (Deposit, Withdrawal, Dividend, Fee, Buy, Sell), source 'ibkr', id 'ibkr:…'
+ *   unread     rows not read, for Unrecognized ({ id, date, bank, subject, reason, snippet })
+ *   readIds    the ids read cleanly (their Unrecognized rows, if any, are resolved)
+ *   cash       { starting, ending } from the Cash Report (Base Currency Summary), or null if the query leaves it out
+ *   positions  [{ ticker, qty, price, cost }] from Open Positions, or null if the query leaves the section out
+ * Pure.
+ */
+function readIbkrReport(xml) {
+  const statements = flexElements(xml, 'FlexStatement');
+  if (statements.length !== 1) {
+    return { error: statements.length ? 'the report has ' + statements.length + ' statements — make the Flex Query cover one account'
+      : 'the report has no statement' };
+  }
+  const st = statements[0];
+  const out = { from: flexDay(st.fromDate), to: flexDay(st.toDate), events: [], unread: [], readIds: [], cash: null, positions: null };
+  const base = { account: IBKR_ACCOUNT, currency: 'USD', source: 'ibkr', ticker: '', qty: '', price: '', fee: '', notes: '' };
+  const money = n => +(+n).toFixed(2);
+  const unread = (id, row, section, reason) => {
+    out.unread.push({ id: id, date: flexDate(row.tradeDate || row.dateTime) || flexDate(st.toDate) || new Date(), bank: IBKR_ACCOUNT,
+      subject: 'IBKR report — ' + section, reason: 'IBKR row not read: ' + reason,
+      snippet: [row.type || row.buySell || '', row.symbol || '', row.description || '', row.quantity ? 'quantity ' + row.quantity : '',
+        row.amount || row.proceeds ? (row.currency || '') + ' ' + (row.amount || row.proceeds) : '', flexDay(row.tradeDate || row.dateTime)]
+        .filter(Boolean).join(' · ') });
+  };
+  const missing = (row, fields) => fields.filter(f => String(row[f] === undefined ? '' : row[f]).trim() === '');
+
+  flexElements(xml, 'CashTransaction').forEach(row => {
+    const id = row.transactionID ? 'ibkr:' + row.transactionID : 'ibkr:cash:' + flexDay(row.dateTime) + ':' + (row.type || '') + ':' + (row.amount || '');
+    const lacking = missing(row, ['transactionID', 'type', 'amount', 'currency', 'dateTime']);
+    if (lacking.length) return unread(id, row, 'cash', 'the Flex Query leaves out ' + lacking.join(', ') + ' (Cash Transactions) — add it in IBKR');
+    const kind = IBKR_CASH_TYPES[String(row.type).trim().toLowerCase()];
+    if (!kind) return unread(id, row, 'cash', 'type "' + row.type + '" is not one the tracker knows — add it by hand if it moved money');
+    const cur = String(row.currency).toUpperCase();
+    if (cur !== 'USD') return unread(id, row, 'cash', 'in ' + cur + ' — the Ledger keeps IBKR in dollars; add it by hand, in US$');
+    const amount = flexNumber(row.amount);
+    if (!isFinite(amount)) return unread(id, row, 'cash', 'amount "' + row.amount + '" is not a number');
+    if (Math.abs(amount) < 0.005) { out.readIds.push(id); return; }
+    const ticker = String(row.symbol || '').trim().toUpperCase().replace(/\s+/g, '.');
+    const e = Object.assign({}, base, { date: flexDate(row.dateTime), id: id });
+    if (kind === 'transfer') Object.assign(e, { type: amount > 0 ? 'Deposit' : 'Withdrawal', amount: money(Math.abs(amount)),
+      notes: amount > 0 ? 'Deposit (IBKR)' : 'Withdrawal (IBKR)' });
+    else if (kind === 'dividend') Object.assign(e, { type: 'Dividend', ticker: ticker, amount: money(amount), notes: 'Dividend (IBKR), before tax' });
+    else if (kind === 'withholding') Object.assign(e, { type: 'Dividend', ticker: ticker, amount: money(amount),
+      notes: 'Tax withheld on the dividend (IBKR)' });
+    else if (kind === 'interest') Object.assign(e, { type: 'Dividend', amount: money(amount), notes: 'Interest (IBKR)' });
+    else Object.assign(e, { type: 'Fee', ticker: ticker, amount: money(-amount), notes: String(row.description || row.type).trim() });
+    out.events.push(e);
+    out.readIds.push(id);
+  });
+
+  flexElements(xml, 'Trade').forEach(row => {
+    // only executions: an Order or Closed Lot row repeats them (if the query asks for those levels too)
+    if (row.levelOfDetail && !/^EXECUTION$/i.test(row.levelOfDetail)) return;
+    const ref = row.tradeID || row.transactionID;
+    const id = ref ? 'ibkr:trade:' + ref : 'ibkr:trade:' + flexDay(row.tradeDate || row.dateTime) + ':' + (row.symbol || '') + ':' + (row.quantity || '');
+    const lacking = missing(row, ['symbol', 'quantity', 'tradePrice', 'currency', 'buySell']).concat(ref ? [] : ['tradeID'])
+      .concat(row.tradeDate || row.dateTime ? [] : ['tradeDate']);
+    if (lacking.length) return unread(id, row, 'trade', 'the Flex Query leaves out ' + lacking.join(', ') + ' (Trades) — add it in IBKR');
+    if (row.assetCategory && String(row.assetCategory).toUpperCase() !== 'STK') {
+      return unread(id, row, 'trade', 'not a stock or ETF (' + row.assetCategory + ') — add it by hand');
+    }
+    const side = String(row.buySell).trim().toUpperCase();
+    // "BUY (Ca.)" and the like: a trade cancelled or corrected by IBKR — its pair is another row
+    if (side !== 'BUY' && side !== 'SELL') return unread(id, row, 'trade', 'side "' + row.buySell + '" (cancelled or corrected?) — check it by hand');
+    const cur = String(row.currency).toUpperCase();
+    if (cur !== 'USD') return unread(id, row, 'trade', 'in ' + cur + ' — the Ledger keeps IBKR in dollars; add it by hand');
+    const qty = flexNumber(row.quantity), price = flexNumber(row.tradePrice);
+    if (!(Math.abs(qty) > 0) || !(price > 0) || (side === 'BUY') !== (qty > 0)) {
+      return unread(id, row, 'trade', 'quantity ' + row.quantity + ' and price ' + row.tradePrice + ' do not make a ' + side.toLowerCase());
+    }
+    const gross = Math.abs(qty) * price;
+    const proceeds = flexNumber(row.proceeds);
+    // a multiplier (options, futures) or a changed report would break quantity × price = proceeds: not read
+    if (isFinite(proceeds) && Math.abs(Math.abs(proceeds) - gross) > Math.max(0.05, gross * 0.005)) {
+      return unread(id, row, 'trade', 'quantity × price (' + gross.toFixed(2) + ') does not match the proceeds (' + row.proceeds + ')');
+    }
+    const commissionCur = String(row.ibCommissionCurrency || cur).toUpperCase();
+    if (commissionCur !== cur) return unread(id, row, 'trade', 'commission in ' + commissionCur + ' — add it by hand');
+    const commission = flexNumber(row.ibCommission);
+    out.events.push(Object.assign({}, base, { date: flexDate(row.tradeDate || row.dateTime), id: id,
+      type: side === 'BUY' ? 'Buy' : 'Sell', ticker: String(row.symbol).trim().toUpperCase().replace(/\s+/g, '.'),
+      qty: Math.abs(qty), price: price, amount: money(isFinite(proceeds) ? Math.abs(proceeds) : gross),
+      fee: isFinite(commission) ? money(-commission) : 0, notes: /^LMT$/i.test(row.orderType || '') ? 'Limit order' : '' }));
+    out.readIds.push(id);
+  });
+
+  const cashRows = flexElements(xml, 'CashReportCurrency');
+  const summary = cashRows.find(r => /^BASE_SUMMARY$/i.test(r.currency || '')) || cashRows.find(r => /^USD$/i.test(r.currency || ''));
+  if (summary && isFinite(flexNumber(summary.endingCash))) {
+    out.cash = { starting: flexNumber(summary.startingCash) || 0, ending: flexNumber(summary.endingCash) };
+  }
+  if (/<OpenPositions[\s>/]/.test(String(xml))) {
+    out.positions = flexElements(xml, 'OpenPosition')
+      .filter(p => !p.levelOfDetail || /^SUMMARY$/i.test(p.levelOfDetail))
+      .map(p => ({ ticker: String(p.symbol || '').trim().toUpperCase().replace(/\s+/g, '.'), category: String(p.assetCategory || 'STK').toUpperCase(),
+        qty: flexNumber(p.position !== undefined ? p.position : p.quantity), price: flexNumber(p.markPrice), cost: flexNumber(p.costBasisMoney) }))
+      .filter(p => p.ticker && isFinite(p.qty) && Math.abs(p.qty) > 1e-9);
+  }
+  return out;
+}
+
+/**
+ * The Ledger's first IBKR rows: when the report's 30 days don't reach back to the account's beginning — it starts with
+ * cash, or holds shares its trades don't explain — a Snapshot on the report's last day (cash and positions as IBKR shows
+ * them) is where the positions start; the movements of those days stay as history. Otherwise (an account opened within
+ * the 30 days) the movements alone are the whole story: no Snapshot. Pure.
+ */
+function ibkrStartSnapshot(report) {
+  if (!report.cash || !report.to) return [];
+  const traded = {};
+  report.events.filter(e => e.type === 'Buy' || e.type === 'Sell')
+    .forEach(e => { traded[e.ticker] = (traded[e.ticker] || 0) + (e.type === 'Buy' ? e.qty : -e.qty); });
+  const positions = report.positions || [];
+  const heldBefore = positions.some(p => Math.abs(p.qty - (traded[p.ticker] || 0)) > 1e-6);
+  if (Math.abs(report.cash.starting) <= IBKR_CASH_TOLERANCE && !heldBefore) return [];
+  const day = flexDate(report.to);
+  const row = (ticker, qty, price, amount) => ({ date: day, account: IBKR_ACCOUNT, type: 'Snapshot', ticker: ticker, qty: qty, price: price,
+    amount: amount, fee: '', currency: 'USD', source: 'ibkr', notes: "From IBKR's report: where positions start", id: 'ibkr:snapshot:' + report.to + ':' + ticker });
+  return [row('CASH', '', '', +report.cash.ending.toFixed(2))].concat(positions.map(p =>
+    row(p.ticker, p.qty, isFinite(p.price) ? p.price : '', +(isFinite(p.cost) ? p.cost : p.qty * (p.price || 0)).toFixed(2))));
+}
+
+/**
+ * The Ledger against IBKR's own figures on the report's last day: cash (Cash Report) and shares per ticker (Open
+ * Positions) → warnings, [] when they agree. A difference means a row is missing or doubled (a row typed by hand, one in
+ * Unrecognized, a Snapshot that is off). Pure.
+ */
+function checkIbkrLedger(ledgerValues, report) {
+  if (!report.to) return [];
+  const header = ledgerValues[0] || LEDGER_HEADERS;
+  const mine = ledgerValues.slice(1).filter(r => String(r[LG.ACCOUNT] || '').trim() === IBKR_ACCOUNT && r[LG.DATE] &&
+    normalizeDateForCompare(r[LG.DATE]) <= report.to);
+  if (!mine.length) return [];
+  const h = computeHoldings([header].concat(mine), { year: report.to.slice(0, 4) });
+  const warnings = [];
+  const usd = n => 'US$ ' + n.toFixed(2);
+  if (report.cash) {
+    const cash = (h.cash.find(c => c.account === IBKR_ACCOUNT) || { amount: 0 }).amount;
+    if (Math.abs(cash - report.cash.ending) > IBKR_CASH_TOLERANCE) {
+      warnings.push('IBKR: cash on ' + report.to + ' is ' + usd(cash) + ' in the Investment Ledger but ' + usd(report.cash.ending) +
+        " in IBKR's report — a movement is missing or doubled (see Unrecognized and the IBKR rows of the ledger)");
+    }
+  }
+  if (report.positions) {
+    const held = {};
+    h.positions.filter(p => p.account === IBKR_ACCOUNT).forEach(p => { held[p.ticker] = p.qty; });
+    report.positions.filter(p => p.category === 'STK').forEach(p => { if (!(p.ticker in held)) held[p.ticker] = 0; });
+    Object.keys(held).sort().forEach(t => {
+      const theirs = (report.positions.find(p => p.ticker === t) || { qty: 0 }).qty;
+      if (Math.abs(held[t] - theirs) > 1e-6) {
+        warnings.push('IBKR: ' + t + ' is ' + +held[t].toFixed(6) + ' share(s) in the Investment Ledger but ' + +theirs.toFixed(6) +
+          " in IBKR's report on " + report.to);
+      }
+    });
+  }
+  return warnings;
+}
+
+/** The last time the tracker read IBKR → { at, ok, pending, error, rows, to } or null. */
+function ibkrLastRead() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(IBKR_LAST_READ_PROPERTY) || 'null'); } catch (error) { return null; }
+}
+
+/**
+ * The IBKR part of the investments step: fetches the report and turns it into Ledger events (the start Snapshot the
+ * first time, if the report needs one) → null when IBKR isn't connected, or { ok, error, pending, events, unrecognized,
+ * readIds, report }. Saving is runInvestmentsStep's; checkIbkrLedger runs after it. Never throws.
+ */
+function readIbkrForLedger(ledgerValues, opts) {
+  opts = opts || {};
+  if (!isIbkrConnected()) return null;
+  const none = { events: [], unrecognized: [], readIds: [], report: null };
+  const fetched = fetchIbkrFlexStatement(null, { waits: opts.waits, onWait: opts.onWait });
+  if (!fetched.ok) {
+    Logger.log((fetched.pending ? '⏳ ' : '⚠️ ') + fetched.error);
+    return Object.assign(none, { ok: false, pending: !!fetched.pending, error: fetched.error });
+  }
+  let report;
+  try { report = readIbkrReport(fetched.xml); } catch (error) { report = { error: String(error) }; }
+  if (report.error) {
+    Logger.log('⚠️ IBKR report not read: ' + report.error);
+    return Object.assign(none, { ok: false, pending: false, error: 'IBKR report not read: ' + report.error });
+  }
+  const started = ledgerValues.slice(1).some(r => String(r[LG.ACCOUNT] || '').trim() === IBKR_ACCOUNT);
+  const events = (started ? [] : ibkrStartSnapshot(report)).concat(report.events);
+  Logger.log('IBKR: report ' + report.from + ' to ' + report.to + ' — ' + report.events.length + ' movement(s), ' +
+    report.unread.length + ' not read' + (events.length > report.events.length ? ', plus the start Snapshot' : ''));
+  return { ok: true, pending: false, error: '', events: events, unrecognized: report.unread, readIds: report.readIds, report: report };
+}
+
+/**
+ * v1.1.80: everything here counts on IBKR's report covering 30 days, so a day missed (the report not ready, a run cut
+ * off) is read the next day. Reported: the report the 6 AM run got covered ONE day ("2026-11-03 to 2026-11-03") while
+ * the ones run by hand from the portal covered 30 — with a report of a few days, a missed day is lost. → '' or what to
+ * do. Pure.
+ */
+const IBKR_MIN_REPORT_DAYS = 7;
+function ibkrPeriodWarning(report) {
+  if (!report || !report.from || !report.to) return '';
+  const days = daysBetween(report.from, report.to) + 1;
+  if (!(days > 0) || days >= IBKR_MIN_REPORT_DAYS) return '';
+  return "IBKR's report covers only " + days + ' day' + (days === 1 ? '' : 's') + ' (' + report.from +
+    (days > 1 ? ' to ' + report.to : '') + '): a day the update misses would not be read. In IBKR, edit the Flex Query ' +
+    '(Performance & Reports › Flex Queries) and set its Period to "Last 30 Calendar Days".';
+}
+
+/** Keeps how the last read went (for 📘 Start here and the summary): when, whether it worked, how many rows were new. */
+function recordIbkrRead(r, fresh) {
+  try {
+    PropertiesService.getScriptProperties().setProperty(IBKR_LAST_READ_PROPERTY, JSON.stringify({ at: new Date().toISOString(),
+      ok: !!r.ok, pending: !!r.pending, error: r.ok ? '' : String(r.error || ''), rows: fresh || 0,
+      to: r.report ? r.report.to : '', unread: r.unrecognized ? r.unrecognized.length : 0,
+      period: r.report ? ibkrPeriodWarning(r.report) : '' }));
+  } catch (error) { /* only a status */ }
+}
+
+/** Checks the inputs of the Connect IBKR window → an error sentence, or null. Pure. */
+function validateIbkrConnection(input, hasSavedToken) {
+  if (!input || typeof input !== 'object') return 'Nothing received.';
+  if (!/^\d{4,12}$/.test(String(input.queryId || '').trim())) return 'The Query ID is the number IBKR shows next to the query (digits only).';
+  const token = String(input.token || '').trim();
+  if (!token && !hasSavedToken) return 'Paste the token from IBKR (Flex Web Service Configuration).';
+  if (token && !/^[A-Za-z0-9]{10,64}$/.test(token)) return 'The token is the code IBKR shows in Flex Web Service Configuration (letters and digits only).';
+  return null;
+}
+
+/** Menu "🔗 Connect IBKR": the Query ID and the token. The token is never sent back to the window. */
+function openIbkrDialog() {
+  const c = ibkrConnection();
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const html = HtmlService.createHtmlOutput(`
+<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_top"><style>
+  body { font-family: -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; margin: 0; padding: 18px 20px; color: #1F2937; font-size: 14px; }
+  label { display: block; font-weight: 600; font-size: 13px; margin: 14px 0 5px; }
+  input { width: 100%; box-sizing: border-box; padding: 9px; border: 1px solid #D1D5DB; border-radius: 6px; font-size: 14px; }
+  .hint { font-size: 12px; color: #6B7280; margin-top: 5px; line-height: 1.4; }
+  .intro { font-size: 13px; line-height: 1.5; margin: 0 0 4px; }
+  button { margin-top: 18px; width: 100%; padding: 11px; border: 0; border-radius: 7px; background: #0F766E; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+  button.secondary { background: #fff; color: #B91C1C; border: 1px solid #FCA5A5; margin-top: 10px; padding: 8px; font-size: 13px; }
+  button:disabled { opacity: .6; }
+  #status { display: none; margin-top: 12px; padding: 10px; border-radius: 6px; font-size: 13px; }
+  #status.error { display: block; background: #FDECEC; color: #B91C1C; } #status.info { display: block; background: #EAF1FE; color: #1D4ED8; }
+</style></head><body>
+  <p class="intro">The tracker reads Interactive Brokers through a <b>Flex Query</b> report: deposits, trades, dividends and
+    positions, once a day. The token can only read reports — it cannot trade or move money.</p>
+  <label for="queryId">Query ID</label>
+  <input id="queryId" inputmode="numeric" placeholder="e.g. 1234567" value="${esc(c.queryId)}">
+  <div class="hint">IBKR › Performance &amp; Reports › Flex Queries: the number next to your Activity Flex Query.</div>
+  <label for="token">Token</label>
+  <input id="token" type="password" autocomplete="off" placeholder="${c.token ? 'A token is saved — leave empty to keep it' : 'Paste the token'}">
+  <div class="hint">Same page › Flex Web Service Configuration. It is kept in the script properties, never in a sheet.
+    It expires on the date IBKR shows: then generate a new one and save it here.</div>
+  <button id="save" onclick="save()">Save and test</button>
+  ${c.token ? '<button class="secondary" id="remove" onclick="removeIt()">Disconnect IBKR (delete the saved token)</button>' : ''}
+  <div id="status"></div>
+<script>
+  function el(id) { return document.getElementById(id); }
+  function fail(m) { el('status').className = 'error'; el('status').textContent = m; el('save').disabled = false; }
+  function save() {
+    const e = { queryId: el('queryId').value.trim(), token: el('token').value.trim() };
+    if (!/^[0-9]{4,12}$/.test(e.queryId)) return fail('The Query ID is digits only.');
+    el('save').disabled = true;
+    el('status').className = 'info';
+    el('status').textContent = 'Saving and asking IBKR for the report (up to 2 minutes) — the result pops up in the sheet. This window will close.';
+    google.script.run.withFailureHandler(function(err) { fail('Error: ' + err); }).saveIbkrConnection(e);
+    setTimeout(function() { google.script.host.close(); }, 1500);
+  }
+  function removeIt() {
+    el('remove').disabled = true;
+    google.script.run.withFailureHandler(function(err) { fail('Error: ' + err); }).removeIbkrConnection();
+    setTimeout(function() { google.script.host.close(); }, 800);
+  }
+</script></body></html>`).setWidth(460).setHeight(c.token ? 520 : 470);
+  SpreadsheetApp.getUi().showModalDialog(html, '🔗 Connect IBKR');
+}
+
+/** Saves the connection, then asks IBKR for the report and says what came. */
+function saveIbkrConnection(input) {
+  const saved = ibkrConnection();
+  const problem = validateIbkrConnection(input, !!saved.token);
+  if (problem) { safeAlert('❌ IBKR not connected: ' + problem); return false; }
+  const props = PropertiesService.getScriptProperties();
+  const connection = { queryId: String(input.queryId).trim(), token: String(input.token || '').trim() || saved.token };
+  props.setProperty(IBKR_QUERY_PROPERTY, connection.queryId);
+  props.setProperty(IBKR_TOKEN_PROPERTY, connection.token);
+  Logger.log('IBKR: connection saved (query ' + connection.queryId + ')');
+  safeToast('Asking IBKR for the report...', '🔗 IBKR', -1);
+  const result = fetchIbkrFlexStatement(connection, {
+    onWait: () => safeToast('Waiting for IBKR to prepare the report (up to 2 minutes)...', '🔗 IBKR', -1) });
+  safeToast('Done.', '🔗 IBKR', 3);
+  if (!result.ok) {
+    safeAlert(result.pending ? '⏳ IBKR connection saved: the token and the Query ID work.\n\n' + result.error
+      : '⚠️ IBKR connection saved, but the test failed.\n\n' + result.error);
+    return false;
+  }
+  const s = summarizeFlexStatement(result.xml);
+  safeAlert('✅ IBKR connected.\n\n' +
+    'Report' + (s.account ? ' of account ' + s.account : '') + (s.from ? ', ' + s.from + ' to ' + s.to : '') + ':\n' +
+    '· ' + s.cashTransactions + ' cash transaction(s) (deposits, dividends, fees)\n' +
+    '· ' + s.trades + ' trade(s)\n' +
+    '· ' + s.openPositions + ' open position(s)\n' +
+    '· ' + s.cashReport + ' cash balance row(s)' +
+    (s.statements !== 1 ? '\n\n⚠️ The report has ' + s.statements + ' statements — the query should cover one account.'
+      : '\n\nThey go to the Investment Ledger with the next update (6 AM), or now with 📊 Tracker › 📈 Refresh Investments.'));
+  return true;
+}
+
+function removeIbkrConnection() {
+  const props = PropertiesService.getScriptProperties();
+  props.deleteProperty(IBKR_TOKEN_PROPERTY);
+  props.deleteProperty(IBKR_QUERY_PROPERTY);
+  props.deleteProperty(IBKR_PENDING_PROPERTY);
+  safeAlert('🔌 IBKR disconnected: the token and the Query ID were deleted from the script.\n' +
+    'What was already read stays in the Investment Ledger. To revoke the token itself, do it in IBKR.');
+  return true;
+}
+
+/** v1.1.80: what a run says about IBKR besides its warnings (a failed read is one of those) → lines. Pure. */
+function ibkrRunLine(ibkr) {
+  const lines = [];
+  if (!ibkr) return lines;
+  if (ibkr.pending) lines.push('⏳ IBKR: its report was not ready yet — the next update collects it (or 📈 Refresh Investments in a few minutes).');
+  if (ibkr.unread) lines.push('🔎 IBKR: ' + ibkr.unread + ' row(s) of its report not read — see the Unrecognized sheet');
+  return lines;
+}
+
+// ====================================================================================================
+// 11_split.gs
+// ====================================================================================================
+
+/**
+ * ✂️ SPLIT TRANSACTION — v1.1.80
+ *
+ * One movement shared among several categories (requested: a roommate's transfer that paid back several October
+ * expenses; a supermarket purchase that was half food, half things for the house). The row itself stays, with the
+ * reserved category Split (never spending, never income: isReservedCategory), so it still pairs with its statement row
+ * or its email and nothing is saved twice. Its PARTS are new rows: same date, bank, type, currency and email subject,
+ * "↳ <merchant>", each with its own category and amount, adding up to the row's; their id is "split:<row id>:<n>".
+ *  - A part is never a notice for pairing (buildExistingIndex), nor a ride alert or a reversal's original.
+ *  - Recategorize keeps the row's Split (no rule gives it) and each part's category (set by hand: AUTO_NONE).
+ *  - Splitting again replaces the parts; "Undo the split" deletes them and gives the row the category the tracker
+ *    would give it.
+ *  - 📘 Start here warns about parts that no longer add up to their row, parts without their row, and a Split without
+ *    parts (e.g. "Split" typed by hand).
+ */
+const SPLIT_ID_PREFIX = 'split:';
+const SPLIT_PART_MARK = '↳ ';
+const SPLIT_TYPES = { 'Transaction': true, 'Transfer': true, 'Incoming': true };
+const SPLIT_MAX_PARTS = 12;
+
+function isSplitPart(id) { return String(id === null || id === undefined ? '' : id).indexOf(SPLIT_ID_PREFIX) === 0; }
+/** The id of the row a part belongs to ("split:<row id>:<n>" → "<row id>"). */
+function splitParentId(partId) { return String(partId).slice(SPLIT_ID_PREFIX.length).replace(/:\d+$/, ''); }
+function splitCents(n) { return Math.round(Math.abs(Number(n) || 0) * 100); }
+
+/** The Transactions id of the selected row: in Transactions, Bank Transfers or Incoming Transfers. */
+function splitSelectedId() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  const name = sheet.getName();
+  const row = sheet.getActiveCell().getRow();
+  if (row < 2) throw new Error('Select a row (not the header) in Transactions, Bank Transfers or Incoming Transfers, then try again.');
+  let col = 0;
+  if (name === TRANSACTIONS_SHEET) col = TX_COL.MESSAGE_ID + 1;
+  else if (name === 'Bank Transfers' || name === INCOMING_SHEET) col = TRANSFERS_HEADERS.length;   // the hidden Id
+  else throw new Error('Select the row to split in Transactions, Bank Transfers or Incoming Transfers (now on "' + name + '").');
+  const id = String(sheet.getRange(row, col).getValue() || '').trim();
+  if (!id) throw new Error('This row has no Id yet (typed by hand and not saved). Run 📊 Tracker › 🔄 Monitor Gmail Now, then split it.');
+  return id;
+}
+
+/** Everything the window needs about a row (or the row a part belongs to). Throws a message for the user. */
+function splitContext(id) {
+  const tx = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
+  const values = tx && tx.getLastRow() > 1 ? tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues() : [];
+  const parentId = isSplitPart(id) ? splitParentId(id) : String(id);
+  const row = values.find(r => String(r[TX_COL.MESSAGE_ID] || '') === parentId);
+  if (!row) throw new Error('That row is not in Transactions any more (Id ' + parentId + ').');
+  const type = row[TX_COL.TYPE] || 'Transaction';
+  if (!SPLIT_TYPES[type]) throw new Error('A ' + type + ' is not split: only purchases, transfers sent and money received.');
+  if (!(splitCents(row[TX_COL.AMOUNT]) > 0)) throw new Error('A row without an amount cannot be split.');
+  const parts = values.filter(r => isSplitPart(r[TX_COL.MESSAGE_ID]) && splitParentId(r[TX_COL.MESSAGE_ID]) === parentId)
+    .map(r => ({ category: String(r[TX_COL.CATEGORY] || ''), amount: splitCents(r[TX_COL.AMOUNT]) / 100,
+      date: normalizeDateForCompare(r[TX_COL.DATE]) }));   // v1.1.80: a date per part (requested)
+  let custom = [];
+  try { custom = getCustomCategoryNames(getConfig().email); } catch (error) { custom = []; }
+  return {
+    id: parentId, date: normalizeDateForCompare(row[TX_COL.DATE]), bank: String(row[TX_COL.BANK] || ''),
+    merchant: String(row[TX_COL.MERCHANT] || ''), amount: splitCents(row[TX_COL.AMOUNT]) / 100,
+    currency: String(row[TX_COL.CURRENCY] || 'DOP'), type: type, category: String(row[TX_COL.CATEGORY] || ''), parts: parts,
+    categories: getCategories().concat(custom, [EXCLUDE_CATEGORY, INVESTMENT_CATEGORY])
+  };
+}
+
+/** A part's date as typed ("yyyy-mm-dd", or empty: the row's) → that day's key, or null when it isn't a real day. */
+function splitPartDay(text, rowDay) {
+  const t = String(text === null || text === undefined ? '' : text).trim();
+  if (!t) return rowDay;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  if (!m) return null;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]) ? t : null;
+}
+
+/** Parts as typed → [{category, cents, day}], or a message saying what is wrong. `rowDay`: the row's yyyy-mm-dd. Pure. */
+function validateSplitParts(parts, totalCents, rowDay) {
+  const list = (parts || []).map(p => ({ category: String(p && p.category || '').trim(), cents: Math.round(Number(p && p.amount) * 100),
+    day: splitPartDay(p && p.date, rowDay || '') }));
+  if (list.length < 2) return { error: 'A split needs at least 2 parts.' };
+  if (list.length > SPLIT_MAX_PARTS) return { error: 'At most ' + SPLIT_MAX_PARTS + ' parts.' };
+  if (list.some(p => !p.category)) return { error: 'Every part needs a category.' };
+  if (list.some(p => p.category.toUpperCase() === SPLIT_CATEGORY.toUpperCase())) return { error: 'A part cannot be "' + SPLIT_CATEGORY + '".' };
+  if (list.some(p => !(p.cents > 0))) return { error: 'Every part needs an amount above 0.' };
+  const bad = list.find(p => p.day === null);
+  if (bad) return { error: 'A part\'s date is not a date (' + bad.category + '): use the calendar, or leave it empty for the row\'s date.' };
+  // at most a year from the row's date, by the calendar (the same day a year before or after): a typo (2062) is caught
+  const shift = n => (Number(rowDay.slice(0, 4)) + n) + rowDay.slice(4);
+  const far = rowDay ? list.find(p => p.day && (p.day < shift(-1) || p.day > shift(1))) : null;
+  if (far) return { error: 'A part\'s date (' + far.day + ') is more than a year from the row\'s (' + rowDay + ').' };
+  const sum = list.reduce((a, p) => a + p.cents, 0);
+  if (sum !== totalCents) return { error: 'The parts add up to ' + (sum / 100).toFixed(2) + '; the row is ' + (totalCents / 100).toFixed(2) + '.' };
+  return { parts: list };
+}
+
+/** Deletes the parts of a row (bottom up, so row numbers stay right). Returns how many. */
+function deleteSplitParts(tx, parentId) {
+  if (tx.getLastRow() < 2) return 0;
+  const ids = tx.getRange(2, TX_COL.MESSAGE_ID + 1, tx.getLastRow() - 1, 1).getValues().map(r => String(r[0] || ''));
+  let n = 0;
+  for (let i = ids.length - 1; i >= 0; i--) {
+    if (isSplitPart(ids[i]) && splitParentId(ids[i]) === parentId) { tx.deleteRow(i + 2); n++; }
+  }
+  return n;
+}
+
+/** Splits the row with this id into these parts ([{category, amount}]): replaces any earlier parts. → {ok, message}. */
+function saveSplit(id, parts) {
+  const result = withRunLock(() => {
+    const ctx = splitContext(id);
+    const checked = validateSplitParts(parts, Math.round(ctx.amount * 100), ctx.date);
+    if (checked.error) return { ok: false, message: checked.error };
+    const tx = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
+    deleteSplitParts(tx, ctx.id);
+    const values = tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues();
+    const i = values.findIndex(r => String(r[TX_COL.MESSAGE_ID] || '') === ctx.id);
+    const row = values[i];
+    const sign = Number(row[TX_COL.AMOUNT]) < 0 ? -1 : 1;
+    const description = String(row[TX_COL.DESCRIPTION] || row[TX_COL.MERCHANT] || '').replace(OWN_ACCOUNT_SUFFIX, '');
+    const now = new Date().toISOString();
+    // v1.1.80: each part on its own day (noon, as the rows typed by hand and the statements' rows)
+    const partDate = day => { const p = day.split('-').map(Number); return new Date(p[0], p[1] - 1, p[2], 12); };
+    const rows = checked.parts.map((p, n) => transactionToRow({
+      date: partDate(p.day), bank: row[TX_COL.BANK], merchant: SPLIT_PART_MARK + row[TX_COL.MERCHANT], amount: sign * p.cents / 100,
+      currency: row[TX_COL.CURRENCY], category: p.category, autoCategory: AUTO_NONE, description: SPLIT_PART_MARK + description,
+      subject: row[TX_COL.SUBJECT], timestamp: now, isCredit: row[TX_COL.IS_CREDIT] === 'YES' || row[TX_COL.IS_CREDIT] === true,
+      isCashback: false, type: row[TX_COL.TYPE] || 'Transaction', reversal: false, timeKey: '', txRef: '',
+      messageId: SPLIT_ID_PREFIX + ctx.id + ':' + (n + 1) }));
+    tx.getRange(i + 2, TX_COL.CATEGORY + 1).setValue(SPLIT_CATEGORY);
+    tx.getRange(tx.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+    sortSheetByDateDesc(tx, TX_COL.DATE + 1);   // each part where its date goes, not at the end (reported)
+    try { rebuildDerivedSheets(); } catch (error) { Logger.log('Split saved; the transfer sheets update at the next run: ' + error); }
+    Logger.log('✂️ Split ' + ctx.id + ' into ' + rows.length + ' parts');
+    safeToast(rows.length + ' parts saved — the row stays as "' + SPLIT_CATEGORY + '".', '✂️ Split', 6);
+    return { ok: true, message: '✂️ Split into ' + rows.length + ' parts: ' + checked.parts.map(p => p.category + ' ' +
+      (p.cents / 100).toFixed(2)).join(', ') + '. The Dashboard counts the parts; the row stays (as "' + SPLIT_CATEGORY + '").' };
+  });
+  return result || { ok: false, message: 'Another run is in progress — try again when it finishes.' };
+}
+
+/** Deletes the parts and gives the row the category the tracker would give it. → {ok, message}. */
+function removeSplit(id) {
+  const result = withRunLock(() => {
+    const ctx = splitContext(id);
+    const tx = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
+    const n = deleteSplitParts(tx, ctx.id);
+    const values = tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues();
+    const i = values.findIndex(r => String(r[TX_COL.MESSAGE_ID] || '') === ctx.id);
+    let rules = {};
+    try { rules = getUserCustomRules(getConfig().email); } catch (error) { rules = {}; }
+    let keywords = [];
+    try { keywords = investmentDepositKeywords(); } catch (error) { keywords = []; }
+    const row = values[i].slice();
+    row[TX_COL.CATEGORY] = '';
+    const category = computeRecategorization(row, rules, keywords).category || '';
+    tx.getRange(i + 2, TX_COL.CATEGORY + 1).setValue(category);
+    tx.getRange(i + 2, TX_COL.AUTO_CATEGORY + 1).setValue(category || AUTO_NONE);
+    try { rebuildDerivedSheets(); } catch (error) { Logger.log('Split undone; the transfer sheets update at the next run: ' + error); }
+    safeToast(n + ' part(s) deleted.', '✂️ Split undone', 6);
+    return { ok: true, message: '✂️ Split undone: ' + n + ' part(s) deleted' + (category ? '; the row is "' + category + '" again.' : '.') };
+  });
+  return result || { ok: false, message: 'Another run is in progress — try again when it finishes.' };
+}
+
+/** Rows whose split no longer holds: parts that don't add up, parts without their row, a Split without parts. Pure. */
+function splitProblems(values) {
+  const rows = (values || []).filter(r => r && r[TX_COL.MESSAGE_ID] !== undefined);
+  const byId = {}, parts = {};
+  rows.forEach(r => {
+    const id = String(r[TX_COL.MESSAGE_ID] || '');
+    if (isSplitPart(id)) (parts[splitParentId(id)] = parts[splitParentId(id)] || []).push(r);
+    else if (id) byId[id] = r;
+  });
+  const out = [];
+  Object.keys(parts).forEach(pid => {
+    const parent = byId[pid];
+    const sum = parts[pid].reduce((a, r) => a + splitCents(r[TX_COL.AMOUNT]), 0);
+    if (!parent) out.push({ kind: 'orphan', merchant: String(parts[pid][0][TX_COL.MERCHANT] || ''), date: normalizeDateForCompare(parts[pid][0][TX_COL.DATE]) });
+    else if (String(parent[TX_COL.CATEGORY] || '').trim().toUpperCase() !== SPLIT_CATEGORY.toUpperCase())
+      out.push({ kind: 'notSplit', merchant: String(parent[TX_COL.MERCHANT] || ''), date: normalizeDateForCompare(parent[TX_COL.DATE]) });
+    else if (sum !== splitCents(parent[TX_COL.AMOUNT]))
+      out.push({ kind: 'sum', merchant: String(parent[TX_COL.MERCHANT] || ''), date: normalizeDateForCompare(parent[TX_COL.DATE]) });
+  });
+  Object.keys(byId).forEach(id => {
+    const r = byId[id];
+    if (String(r[TX_COL.CATEGORY] || '').trim().toUpperCase() === SPLIT_CATEGORY.toUpperCase() && !parts[id])
+      out.push({ kind: 'noParts', merchant: String(r[TX_COL.MERCHANT] || ''), date: normalizeDateForCompare(r[TX_COL.DATE]) });
+  });
+  return out;
+}
+
+/** ✂️ Split transaction: the window for the selected row. */
+function openSplitDialog() {
+  let ctx;
+  try { ctx = splitContext(splitSelectedId()); } catch (error) { safeAlert('✂️ ' + (error && error.message ? error.message : error)); return; }
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const data = JSON.stringify(ctx).replace(/</g, '\\u003c');
+  const html = HtmlService.createHtmlOutput(`
+<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_top"><style>
+  body { font-family: -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; margin: 0; padding: 16px 20px; color: #1F2937; font-size: 14px; }
+  .row { font-size: 13px; background: #F3F4F6; border-radius: 6px; padding: 9px 11px; line-height: 1.5; }
+  .row b { font-size: 15px; }
+  .part { display: flex; gap: 8px; margin-top: 8px; align-items: center; }
+  select { flex: 1; min-width: 0; padding: 8px; border: 1px solid #D1D5DB; border-radius: 6px; font-size: 14px; }
+  input { padding: 8px; border: 1px solid #D1D5DB; border-radius: 6px; font-size: 14px; }
+  input.amount { width: 105px; text-align: right; } input.day { width: 132px; font-size: 13px; }
+  .cols { display: flex; gap: 8px; margin-top: 12px; font-size: 11px; color: #6B7280; text-transform: uppercase; letter-spacing: .03em; }
+  .cols span:first-child { flex: 1; } .cols .c-day { width: 150px; } .cols .c-amt { width: 123px; text-align: right; } .cols .c-x { width: 28px; }
+  .x { background: none; border: 0; color: #9CA3AF; font-size: 18px; cursor: pointer; width: 28px; }
+  .add { margin-top: 10px; background: none; border: 1px dashed #9CA3AF; border-radius: 6px; padding: 7px; width: 100%; color: #374151; cursor: pointer; }
+  #left { margin-top: 12px; font-size: 13px; font-weight: 600; }
+  #left.ok { color: #047857; } #left.off { color: #B91C1C; }
+  .hint { font-size: 12px; color: #6B7280; margin-top: 8px; line-height: 1.4; }
+  button.main { margin-top: 14px; width: 100%; padding: 11px; border: 0; border-radius: 7px; background: #0F766E; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+  button.main:disabled { opacity: .5; cursor: default; }
+  button.undo { margin-top: 8px; width: 100%; padding: 8px; background: #fff; color: #B91C1C; border: 1px solid #FCA5A5; border-radius: 7px; font-size: 13px; cursor: pointer; }
+  #status { display: none; margin-top: 12px; padding: 9px; border-radius: 6px; font-size: 13px; line-height: 1.4; }
+  #status.error { display: block; background: #FDECEC; color: #B91C1C; } #status.info { display: block; background: #EAF1FE; color: #1D4ED8; }
+</style></head><body>
+  <div class="row"><b>${esc(ctx.currency)} ${esc(ctx.amount.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ','))}</b> · ${esc(ctx.date)} · ${esc(ctx.bank)}<br>${esc(ctx.merchant)}</div>
+  <div class="cols"><span>Category</span><span class="c-day">Date</span><span class="c-amt">Amount</span><span class="c-x"></span></div>
+  <div id="parts"></div>
+  <button class="add" id="add" onclick="addPart()">+ Add a part</button>
+  <div id="left"></div>
+  <div class="hint">The row stays (as "${SPLIT_CATEGORY}"), so it still matches its statement or email. The parts count in the
+    Dashboard and the summaries, each in its category.</div>
+  <div id="status"></div>
+  <button class="main" id="save" onclick="save()" disabled>Save the split</button>
+  ${ctx.parts.length ? '<button class="undo" id="undo" onclick="undoSplit()">Undo the split (delete the parts)</button>' : ''}
+<script>
+  var DATA = ${data};
+  function el(id) { return document.getElementById(id); }
+  function money(c) { return (c / 100).toFixed(2).replace(/\\B(?=(\\d{3})+(?!\\d))/g, ','); }   // \\ : this page is a template literal
+  function cents(v) { var n = parseFloat(String(v).replace(/,/g, '')); return isNaN(n) ? NaN : Math.round(n * 100); }
+  function addPart(category, amount, day) {
+    var div = document.createElement('div'); div.className = 'part';
+    var sel = document.createElement('select');
+    var blank = document.createElement('option'); blank.value = ''; blank.textContent = 'Category...'; sel.appendChild(blank);
+    DATA.categories.forEach(function (c) { var o = document.createElement('option'); o.value = c; o.textContent = c; sel.appendChild(o); });
+    sel.value = category || '';
+    var dt = document.createElement('input'); dt.type = 'date'; dt.className = 'day'; dt.value = day || DATA.date;   // v1.1.80
+    dt.title = 'The day this part counts on (the row stays on ' + DATA.date + ')';
+    var inp = document.createElement('input'); inp.className = 'amount'; inp.inputMode = 'decimal'; inp.placeholder = '0.00';
+    inp.value = amount ? Number(amount).toFixed(2) : '';
+    var x = document.createElement('button'); x.className = 'x'; x.textContent = '×'; x.title = 'Remove this part';
+    x.addEventListener('click', function () { div.remove(); update(); });
+    sel.addEventListener('change', update); inp.addEventListener('input', update);
+    div.appendChild(sel); div.appendChild(dt); div.appendChild(inp); div.appendChild(x); el('parts').appendChild(div);
+    update();
+  }
+  function parts() {
+    return Array.prototype.map.call(document.querySelectorAll('.part'), function (d) {
+      return { category: d.querySelector('select').value, amount: cents(d.querySelector('input.amount').value) / 100,
+        date: d.querySelector('input.day').value };
+    });
+  }
+  function update() {
+    var list = parts(), total = Math.round(DATA.amount * 100), sum = 0, ok = list.length >= 2;
+    list.forEach(function (p) { var c = Math.round(p.amount * 100); if (!p.category || !(c > 0)) ok = false; else sum += c; });
+    var left = total - sum;
+    el('left').textContent = left === 0 ? 'Adds up to ' + DATA.currency + ' ' + money(total) :
+      (left > 0 ? 'Left to assign: ' : 'Over by: ') + DATA.currency + ' ' + money(Math.abs(left));
+    el('left').className = left === 0 ? 'ok' : 'off';
+    el('save').disabled = !(ok && left === 0);
+  }
+  // the message sits right above the button and is scrolled into view: with many parts it was below the fold (reported)
+  function say(kind, m) { var s = el('status'); s.className = kind; s.textContent = m; s.scrollIntoView({ block: 'nearest' }); }
+  function busy(on) { el('save').disabled = on; el('add').disabled = on; if (el('undo')) el('undo').disabled = on; if (!on) update(); }
+  function fail(m) { say('error', m); busy(false); }
+  // a failure of the connection to Google (reported: an HTTP 500 while the split was saved): the server may have
+  // finished anyway, and saving again replaces the parts, so trying again is safe
+  function lost(e) {
+    fail('Google did not answer (' + e + '). The split may have been saved anyway: check the rows in the sheet, or press ' +
+      'the button again — saving again replaces the parts, it never adds them twice.');
+  }
+  function done(r) { if (r && r.ok) { google.script.host.close(); } else { fail(r && r.message ? r.message : 'Not saved.'); } }
+  function save() {
+    busy(true);
+    say('info', 'Saving... the window closes when it is done.');
+    google.script.run.withSuccessHandler(done).withFailureHandler(lost).saveSplit(DATA.id, parts());
+  }
+  function undoSplit() {
+    busy(true);
+    say('info', 'Deleting the parts... the window closes when it is done.');
+    google.script.run.withSuccessHandler(done).withFailureHandler(lost).removeSplit(DATA.id);
+  }
+  if (DATA.parts.length) DATA.parts.forEach(function (p) { addPart(p.category, p.amount, p.date); });
+  else { addPart(DATA.category && DATA.category !== '${SPLIT_CATEGORY}' ? DATA.category : '', ''); addPart('', ''); }
+</script></body></html>`).setWidth(560).setHeight(620);
+  SpreadsheetApp.getUi().showModalDialog(html, '✂️ Split transaction');
 }

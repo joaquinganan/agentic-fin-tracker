@@ -1,0 +1,15 @@
+<FlexQueryResponse queryName="Tracker" type="AF">
+<FlexStatements count="1">
+<FlexStatement accountId="U1112223" fromDate="20261005" toDate="20261102" period="Last30CalendarDays" whenGenerated="20261103;014500">
+<AccountInformation accountId="U1112223" currency="USD" />
+<CashReport>
+<CashReportCurrency currency="BASE_SUMMARY" endingCash="320" endingSettledCash="320" startingCash="0" deposits="320" />
+</CashReport>
+<OpenPositions>
+</OpenPositions><Trades>
+</Trades><CashTransactions>
+<CashTransaction currency="USD" symbol="" description="CASH RECEIPTS / ELECTRONIC FUND TRANSFERS" conid="" dateTime="20261102" settleDate="20261102" amount="320" type="Deposits/Withdrawals" transactionID="4000000099" />
+</CashTransactions>
+</FlexStatement>
+</FlexStatements>
+</FlexQueryResponse>

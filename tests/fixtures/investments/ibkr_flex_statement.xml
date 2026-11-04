@@ -1,0 +1,19 @@
+<FlexQueryResponse queryName="Tracker" type="AF">
+<FlexStatements count="1">
+<FlexStatement accountId="U9876543" fromDate="20261004" toDate="20261102" period="Last30CalendarDays" whenGenerated="20261103;061512">
+<AccountInformation accountId="U9876543" currency="USD" />
+<CashReport>
+<CashReportCurrency currency="BASE_SUMMARY" endingCash="547.31" endingSettledCash="547.31" startingCash="0" deposits="750" />
+</CashReport>
+<OpenPositions>
+<OpenPosition currency="USD" assetCategory="STK" symbol="VTI" description="VANGUARD TOTAL STOCK MKT ETF" conid="12345678" reportDate="20261102" position="1" markPrice="330.12" positionValue="330.12" costBasisMoney="203.35" />
+</OpenPositions><Trades>
+<Trade currency="USD" assetCategory="STK" symbol="VTI" description="VANGUARD TOTAL STOCK MKT ETF" conid="12345678" tradeID="5000000001" dateTime="20261005;093512" tradeDate="20261005" quantity="1" tradePrice="202.35" proceeds="-202.35" ibCommission="-1" ibCommissionCurrency="USD" netCash="-203.35" buySell="BUY" transactionID="6000000001" />
+</Trades><CashTransactions>
+<CashTransaction currency="USD" symbol="" description="CASH RECEIPTS / ELECTRONIC FUND TRANSFERS" conid="" dateTime="20261004" settleDate="20261004" amount="750" type="Deposits/Withdrawals" transactionID="4000000001" />
+<CashTransaction currency="USD" symbol="VTI" description="VTI(US9229087690) CASH DIVIDEND USD 0.95 PER SHARE (Ordinary Dividend)" conid="12345678" dateTime="20261028;202000" settleDate="20261028" amount="0.95" type="Dividends" transactionID="4000000002" />
+<CashTransaction currency="USD" symbol="VTI" description="VTI(US9229087690) CASH DIVIDEND USD 0.95 PER SHARE - US TAX" conid="12345678" dateTime="20261028;202000" settleDate="20261028" amount="-0.29" type="Withholding Tax" transactionID="4000000003" />
+</CashTransactions>
+</FlexStatement>
+</FlexStatements>
+</FlexQueryResponse>

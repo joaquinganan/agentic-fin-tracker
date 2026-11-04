@@ -11,7 +11,7 @@ const START_HERE_STALE_BALANCE_DAYS = 45;
 const START_HERE_STALE_RUN_HOURS = 36;
 // the only functions the sidebar's buttons may call, and the only tabs it may open
 const START_HERE_ACTIONS = ['openSetupWizard', 'openDateRangeDialog', 'openValuationDialog', 'refreshInvestmentsNow', 'openSheetByName',
-  'openPortfolioPasteDialog'];
+  'openPortfolioPasteDialog', 'openIbkrDialog'];
 const START_HERE_SHEETS = ['Unrecognized', 'Transactions', 'Bank Transfers', 'Incoming Transfers', 'Investment Ledger', 'Holdings', 'Custom Rules', 'Dashboard'];
 
 function openStartHere() {
@@ -146,7 +146,47 @@ function startHereStatus(now) {
     }
   }
 
+  // v1.1.80: split rows (✂️ Split Transaction) that no longer hold — their parts would count wrong or not at all
+  if (tx && tx.getLastRow() > 1) {
+    const broken = splitProblems(tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues());
+    if (broken.length) {
+      const why = { sum: 'its parts no longer add up to it', orphan: 'parts left without their row', notSplit: 'its category is no longer "' +
+        SPLIT_CATEGORY + '" but its parts are still there (counted twice)', noParts: '"' + SPLIT_CATEGORY + '" without parts (counted nowhere)' };
+      add('Your data', 'splits', broken.length + ' split transaction(s) to fix', 'warn',
+        broken.slice(0, 5).map(b => b.date + ' ' + b.merchant + ': ' + why[b.kind]).join('; ') + (broken.length > 5 ? '; …' : '') +
+        '. Select the row in Transactions and use 📊 Tracker › ✂️ Split Transaction to split it again or undo the split ' +
+        '(parts without their row: delete them — their Id starts with "split:").', open('Open Transactions', TRANSACTIONS_SHEET));
+    }
+  }
+
   // ---- Investments (optional)
+  // v1.1.80: Interactive Brokers, when connected — how its last read went
+  if (isIbkrConnected()) {
+    const last = ibkrLastRead();
+    const age = last && last.at ? Math.floor((now.getTime() - new Date(last.at).getTime()) / 86400000) : null;
+    const when = last && last.at ? day(new Date(last.at)) : '';
+    if (!last) {
+      add('Investments (optional)', 'ibkr', 'Interactive Brokers: connected', 'todo',
+        'Its report is read with every daily update. To read it now: Refresh Investments.',
+        { label: 'Refresh investments', fn: 'refreshInvestmentsNow' });
+    } else if (!last.ok && !last.pending) {
+      add('Investments (optional)', 'ibkr', 'Interactive Brokers: the last read failed (' + when + ')', 'error',
+        String(last.error || 'unknown error'), { label: 'Connect IBKR', fn: 'openIbkrDialog' });
+    } else if (age > IBKR_START_HERE_STALE_DAYS) {
+      add('Investments (optional)', 'ibkr', 'Interactive Brokers: last read ' + age + ' days ago', 'warn',
+        'It is read with every daily update. Check that the update runs, or read it now.',
+        { label: 'Refresh investments', fn: 'refreshInvestmentsNow' });
+    } else if (last.pending) {
+      add('Investments (optional)', 'ibkr', 'Interactive Brokers: report on its way', 'done',
+        'On ' + when + ' IBKR was still preparing it; the next update collects it.');
+    } else if (last.period) {   // v1.1.80: a report of a few days — a missed day would be lost
+      add('Investments (optional)', 'ibkr', 'Interactive Brokers: its report covers too few days', 'warn', String(last.period));
+    } else {
+      add('Investments (optional)', 'ibkr', 'Interactive Brokers: read on ' + when, 'done',
+        'Its report up to ' + (last.to || when) + ' is in the Investment Ledger (' + last.rows + ' new row(s) in that read' +
+        (last.unread ? '; ' + last.unread + ' not read, see Unrecognized' : '') + ').');
+    }
+  }
   const ledger = ss.getSheetByName(INVESTMENT_LEDGER_SHEET);
   const values = ledger ? ledger.getDataRange().getValues() : [];
   if (!ledger || values.length < 2) {
@@ -158,13 +198,16 @@ function startHereStatus(now) {
     const accounts = [...new Set(rows.map(r => String(r[LG.ACCOUNT]).trim()))];
     const positionAccounts = accounts.filter(a => rows.some(r => String(r[LG.ACCOUNT]).trim() === a && ['Snapshot', 'Buy', 'Sell'].indexOf(r[LG.TYPE]) !== -1));
     const hasSnapshot = a => rows.some(r => String(r[LG.ACCOUNT]).trim() === a && r[LG.TYPE] === 'Snapshot');
-    if (!positionAccounts.length) {
+    // v1.1.80: an account read from IBKR's report starts with the report: from its opening, or from a Snapshot it wrote
+    const fromReport = a => rows.some(r => String(r[LG.ACCOUNT]).trim() === a && String(r[LG.SOURCE]) === 'ibkr');
+    if (!positionAccounts.length && !accounts.some(fromReport)) {
       add('Investments (optional)', 'snapshot', "Your broker's positions", 'todo',
         "Paste the broker's portfolio screen — the tracker turns it into a Snapshot (one row per ticker and the cash).",
         { label: 'Paste broker positions', fn: 'openPortfolioPasteDialog' });
     }
     positionAccounts.forEach(a => {
       if (!hasSnapshot(a)) {
+        if (fromReport(a)) return;
         add('Investments (optional)', 'snapshot-' + a, a + ': positions', 'todo',
           "Orders are recorded, but positions need a Snapshot to start from — paste the broker's portfolio screen.",
           { label: 'Paste broker positions', fn: 'openPortfolioPasteDialog' });
@@ -270,6 +313,7 @@ function startHereHtml() {
     else if (a.fn === 'refreshInvestmentsNow') run.refreshInvestmentsNow();
     else if (a.fn === 'openSheetByName') run.openSheetByName(a.arg);
     else if (a.fn === 'openPortfolioPasteDialog') run.openPortfolioPasteDialog();
+    else if (a.fn === 'openIbkrDialog') run.openIbkrDialog();
   }
   load();
 </script></body></html>`;

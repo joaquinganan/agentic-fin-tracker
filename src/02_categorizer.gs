@@ -367,7 +367,8 @@ function categorizeTransaction(text) {
  * Rule or by hand): a bank's own tax-and-commission row, a loan installment, or a deposit to a broker listed in
  * Investment Accounts (`investmentKeywords`: their deposit keywords). '' when it is none of them.
  */
-const TRANSFER_FEE_RE = /\bimpuestos?\s+y\s+comisi[óo]n/i;
+// v1.1.80: also BANESCO's statement rows — the 0.15% tax (Ley 288-04) and the interest withheld — so Recategorize keeps them
+const TRANSFER_FEE_RE = /\bimpuestos?\s+y\s+comisi[óo]n|\bLey\s*288-?04\b|\bretenci[óo]n\s+de\s+intereses\b/i;
 const LOAN_PAYMENT_RE = /^\s*pago de pr[ée]stamo\b/i;
 function autoTransferCategory(text, investmentKeywords) {
   const t = String(text || '');
@@ -419,10 +420,12 @@ function isFixedCategory(category) {
   return !!(DEFAULT_CATEGORIES[category] && DEFAULT_CATEGORIES[category].fixed);
 }
 
-/** v1.1.70: categories that are never spending: Exclude and Investments & savings (case and spaces ignored). */
+/** v1.1.70: categories that are never spending: Exclude and Investments & savings (case and spaces ignored).
+ *  v1.1.80: and Split — a row shared among categories, whose parts below it count instead (11_split.gs). */
+const SPLIT_CATEGORY = 'Split';
 function isReservedCategory(category) {
   const c = String(category === null || category === undefined ? '' : category).trim().toUpperCase();
-  return c === EXCLUDE_CATEGORY.toUpperCase() || c === INVESTMENT_CATEGORY.toUpperCase();
+  return c === EXCLUDE_CATEGORY.toUpperCase() || c === INVESTMENT_CATEGORY.toUpperCase() || c === SPLIT_CATEGORY.toUpperCase();
 }
 /** v1.1.70: a row with this category counts as spending (given a spending Type): set, and not a reserved one. */
 function isSpendingCategory(category) {
@@ -550,6 +553,9 @@ const EXCLUDE_CATEGORY = 'Exclude';
  */
 const EXCLUDE_COLOR = ['#F3F4F6', '#4B5563'];   // #6B7280 was 4.39:1 — below WCAG AA (caught by v128 test)
 const INVESTMENT_COLOR = ['#ECFDF5', '#065F46'];   // v1.1.70
+// v1.1.80: the row a split leaves (its parts count) — dark, unlike every category chip. Only in the data sheets
+// (dataSheetRules), never in categoryPalette: that also feeds the Custom Rules dropdown, and a rule can't split.
+const SPLIT_COLOR = ['#475569', '#FFFFFF'];
 const CUSTOM_CATEGORY_COLORS = [
   ['#CFFAFE', '#0E7490'], ['#FAE8FF', '#A21CAF'], ['#D1FAE5', '#047857'], ['#FEF3C7', '#92400E'], ['#FCE7F3', '#9D174D']
 ];

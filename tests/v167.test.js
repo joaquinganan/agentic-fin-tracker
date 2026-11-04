@@ -215,3 +215,19 @@ test('a whole run: ride alerts read, then checked against the receipt before Rec
   assert.deepEqual(rows.map(r => [r[3], r[5] === 'Exclude']).sort((a, b) => a[0] - b[0]), [[230.1, true], [245.6, false]]);
   assert.match(mock.ui.alerts.pop(), /🚕 Uber: 1 trip receipt\(s\) checked · 1 authorization\(s\) never charged left out \(DOP 230\.10\)/);
 });
+
+test('v1.1.80: the parts of a split ride are never taken for ride alerts', () => {
+  const pre = load();
+  const html = fixture('uber_trip_receipt_html');
+  const { h, mock, tx } = book([{ id: 'm-est', date: pre.date(2026, 10, 8, 18, 12), amount: 230.10 }, { id: 'm-fin', date: pre.date(2026, 10, 8, 18, 41), amount: 245.60 }], []);
+  const fin = tx().find(x => x[3] === 245.6);
+  const split = h.plain(h.ctx.saveSplit(fin[12], [{ category: 'Ride apps & taxis', amount: 200 }, { category: 'Payments to people', amount: 45.6 }]));
+  assert.equal(split.ok, true, split.message);
+  mock.gmail.threads.push(fakeThread('t-uber', [receiptMsg(h, 'r1', h.date(2026, 10, 8, 18, 41), html)]));
+  const r = h.plain(h.ctx.reconcileRideReceipts(h.date(2026, 10, 9, 6, 0)));
+  assert.deepEqual([r.charged, r.holds, r.adjusted, r.unmatched], [1, 1, 0, 0], 'the split row is still the charge');
+  const parts = tx().filter(x => /^split:/.test(x[12]));
+  assert.deepEqual(parts.map(x => [x[3], x[5]]), [[200, 'Ride apps & taxis'], [45.6, 'Payments to people']]);
+  assert.ok(parts.every(x => !/Uber (hold|receipt)/.test(x[6])), 'parts untouched');
+  assert.ok(!(mock.gmail.lookups || []).some(id => /^split:/.test(id)), 'no Gmail lookup for a part (it has no email)');
+});

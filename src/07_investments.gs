@@ -749,21 +749,47 @@ function styleAccountsSheet(sheet) {
 }
 
 /** The investments part of a run: broker emails → ledger, bank deposits → ledger, Holdings rebuilt. */
-function runInvestmentsStep(range) {
+function runInvestmentsStep(range, opts) {
+  opts = opts || {};
   const ledgerSheet = getOrCreateLedgerSheet();
-  const ledgerIds = new Set(ledgerSheet.getLastRow() > 1
-    ? ledgerSheet.getRange(2, LG.ID + 1, ledgerSheet.getLastRow() - 1, 1).getValues().map(r => String(r[0])).filter(Boolean) : []);
+  const ledgerValues = ledgerSheet.getDataRange().getValues();
+  const ledgerIds = new Set(ledgerValues.slice(1).map(r => String(r[LG.ID] || '')).filter(Boolean));
   const capture = range ? captureBrokerEmails(range, ledgerIds)
     : { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
   const accounts = readInvestmentAccounts();
   const tx = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
   const deposits = tx ? brokerDepositsFromTransactions(tx.getDataRange().getValues(), accounts) : [];
-  const saved = saveInvestmentEvents(capture.events.concat(deposits));
+  // v1.1.80: Interactive Brokers, from its Flex report (only when connected)
+  const ibkr = readIbkrForLedger(ledgerValues, { waits: opts.ibkrWaits, onWait: opts.onIbkrWait });
+  const ibkrFresh = ibkr ? ibkr.events.filter(e => !ledgerIds.has(e.id)).length : 0;
+  const saved = saveInvestmentEvents(capture.events.concat(deposits, ibkr ? ibkr.events : []));
   if (capture.threads.length) markEmailsAsProcessed(capture.threads, capture.failedThreadIds);
+  let ibkrWarnings = [];
+  if (ibkr) {
+    if (ibkr.ok) {
+      ensureInvestmentAccount(IBKR_ACCOUNT, 'Broker', "Read from IBKR's Flex report (🔗 Connect IBKR) — deposits come in the report, " +
+        'so leave the deposit keyword empty');
+      ibkrWarnings = checkIbkrLedger(ledgerSheet.getDataRange().getValues(), ibkr.report);
+      const period = ibkrPeriodWarning(ibkr.report);   // v1.1.80
+      if (period) { ibkrWarnings.push(period); Logger.log('⚠️ ' + period); }
+    } else if (!ibkr.pending) ibkrWarnings = [ibkr.error];
+    recordIbkrRead(ibkr, ibkrFresh);
+  }
   const holdings = refreshHoldings();
   return { parsed: capture.parsed, skipped: capture.skipped, unparsed: capture.unparsed, deposits: deposits.length,
-    saved: saved.saved, duplicates: saved.duplicates, positions: holdings.positions.length, warnings: holdings.warnings,
-    unrecognized: capture.unrecognized, readIds: capture.readIds };
+    saved: saved.saved, duplicates: saved.duplicates, positions: holdings.positions.length, warnings: ibkrWarnings.concat(holdings.warnings),
+    unrecognized: capture.unrecognized.concat(ibkr ? ibkr.unrecognized : []), readIds: capture.readIds.concat(ibkr ? ibkr.readIds : []),
+    ibkr: ibkr ? { ok: ibkr.ok, pending: ibkr.pending, error: ibkr.error, saved: ibkrFresh, unread: ibkr.unrecognized.length } : null };
+}
+
+/** v1.1.80: lists an account in Investment Accounts if it isn't there (no deposit keyword). */
+function ensureInvestmentAccount(name, kind, notes) {
+  readInvestmentAccounts();
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET);
+  const names = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().map(r => String(r[0]).trim().toLowerCase()) : [];
+  if (names.indexOf(String(name).toLowerCase()) !== -1) return false;
+  sheet.getRange(sheet.getLastRow() + 1, 1, 1, ACCOUNTS_HEADERS.length).setValues([[name, kind, '', notes]]);
+  return true;
 }
 
 /** Rebuilds Holdings from the ledger. */
@@ -853,18 +879,26 @@ function refreshInvestmentsNow() {
   withRunLock(() => {
     try {
       safeToast('Refreshing investments...', '📈 Investments', -1);
-      const r = runInvestmentsStep(null);
+      // v1.1.80: also reads IBKR, if connected — here it may wait the full 100 s for the report
+      const r = runInvestmentsStep(null, { onIbkrWait: () => safeToast('Waiting for IBKR to prepare its report (up to 2 minutes)...', '📈 Investments', -1) });
+      if (r.unrecognized.length || r.readIds.length) {
+        recordUnrecognized(r.unrecognized, r.readIds, new Date());
+        const unrecognized = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
+        if (unrecognized) styleUnrecognizedSheet(unrecognized);
+      }
       formatDataSheets();
       ensureSheetOrder();
       const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOLDINGS_SHEET);
       if (sheet) SpreadsheetApp.setActiveSheet(sheet);
       safeToast('Done.', '📈 Investments', 3);   // v1.1.33: the progress toast used to stay open
-      safeAlert('📈 Investments refreshed\n\n' + r.positions + ' position(s) · ' + r.saved + ' new ledger row(s) from bank deposits' +
+      safeAlert('📈 Investments refreshed\n\n' + r.positions + ' position(s) · ' + r.saved + ' new ledger row(s)' +
+        (r.ibkr ? ' (' + r.ibkr.saved + ' from IBKR)' : ' from bank deposits') +
+        (r.ibkr ? ibkrRunLine(r.ibkr).map(l => '\n' + l).join('') : '') +
         (r.warnings.length ? '\n\n⚠️ ' + r.warnings.join('\n⚠️ ') : ''));
     } catch (error) {
       safeAlert('❌ Could not refresh investments: ' + error);
     }
-  });
+  }, { protect: true });   // v1.1.80: the sheets it rewrites warn before an edit
 }
 
 /* ======================================================================

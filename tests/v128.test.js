@@ -72,7 +72,8 @@ test('data sheets get header, chips and attention rules after a run — and styl
   assert.match(rules[0].whenFormulaSatisfied, /^=OR\(\$C2="\(unparsed/, 'problem rows first (highest priority)');
   assert.equal(rules[1].whenFormulaSatisfied, '=AND($A2<>"",$L2="Transfer",$F2="")', 'uncategorized transfers next');
   const chips = rules.filter(r => r.whenTextEqualTo && colOf(r) === 6).map(r => [r.whenTextEqualTo, r.setBackground]);
-  assert.equal(chips.length, 28, '25 categories + Exclude + Investments & savings + Kids on column F');
+  // v1.1.80: + Split (the row a split leaves), a chip of its own outside the category palette
+  assert.equal(chips.length, 29, '25 categories + Exclude + Investments & savings + Kids + Split on column F');
   assert.deepEqual(chips.find(c => c[0] === 'Kids'), ['Kids', '#CFFAFE']);
   assert.ok(rules.some(r => r.whenTextEqualTo === 'Transfer' && colOf(r) === 12), 'Type chip');
   assert.ok(rules.some(r => r.whenNumberLessThan === 0 && colOf(r) === 4 && r.setFontColor === '#2E7D32'), 'refunds green');

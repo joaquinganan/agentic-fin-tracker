@@ -2,6 +2,198 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.80 (Nov 4, 2026) — Interactive Brokers (Flex Web Service) into the Investment Ledger; BANESCO's new transfer emails and statement debits; ✂️ Split Transaction
+- **Asked for:** tracking a new Interactive Brokers account (first deposit on Nov 2). IBKR's emails can't be the source:
+  its "Deposit Activity Update" hides the amount ("A USD ****** Direct ACH Transfer deposit … was made available"). IBKR
+  does publish an **Activity Flex Query** — a report the user defines once in its portal — through its Flex Web Service,
+  which Apps Script can call with `UrlFetchApp` using a token that can only read reports (it can't trade or move money).
+- **Checked in Apps Script first** (Nov 2): Google's servers reach IBKR and the token works. The reader of the report was
+  then built from the **first real report** (Nov 3, the Nov 2 deposit), checked in memory end to end: the deposit read with
+  its amount and day, cash equal to IBKR's Cash Report, nothing saved twice on a second read.
+- **📊 Tracker › 🔗 Connect IBKR** (new file `10_ibkr.gs`): the Query ID and the token, saved in the script properties —
+  not in the Setup Wizard, which writes everything to the Configuration sheet. The window never shows the token again
+  ("A token is saved — leave empty to keep it"), so a new token after expiry is one paste. *Save and test* asks IBKR for
+  the report and says what it holds (cash transactions, trades, open positions, cash balance) and the account's last 4
+  digits only. *Disconnect* deletes both.
+- **The request:** SendRequest gives a reference; GetStatement returns the report, or "generation in progress" (1019 and
+  the other not-ready codes): it waits and asks again, with growing pauses (5, 5, 10, 10, 15, 15, 20, 20 s — 100 s in
+  all). Seen on the first test in Apps Script: the token and the query worked, and IBKR answered 1019 for the whole 30 s
+  a first draft waited, with no message on screen. Now a toast says it is waiting, and a report IBKR hasn't finished
+  stays requested (its reference, without the token, in the script properties for up to 6 hours): the next attempt
+  collects that same report instead of asking again and starting the wait over; if IBKR no longer has it (1003, 1017),
+  a new one is requested. The errors a user can fix are said in words
+  (token expired 1012, token invalid 1015, query invalid 1014, IP restriction 1013, too many requests 1018…).
+- **The token travels in the URL:** URLs are never logged, a thrown error has `t=…` masked, HTTP errors are read as
+  responses (`muteHttpExceptions`), and the token is only sent to an `interactivebrokers.com` address even if the answer
+  names another one.
+- **The report** is read in plain JavaScript (`flexElements`: one object per element, attributes unescaped, a `>` inside
+  a quoted value doesn't end it) — Flex keeps each row in the attributes of one element, and plain JS runs in the tests,
+  unlike `XmlService`. The real report showed what the first, invented fixture got wrong: rows carry no `accountId`, a
+  date can come without a time ("20261102"), and an empty section is `<Trades>⏎</Trades>`. The fixtures now have that
+  structure, with invented data.
+- **Report → Investment Ledger** (`readIbkrReport`, pure): each row keeps IBKR's own id (`ibkr:<transactionID>`,
+  `ibkr:trade:<tradeID>`), so the 30 days the report repeats every day are saved once.
+  - *Deposits/Withdrawals* → Deposit or Withdrawal. *Dividends* and *Payment In Lieu* → Dividend; *Withholding Tax* → a
+    Dividend row with a **negative** amount, so dividends count net, as HAPI's emails give them. Interest received → a
+    Dividend without a ticker; fees, interest paid and commission adjustments → Fee (a refund is a negative Fee).
+  - *Trades* (executions only: Order and Closed Lot rows would repeat them) → Buy / Sell, with the amount from the
+    proceeds and the commission as the fee. Only when its own numbers agree (quantity × price = proceeds, the sign of the
+    quantity matches the side), like HAPI's orders. A space in a ticker ("BRK B") becomes a dot, as GOOGLEFINANCE writes it.
+  - **Never a guess:** an unknown type, another currency, an option or future, a cancelled trade ("BUY (Ca.)"), a field
+    the Flex Query leaves out (said by name: "add it in IBKR"), or numbers that don't agree → **Unrecognized** with the
+    reason (no Gmail link: it isn't an email). Read cleanly later, it drops off. A report with several accounts is refused.
+  - Dates are the day at noon, so no time zone moves them to the day before.
+- **Checked against IBKR on every read** (`checkIbkrLedger`): the Ledger's IBKR cash and shares up to the report's last
+  day must equal the Cash Report (*Base Currency Summary*, ending cash) and Open Positions. A difference — a row missing,
+  typed twice, or sitting in Unrecognized — is a warning in the run summary with both figures.
+- **Where positions start:** an account opened within the report's 30 days needs nothing — its movements are its whole
+  history (this user's case). If the report starts with cash, or holds shares its trades don't explain, the **first**
+  read writes a **Snapshot** from IBKR's figures on the report's last day (cash, and each position with its cost and
+  price); the movements of those days stay as history (dividends and fees of the year count them).
+- **In the daily run:** the report is asked for as the run starts, before Gmail is searched, and collected in the
+  investments step minutes later — IBKR builds it meanwhile. There it waits **30 s at most** (5 + 10 + 15), not the 100 s
+  of Connect: the 6-minute limit. Not ready → it stays pending, the summary says "⏳ … the next update collects it", and
+  it is not an error. Not reachable, or an IBKR error (an expired token) → a warning; the rest of the run goes on.
+  **📈 Refresh Investments** also reads it (waiting up to 100 s, with a message) and now records Unrecognized rows too.
+- IBKR is added to **Investment Accounts** (Broker) **without a deposit keyword**: deposits come in the report, and a
+  keyword would add each bank transfer as a second deposit. Connect's test says where the movements go (the next update,
+  or Refresh Investments) and writes nothing itself.
+- **📘 Start here:** a step for IBKR when connected — not read yet, read (up to which day, how many new rows, how many in
+  Unrecognized), report on its way, the last read failed (with the reason and a button to 🔗 Connect IBKR), or not read
+  for more than 3 days. An account read from IBKR is no longer asked for pasted positions.
+- **BANESCO's new transfer emails (reported: transfers sent stopped showing up).** For at least one account, Banesco now
+  notifies transfers from `canalesdigitales@banesco.com.do` with the subject "Hola <name> - Transferencia enviada" (the
+  name can be empty: "Hola  - …"). That address was never searched, so those emails never reached the tracker. The body
+  keeps the labels of the old template, which the extractor already read (checked with the real `.eml` in memory), with
+  two differences that are now handled: the currency comes **after** the amount ("Monto: 12,345.67DOP" — a transfer in
+  dollars would have been saved as pesos, the default), and a label can be empty ("Banco Beneficiario:" ⏎), so a value
+  no longer continues on the next line (an empty beneficiary takes the name from "Concepto: LBTR <name>").
+  - **Searched:** `(from:canalesdigitales@banesco.com.do subject:transferencia)` — only its transfer emails, since that
+    address runs on a mailing platform and may also advertise. The old senders and template are still read; a transfer
+    notified by both has the same bank reference and is saved once.
+  - **Subjects:** "- Transferencia enviada" is a Transfer and "- Transferencia recibida" money received. There is no sample
+    of the new received email yet; the subject keyword is there because its body word "Transferencia recibida" is a
+    Transfer keyword, which would have saved money received as spending (the v1.1.62 bug). The received extractor also
+    reads the currency after the amount.
+- **The BANESCO savings statement takes the debits too (reported: closing October by hand).** Checking October against
+  the user's Gmail, Banesco had emailed only 3 of about 15 transfers sent (and none of the 0.15% tax rows), and the
+  statement reader took only credits (v1.1.55) — it assumed debits were notified. So most money sent from the account was
+  invisible, even after the statement arrived. Now every debit is taken: a transfer (to the holder: Exclude, as with the
+  credits), "Pago Tdc <card>" as a *Card Payment* (Exclude; only the last 4 digits are kept, the full number is in some
+  layouts), interest withheld as *Bank fees & taxes*, and the 0.15% tax (Ley 288-04 — one row of cents after every
+  transfer) as **one row per statement**, at its cut date ("Fecha de Corte: 30/SEP/2026" in the real statement, "Fecha al corte:" in an older layout; the last row's day without one).
+  - **Not saved twice:** a statement debit (reference `BANESCO:STMT:OUT:…`) and a notified one — its email, or a row typed
+    in Bank Transfers — of the same bank, currency and amount, at most `STATEMENT_MATCH_DAYS` (5) apart, are the same
+    money, as v1.1.66 does for credits (the shared `findStatementPair`). A card payment typed by hand (a Transfer) pairs
+    with the statement's *Card Payment*. Each notice pairs once, a debit saved next to its notice pairs when the index is
+    built (a later notice of the same amount is a new transfer), and a negative transfer (a reversal) is never a notice.
+    This is what lets a month be closed before its statement: type the missing transfers and the month's tax as one row
+    dated the last day; when the statement comes, only what wasn't typed is added.
+  - **Categories that last:** `TRANSFER_FEE_RE` (read by Recategorize too) now also knows "Ley 288-04" and "Retención de
+    intereses" — the first version set *Bank fees & taxes* only when reading, and the run's Recategorize cleared it on
+    the interest row (caught by the end-to-end test). Commissions are not matched: none seen yet, and a transfer whose
+    concept the user wrote as "Comisión…" would be caught.
+  - **Older statements read again** (a *Monitor by Date Range* over the day one arrived) now add their debits as well;
+    the ones already emailed or typed in Bank Transfers pair as above.
+  - Checked with a real statement in memory: 20 debits (8 to the holder, 2 card payments, the interest withheld and the
+    month's tax in one row) and 1 credit, adding up to its totals. Two tests of v1.1.55/v1.1.68 that counted every
+    BANESCO row from a statement now count the credits, as they meant to; the debits are tested in `v180.test.js`.
+- **📊 Tracker › ✂️ Split Transaction (requested):** one movement shared among categories — a roommate's transfer that
+  paid back rent, utilities and groceries; a supermarket purchase that was half food, half things for the house. Typed
+  as several rows, it would no longer match its statement row (the amount differs) and come back whole when the statement
+  arrives. So the row itself **stays**, with the new reserved category **Split** (`isReservedCategory`: never spending,
+  never income), and keeps pairing with its statement row or email. Its **parts** are new rows (same date, bank, type,
+  currency and subject; "↳ <merchant>"; id `split:<row id>:<n>`), one per category, adding up to the row to the cent.
+  - **The window** (new file `11_split.gs`) opens on the row selected in Transactions, Bank Transfers or Incoming Transfers
+    (or on one of its parts), lists every category, shows what is left to assign, and saves only when the parts add up.
+    **Each part has its own date** (requested: part of a roommate's October payment was for November's rent): the row's by
+    default, a real day at most a year from it (by the calendar; a typo such as 2062 is refused), kept when the split is
+    saved again and shown when the window opens. The row keeps its own date — the one its statement row pairs on.
+    Saving again replaces the parts; *Undo the split* deletes them and gives the row the category the tracker would.
+    Purchases, transfers sent and money received can be split; a card payment cannot. Checked in Chromium (Playwright,
+    with `google.script.run` simulated): adding and removing parts, the running balance, prefilled parts, undo.
+    Reported on the first real use: with seven parts the error message was below the fold, and an HTTP 500 from Google
+    showed up although the split was saved. The message now sits above the button and scrolls into view, "Saving…" shows
+    while the server works (the buttons wait), and a failed connection says the split may have been saved and that saving
+    again is safe — it replaces the parts, never adds them twice. Where the 500 came from (a long save, or two tabs of the
+    sheet open) could not be told from here.
+  - **Date order (reported):** after a split and a 🔁 Recategorize from the menu, Incoming Transfers was not in date order —
+    the parts, and the rows typed by hand, sat at the end. Only the daily run (and Monitor Gmail Now) sorted
+    (`sortAllDataSheets`); the menu's Recategorize imported the typed rows after that and the transfer sheets follow
+    Transactions' order. Saving a split and Recategorize now sort Transactions (newest first) before the transfer sheets
+    are rebuilt, so each part sits at its own date.
+  - **A chip of its own (requested):** the Split rows had no colour. In Transactions, Bank Transfers and Incoming Transfers
+    Split is now a dark slate chip with white text (`SPLIT_COLOR`, AA contrast) — unlike every category chip, all light,
+    since the row is the container of its parts, not a category. It is not in `categoryPalette`, which also feeds the
+    Custom Rules dropdown: a rule can't split. It shows from the next run or Recategorize (which restyle the sheets).
+  - **Counted once:** the parts are never a notice for pairing (`buildExistingIndex`), never a reversal's original and
+    never looked up as ride alerts (`reconcileRideReceipts`; they have no email). The Dashboard's "Money received" and
+    "by bank" leave the Split row out, and Split is never a category row. Recategorize keeps the row's Split and each
+    part's category (set by hand), and a part of a transfer between your own accounts is not forced to Exclude.
+  - **📘 Start here** warns about a split that no longer holds: parts that don't add up to their row, parts without their
+    row, a row whose Split was replaced by hand (its parts would count twice) and "Split" typed by hand (counted nowhere).
+- **Daily summary: the amount compared is named (reported).** A day with the rent read "RD$38,000 spent (−50% vs.
+  typical day)": the subject gives the day's total, but only day-to-day spending is compared with a typical day (bills
+  and fixed costs are left out on both sides since v1.1.64), so the whole day looked below a typical one. When the day
+  has fixed costs, the subject now says "(day-to-day RD$500, −50% vs. typical day)" and the line under the total adds
+  "bills and fixed costs (RD$37,500) not compared" (also after a one-off purchase). A day without fixed costs reads as
+  before.
+- **Daily summary: money received is not a purchase of the day (reported).** Two parts of a roommate's transfer dated by
+  hand on the 3rd (Rent & housing, money received) made the email of the 4th read "−RD$16,000 spent · No spending
+  logged" (amounts invented): the day's purchases were netted against the rent received, and the comparison with a
+  typical day was lost. Money received toward a category still reduces it in the month (v1.1.51, and the point of a
+  split), but "spent yesterday", the typical day's 60 days and the last 7 days now count only what went out; what came
+  in is said apart ("RD$18,000 received toward Rent & housing (counted in the month, not as spending of the day)").
+  Credits on past days had also lowered the typical day.
+- **The 6 AM run of Nov 4 (its log):** it ended at 5 min 7 s, and its summary said "⏭ Left for the next run: open
+  Dashboard — run it again". That step only selects the Dashboard (instant): every sheet was up to date. It is no
+  longer held back by the 5-minute brake, so a complete run no longer asks to be run again. Recategorize (167 s, most
+  of the run) now logs where its time goes (`⏱ recategorize › typed rows and sort / categories / derived sheets /
+  styles and column widths`) — the next step to keep the run under the limit.
+- **The sheets where an edit during a run loses data warn first (requested).** A row typed in Bank Transfers or
+  Incoming Transfers after the run imported them is wiped when it rebuilds the sheet, a row inserted or deleted in
+  Transactions shifts the rows it writes categories to by number, and a row typed at the end of the Investment Ledger
+  can be overwritten by the rows the run adds. The daily run, Monitor Gmail Now, Monitor by Date Range, Recategorize
+  and Refresh Investments now put a warning-only protection on those four sheets while they run, and remove it when
+  they end, even after an error. Warning only because the owner can always edit a protected sheet: Sheets asks before
+  the edit. Only those four: a first version protected every sheet the run rewrites, one by one, and it was visibly
+  slow (reported); an edit in a Raw_ sheet, the Dashboard or Holdings is lost with or without a run, since they are
+  rebuilt. The run removes the protections it made directly, without going through the sheets, and the log times both
+  (`⏱ protect`, `⏱ unprotect`). Only the tracker's own protections are touched (marked in their description); a sheet
+  you protected yourself is left alone. A run cut off at 6 minutes leaves its protection: the next run removes it (it
+  holds the lock), and opening the sheet removes one older than 7 minutes. Short actions (Split, balances) don't
+  protect, to add no time. Confirmed in the real sheet: the owner gets the warning (Transactions, Bank Transfers).
+- **Column widths only when the content got wider, decided with one read per sheet.** Manual Recategorizes on Nov 4
+  timed the parts: styles 14 s and column widths 55 s, the same 55 s in one pass per sheet as column by column — and
+  still 44 s once no sheet needed a fit. The cost was asking Sheets for every column's width and whether it is hidden
+  (some 300 calls), not the fit. Now one read of each sheet's text decides: a sheet is fitted only when a column's
+  longest text grew or the sheet is a new one (another id); what the last fit saw is kept in the script properties.
+  Widths are read only when fitting, in one pass (widths read, one fit per run of visible columns, widths set), with
+  the same widths as before: a width set by hand is never reduced, and is no longer a reason to fit again (it is simply
+  kept). The Investment Ledger, Portfolio History and Investment Accounts are styled on every run and their styling
+  sets each column back to a base width: with nothing wider they get the fitted widths back — written, nothing read
+  (a test checks that list against what the styling does). Real result, a manual Recategorize: column widths 55 s → 7 s,
+  the whole recategorize about 31 s.
+- **Data and settings sheets hidden after every recategorize (requested).** The Raw_<BANK> sheets only keep each
+  bank's purchases, Portfolio History only keeps the daily snapshots, and Investment Accounts, Configuration and
+  Categories (the tabs of 🙈 Show / Hide Settings Tabs) are rarely opened: every recategorize — the daily run's included — hides them at its end. Hidden, they are still read,
+  rebuilt and styled as before; one shown by hand, with the menu or from 📘 Start here is hidden again by the next
+  recategorize. Custom Rules stays visible (edited often; the summary emails link to it), and so does the Investment
+  Ledger (edited by hand at times; Holdings sends you there to fix a row; its problem rows are marked in it). The log also names each sheet
+  whose column widths were fitted and why (`↔ Column widths fitted: <sheet> (first fit / longer text / a width
+  changed)`).
+- **IBKR's report of a few days is said (Nov 4 log: "report 2026-11-03 to 2026-11-03").** The report the daily run
+  got covered one day, while the ones run by hand from the portal covered 30. Everything counts on the 30 days coming
+  back each day — a day the run misses (report not ready, run cut off) is read the next one; with a report of fewer
+  than 7 days it would be lost. The run's summary, the log and 📘 Start here now say so and how to fix it: set the Flex
+  Query's Period to "Last 30 Calendar Days" (`ibkrPeriodWarning`).
+- **Checked with IBKR's second real report (Nov 4):** fractional buys filled in several executions (one without
+  commission), `dateTime` with the time, Open Positions' `position`: read as assumed; the Ledger agrees with the Cash
+  Report and Open Positions, and a London-listed ETF in dollars priced live in GOOGLEFINANCE by its bare ticker.
+  - Found while testing it in the browser: the window's script lives in a template literal, which turns `\B` and `\d`
+    into `B` and `d` — the thousands separator did nothing, without an error. The page script writes `\\B`; a test runs
+    the function as the page gets it.
+
 ### v1.1.79 (Oct 30, 2026) — The LAFISE credit card statement (PDF)
 - **Asked for:** reading the LAFISE card statement, which lists every purchase of the period, like QIK's (v1.1.72).
   It comes from `info@lafise.com.do` ("Estado de Cuenta de Tarjeta BANCO LAFISE - <last 4> - Fecha de corte …"), a PDF

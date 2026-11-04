@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.79"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.80"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -40,16 +40,20 @@ function onOpen() {
     .addItem("📅 Monitor by Date Range", "openDateRangeDialog")
     .addItem("📊 Dashboard", "openDashboard")
     .addItem("🔁 Recategorize Saved Transactions", "recategorizeAllTransactionsPrompt")
+    .addItem("✂️ Split Transaction", "openSplitDialog")   // v1.1.80
     .addItem("📬 Send Daily Summary Now", "sendDailySummaryNow")
     .addItem("🗓️ Send Monthly Summary Now", "sendMonthlySummaryNow")
     .addItem("📈 Refresh Investments", "refreshInvestmentsNow")
     .addItem("➕ Add Balance or Deposit", "openValuationDialog")
     .addItem("📋 Paste Broker Positions", "openPortfolioPasteDialog")   // v1.1.48
+    .addItem("🔗 Connect IBKR", "openIbkrDialog")   // v1.1.80
     .addItem("🙈 Show / Hide Settings Tabs", "toggleSettingsTabs")
     .addItem("⚙️ View Config", "viewConfig")
     .addSeparator()
     .addItem("🗑️ Reset System", "resetSystem")
     .addToUi();
+  // v1.1.80: a run cut off at 6 minutes left its sheets protected (warning only) — removed once it is surely over
+  removeRunProtections(RUN_PROTECTION_STALE_MS);
 }
 
 /**
@@ -100,7 +104,7 @@ const DEFERRABLE_STEPS = ['sort', 'recategorize', 'investments'];
 let RUN_STARTED_AT = 0;
 let runClock = () => Date.now();   // replaceable in tests
 
-function withRunLock(fn) {
+function withRunLock(fn, opts) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) {
     Logger.log("Another run is in progress — skipped.");
@@ -109,15 +113,80 @@ function withRunLock(fn) {
   }
   RUN_STARTED_AT = runClock();   // v1.1.36
   RUN_LOCK_ALERTS = [];          // v1.1.77
+  const guarded = !!(opts && opts.protect);   // v1.1.80
   try {
+    if (guarded) protectSheetsForRun();
     return fn();
   } finally {
+    if (guarded) unprotectSheetsAfterRun();
     if (PROGRESS_TOAST_OPEN) safeToast("Finished.", "📊 Financial Tracker", 3);   // v1.1.33
     lock.releaseLock();
     const alerts = RUN_LOCK_ALERTS;
     RUN_LOCK_ALERTS = null;
     alerts.forEach(message => safeAlert(message, true));
   }
+}
+
+/**
+ * v1.1.80 (requested): the sheets where an edit during a run loses or misplaces data are protected while it runs:
+ * rows typed in Bank Transfers / Incoming Transfers after the run imported them are wiped when it rebuilds those
+ * sheets, a row inserted or deleted in Transactions shifts the rows it writes categories to by number, and a row typed
+ * at the end of the Investment Ledger can be overwritten by the rows the run adds. Only those four: protecting every
+ * sheet the run rewrites, one by one, was slow (reported), and an edit in a Raw_ sheet, the Dashboard or Holdings is
+ * lost with or without a run (they are rebuilt). An owner can always edit a protected sheet, so it is WARNING-ONLY:
+ * Sheets asks before an edit (to confirm in the real sheet that the owner gets the warning too). Only protections
+ * marked as the tracker's are ever changed or removed; a sheet you protected yourself is skipped. The run removes the
+ * protections it made directly (no going through the sheets). A run cut off at 6 minutes leaves its protection: the
+ * next run removes it (it holds the lock, so no run of ours is on), and opening the sheet removes one older than
+ * RUN_PROTECTION_STALE_MS.
+ */
+const RUN_PROTECTION_MARK = 'Financial Tracker is updating this sheet';
+const RUN_PROTECTION_STALE_MS = 7 * 60 * 1000;   // Apps Script stops a run at 6 minutes
+// a function: INCOMING_SHEET and INVESTMENT_LEDGER_SHEET are defined in files loaded after this one
+function runProtectedSheets() { return [TRANSACTIONS_SHEET, 'Bank Transfers', INCOMING_SHEET, INVESTMENT_LEDGER_SHEET]; }
+let RUN_PROTECTIONS = [];
+function isRunProtectionOfOurs(p) { return String(p.getDescription() || '').indexOf(RUN_PROTECTION_MARK) === 0; }
+function protectSheetsForRun() {
+  const started = Date.now();
+  RUN_PROTECTIONS = [];
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const description = RUN_PROTECTION_MARK + ' — edits now may be lost; wait for it to finish · ' + new Date().toISOString();
+    runProtectedSheets().forEach(name => {
+      const sheet = ss.getSheetByName(name);
+      if (!sheet) return;
+      let yours = false;
+      sheet.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(p => {
+        if (isRunProtectionOfOurs(p)) p.remove();   // left by a run that is over: this one holds the lock
+        else yours = true;
+      });
+      if (yours) return;                           // a protection of yours: left alone
+      RUN_PROTECTIONS.push(sheet.protect().setDescription(description).setWarningOnly(true));
+    });
+  } catch (error) { Logger.log('Could not protect the sheets for the run: ' + error); }   // never stops a run
+  Logger.log('⏱ protect: ' + Math.round((Date.now() - started) / 1000) + ' s');
+}
+function unprotectSheetsAfterRun() {
+  const started = Date.now();
+  RUN_PROTECTIONS.forEach(p => { try { p.remove(); } catch (error) { Logger.log('Could not remove the run protection: ' + error); } });
+  RUN_PROTECTIONS = [];
+  Logger.log('⏱ unprotect: ' + Math.round((Date.now() - started) / 1000) + ' s');
+}
+/** On opening the sheet: the tracker's run protections older than `minAgeMs` (a run cut off at 6 minutes) are removed. */
+function removeRunProtections(minAgeMs) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    runProtectedSheets().forEach(name => {
+      const sheet = ss.getSheetByName(name);
+      if (!sheet) return;
+      sheet.getProtections(SpreadsheetApp.ProtectionType.SHEET).forEach(p => {
+        if (!isRunProtectionOfOurs(p)) return;
+        const at = Date.parse((String(p.getDescription()).match(/· (\S+)$/) || [])[1] || '');
+        if (minAgeMs && isFinite(at) && Date.now() - at < minAgeMs) return;
+        p.remove();
+      });
+    });
+  } catch (error) { Logger.log('Could not remove the run protection: ' + error); }
 }
 
 /**
@@ -1033,7 +1102,8 @@ function runGmailMonitorCore(search, config) {
       // recategorize, the snapshot was never taken, and the next email had no daily change.
       ["investments", () => {
         safeToast("Updating investments...", "📊 Financial Tracker", -1);
-        investments = runInvestmentsStep(search.range);
+        // v1.1.80: IBKR's report was requested as the run started; here it waits a little more at most
+        investments = runInvestmentsStep(search.range, { ibkrWaits: IBKR_RUN_WAITS_MS });
         styleInvestmentSheets();   // v1.1.43: only these — the full styling runs with recategorize
       }],
       ["recategorize", () => {
@@ -1062,7 +1132,9 @@ function runGmailMonitorCore(search, config) {
     steps.forEach(([name, fn]) => {
       // v1.1.43: a stopped run leaves the heavy steps to the run that completes the range; and no step starts late
       if (stopped && DEFERRABLE_STEPS.indexOf(name) !== -1) { deferred.push(name); return; }
-      if (runClock() - (RUN_STARTED_AT || runClock()) > RUN_STEPS_DEADLINE_MS) { deferred.push(name); return; }
+      // v1.1.80: "open Dashboard" only selects a sheet (instant) — left for later it made the summary of a complete
+      // run say "run it again" (reported: the 6 AM run of Nov 4 ended at 5 min 7 s with every sheet up to date)
+      if (name !== 'open Dashboard' && runClock() - (RUN_STARTED_AT || runClock()) > RUN_STEPS_DEADLINE_MS) { deferred.push(name); return; }
       inProgress.step = name;
       recordLastRun(inProgress);
       const started = Date.now();
@@ -1119,9 +1191,10 @@ function buildRunSummary(r) {
   const inv = r.investments;   // v1.1.29
   if (inv && (inv.parsed || inv.deposits || inv.unparsed || inv.saved)) {
     lines.push("📈 Investments: " + inv.saved + " new ledger row(s) (" + inv.parsed + " from broker emails, " +
-      inv.deposits + " deposit(s) from bank transfers) · duplicates " + inv.duplicates);
+      inv.deposits + " deposit(s) from bank transfers" + (inv.ibkr ? ", " + inv.ibkr.saved + " from IBKR" : "") + ") · duplicates " + inv.duplicates);
     if (inv.unparsed) lines.push("⚠️ Broker emails not read: " + inv.unparsed + " — left UNREAD; details in View > Executions");
   }
+  if (inv && inv.ibkr) ibkrRunLine(inv.ibkr).forEach(l => lines.push(l));   // v1.1.80
   if (inv && inv.warnings && inv.warnings.length) lines.push("⚠️ Holdings: " + inv.warnings.join(" · "));
   const rd = r.rides;   // v1.1.67
   if (rd && (rd.holds || rd.adjusted || rd.charged || rd.unmatched)) {
@@ -1187,6 +1260,8 @@ function runGmailMonitor() {
       if (!config) return;
       Logger.log("🔄 Starting Gmail Monitor... (" + SCRIPT_VERSION + ")");
       Logger.log("Tracking banks: " + JSON.stringify(config.banksToTrack));
+      // v1.1.80: IBKR builds its report while the emails are searched and read; the investments step collects it
+      requestIbkrReport();
       safeToast("Searching Gmail...", "📊 Financial Tracker", -1);
       const win = computeDailyWindow(new Date());
       const search = searchTransactionEmailsByDateRange(win.startStr, win.endStr, config.banksToTrack);
@@ -1195,7 +1270,7 @@ function runGmailMonitor() {
       Logger.log("❌ Error in Gmail Monitor: " + error);
       safeAlert("❌ Error: " + error.toString());
     }
-  });
+  }, { protect: true });   // v1.1.80: the sheets it rewrites warn before an edit
 }
 
 
@@ -1314,6 +1389,7 @@ function runGmailMonitorForDateRange(startDate, endDate) {
       const config = requireConfig();
       if (!config) return;
       Logger.log("🔄 Starting Gmail Monitor for range " + startDate + " to " + endDate + "... (" + SCRIPT_VERSION + ")");
+      requestIbkrReport();   // v1.1.80: as in runGmailMonitor
       safeToast("Searching Gmail for " + startDate + " to " + endDate + "...", "📊 Financial Tracker", -1);
       const search = searchTransactionEmailsByDateRange(startDate, endDate, config.banksToTrack);
       runGmailMonitorCore(search, config);
@@ -1321,7 +1397,7 @@ function runGmailMonitorForDateRange(startDate, endDate) {
       Logger.log("❌ Error in date-range monitor: " + error);
       safeAlert("❌ Error: " + error.toString());
     }
-  });
+  }, { protect: true });   // v1.1.80: the sheets it rewrites warn before an edit
 }
 
 
@@ -1356,7 +1432,7 @@ function recategorizeAllTransactionsPrompt() {
     } catch (error) {
       safeAlert("❌ Error: " + error.toString());
     }
-  });
+  }, { protect: true });   // v1.1.80: the sheets it rewrites warn before an edit
 }
 
 function viewConfig() {

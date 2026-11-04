@@ -16,7 +16,7 @@
  *              Transferencia ("<Nombre>, ¡Transferencia exitosa!"): HTML only
  *              (empty plain part); real sample seen in v1.1.66, see
  *              extractLAFISETransferTransactions().
- *   BANESCO  — notificaciones@banesco.com.do
+ *   BANESCO  — notificaciones@banesco.com.do; transfers also from canalesdigitales@banesco.com.do (v1.1.80)
  *              Consumo, approved ("Alerta de Consumo Banesco RD"): one
  *              sentence — "...consumo de RD$ 2,640.00, en MERCHANT y su
  *              estado es aprobada." Merchant comes AFTER the amount here,
@@ -86,7 +86,10 @@ const BANK_PATTERNS = {
     name: 'BANESCO',
     fromDomain: 'banesco.com.do',
     // v1.1.51: the monthly savings statement (a PDF) — Banesco doesn't notify most incoming transfers
-    searchQuery: 'from:notificaciones@banesco.com.do OR from:estadodecuenta@banesco.com.do',
+    // v1.1.80: transfers also come from canalesdigitales@ ("Hola <name> - Transferencia enviada"); that address runs on a
+    // mailing platform, so only its transfer emails are searched
+    searchQuery: 'from:notificaciones@banesco.com.do OR from:estadodecuenta@banesco.com.do' +
+      ' OR (from:canalesdigitales@banesco.com.do subject:transferencia)',
     extractors: { consumo: extractBANESCOConsumoTransactions, transfer: extractBANESCOTransferTransactions,
       incoming: extractBANESCOIncomingTransactions },   // v1.1.62: "Notificación de Transferencia Recibida"
     statement: { subject: /ESTADO DE CUENTA DE AHORROS/i, parse: parseBanescoSavingsStatement },
@@ -307,10 +310,12 @@ const TYPE_SUBJECT_KEYWORDS = {
   // v1.1.51: money received. First: its body says "TRANSFERENCIA ... RECIBIDA" and "PAGOS AL INSTANTE", which are
   // Transfer keywords — without this, a received transfer would be read as one sent.
   'Incoming': ['TRANSFERENCIA ENTRANTE', 'PAGO AL INSTANTE RECIBIDO',   // v1.1.61: Scotiabank
-    'NOTIFICACIÓN DE TRANSFERENCIA RECIBIDA', 'NOTIFICACION DE TRANSFERENCIA RECIBIDA'],   // v1.1.62: BANESCO
+    'NOTIFICACIÓN DE TRANSFERENCIA RECIBIDA', 'NOTIFICACION DE TRANSFERENCIA RECIBIDA',   // v1.1.62: BANESCO
+    '- TRANSFERENCIA RECIBIDA'],   // v1.1.80: BANESCO's new template, "Hola <name> - Transferencia recibida" (no sample yet)
   'Transfer': [
     '¡TRANSFERENCIA EXITOSA!',              // LAFISE
     'NOTIFICACIÓN DE TRANSFERENCIA REALIZADA', 'NOTIFICACION DE TRANSFERENCIA REALIZADA', // BANESCO
+    '- TRANSFERENCIA ENVIADA',                // BANESCO's new template, "Hola <name> - Transferencia enviada" (v1.1.80)
     'TRANSACCIONES ENTRE MIS PRODUCTOS',    // BHD
     'TRANSACCIÓN INTERBANCARIA', 'TRANSACCION INTERBANCARIA',   // BDI (v1.1.60)
     'AVISO DE TRANSFERENCIA',                 // LAFISE online banking, to another bank (v1.1.63)
@@ -999,14 +1004,21 @@ function extractBANESCOConsumoTransactions(text) {
  * just for the description/record.
  */
 function extractBANESCOTransferTransactions(text) {
-  const re = /Monto:\s*(?:RD|DOP|USD|US\$|EUR|COP)?\s*\$?\s*([\d,]+\.?\d*)[\s\S]*?Nombre del Beneficiario:\s*([^\n]+)/gi;
+  // v1.1.80: the new template (canalesdigitales@) writes the currency AFTER the amount ("Monto: 12,345.67DOP"), and a
+  // field can be empty ("Banco Beneficiario:" ⏎), so a label's value never continues on the next line
+  const re = /Monto:\s*(?:RD|DOP|USD|US\$|EUR|COP)?\s*\$?\s*([\d,]+\.?\d*)[ \t]*(RD\$|US\$|DOP|USD|EUR)?[\s\S]*?Nombre del Beneficiario:[ \t*]*([^\n]*)/gi;
   const results = [];
   let m;
   while ((m = re.exec(text)) !== null) {
+    const after = text.substring(m.index, m.index + 800);
     // v1.1.23: the bank's own unique id ("No. Referencia: E000073.A1195451") — the same
     // transfer notice arrived twice in one thread, with identical content.
-    const refM = text.substring(m.index, m.index + 800).match(/No\.?\s*Referencia:\s*([A-Za-z0-9.\-]{4,40})/i);
-    results.push({ merchant: m[2].trim().substring(0, 50), amount: parseFloat(m[1].replace(/,/g, '')), currency: detectCurrencyFromMatch(m[0]), context: m[0].replace(/\s+/g, ' ').trim(), ref: refM ? refM[1] : '' });
+    const refM = after.match(/No\.?\s*Referencia:\s*([A-Za-z0-9.\-]{4,40})/i);
+    let name = flatText(m[3]);
+    if (!name) name = flatText((after.match(/Concepto:[ \t*]*LBTR[ \t]+([^\n]+)/i) || [])[1] || '');   // v1.1.80
+    if (!name) name = 'Transferencia Banesco' + (refM ? ' (ref: ' + refM[1] + ')' : '');
+    results.push({ merchant: name.substring(0, 50), amount: parseFloat(m[1].replace(/,/g, '')),
+      currency: m[2] ? moneyCurrency(m[2]) : detectCurrencyFromMatch(m[0]), context: m[0].replace(/\s+/g, ' ').trim(), ref: refM ? refM[1] : '' });
   }
   return results;
 }
@@ -1535,7 +1547,7 @@ function parseBanescoSavingsStatement(text) {
   const flat = raw.replace(/(?:RD|US)\$\s?(?=-?\d)/g, '');
   const num = s => Number(String(s).replace(/,/g, ''));
   const total = re => { const m = flat.match(re); return m ? num(m[1]) : null; };
-  const out = { holder: '', currency: currency, rows: [], incoming: [], problems: [] };
+  const out = { holder: '', currency: currency, rows: [], incoming: [], outgoing: [], problems: [] };
   const opening = total(/Balance mes anterior:?\s*(-?[\d,]+\.\d{2})/i), closing = total(/Balance al corte:?\s*(-?[\d,]+\.\d{2})/i);
   const credits = total(/Cr[ée]ditos del mes:?\s*([\d,]+\.\d{2})/i), debits = total(/D[ée]bitos del mes:?\s*([\d,]+\.\d{2})/i);
   const holder = flat.match(/(?:Enero|Febrero|Marzo|Abril|Mayo|Junio|Julio|Agosto|Septiembre|Octubre|Noviembre|Diciembre)\s+\d{4}\s+([A-ZÁÉÍÓÚÑÜ][A-ZÁÉÍÓÚÑÜ .]{4,}?)\s+Cuenta/i)
@@ -1574,6 +1586,50 @@ function parseBanescoSavingsStatement(text) {
     out.incoming.push({ day: r.day, amount: r.amount, balance: r.balance, currency: out.currency, description: r.description,
       merchant: name || (ach ? 'ACH transfer (sender not in the statement)' : r.description), own: own });
   });
+  out.outgoing = banescoStatementDebits(out, flat);
+  return out;
+}
+
+/**
+ * v1.1.80: the statement's DEBITS (reported: in October 2026 Banesco emailed 3 of ~15 transfers sent, and only credits
+ * were read). Each is a Transfer — to the holder, Exclude; "Pago Tdc <card>" a Card Payment, the card shown by its last 4
+ * only; interest withheld, Bank fees & taxes (TRANSFER_FEE_RE, which Recategorize reads too). The 0.15% tax (Ley 288-04: one row of cents after each
+ * transfer) is ONE row per statement, at the cut date. A debit already notified — by email, or typed in Bank Transfers —
+ * is recognized when saved (findStatementPair, 04_sheetsWriter.gs).
+ */
+const BANESCO_TAX_RE = /\bLey\s*288-?04\b/i;
+const BANESCO_CARD_PAYMENT_RE = /^Pago\s+(?:TDC|TC|Tarjeta)\b/i;
+const STATEMENT_MONTHS = { ENE: 1, FEB: 2, MAR: 3, ABR: 4, MAY: 5, JUN: 6, JUL: 7, AGO: 8, SEP: 9, SEPT: 9, OCT: 10, NOV: 11, DIC: 12 };
+function banescoStatementDebits(parsed, flat) {
+  const debits = parsed.rows.filter(r => r.direction === 'debit');
+  const holderKey = parsed.holder ? normalizedWords(parsed.holder).slice(0, 2).join(' ') : '';
+  const out = [];
+  let tax = 0;
+  debits.forEach(r => {
+    const d = r.description;
+    if (BANESCO_TAX_RE.test(d)) { tax += r.amount; return; }
+    const base = { day: r.day, amount: r.amount, balance: r.balance, currency: parsed.currency, description: d, own: false };
+    if (BANESCO_CARD_PAYMENT_RE.test(d)) {
+      const last4 = (d.replace(/\D/g, '').match(/(\d{4})$/) || [])[1];
+      const masked = 'Pago TDC' + (last4 ? ' ****' + last4 : '');
+      out.push(Object.assign(base, { type: 'Card Payment', merchant: masked, description: masked, category: EXCLUDE_CATEGORY }));
+      return;
+    }
+    if (TRANSFER_FEE_RE.test(d)) { out.push(Object.assign(base, { type: 'Transfer', merchant: d, category: autoTransferCategory(d, []) })); return; }
+    const lbtr = /^LBTR\b/i.test(d);
+    const name = lbtr ? d.replace(/^LBTR\s+/i, '').trim() : '';
+    const own = !!parsed.holder && ((lbtr && sameHolder(name, parsed.holder)) ||
+      (holderKey.length > 3 && (' ' + normalizedWords(d).join(' ') + ' ').indexOf(' ' + holderKey + ' ') !== -1));
+    out.push(Object.assign(base, { type: 'Transfer', merchant: name || d, category: own ? EXCLUDE_CATEGORY : '', own: own }));
+  });
+  if (tax > 0) {
+    // "Fecha de Corte: 30/SEP/2026" in the real September 2026 statement; "Fecha al corte:" in the August layout
+    const cut = flat.match(/Fecha (?:al|de) corte:?\s*(\d{1,2})\/([A-Za-z]{3,4}|\d{1,2})\/(\d{4})/i);
+    const month = cut ? (STATEMENT_MONTHS[cut[2].toUpperCase()] || Number(cut[2]) || 0) : 0;
+    const day = month ? cut[3] + '-' + String(month).padStart(2, '0') + '-' + cut[1].padStart(2, '0') : parsed.rows[parsed.rows.length - 1].day;
+    out.push({ day: day, amount: Math.round(tax * 100) / 100, balance: 0, currency: parsed.currency, description: 'Imp. Art. 12 Ley 288-04',
+      type: 'Transfer', merchant: 'Impuesto 0.15% (Ley 288-04)', category: autoTransferCategory('Ley 288-04', []), own: false, tax: true });
+  }
   return out;
 }
 
@@ -1771,7 +1827,8 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
       ['Transaction', 'Card Payment', 'Cashback'].map(t => items.filter(i => i.type === t).length + ' ' + t).join(', '));
     return { items: items, status: items.length ? 'ok' : 'filtered' };
   }
-  if (!parsed.incoming.length) return { items: [], status: 'filtered' };   // nothing received by transfer this month
+  const outgoing = parsed.outgoing || [];
+  if (!parsed.incoming.length && !outgoing.length) return { items: [], status: 'filtered' };   // no movement this month
   const items = parsed.incoming.map(x => {
     let category = findCustomRuleOverride(x.merchant, rawCustomRules);
     if (x.own) category = EXCLUDE_CATEGORY;
@@ -1783,7 +1840,21 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
       // v1.1.55: the row itself, not its position — positions moved once every credit was taken
       messageId: baseMessageId + '_' + x.day.replace(/-/g, '') + '-' + Math.round(x.amount * 100) + '-' + Math.round(x.balance * 100) };
   });
-  Logger.log('Statement read | ' + bank + ' | ' + parsed.rows.length + ' rows, ' + items.length + ' incoming transfer(s)');
+  const received = items.length;
+  // v1.1.80: the debits — "OUT" in the reference keeps them apart from the credits and from card statements' rows
+  outgoing.forEach(x => {
+    let category = x.category;
+    if (!category) category = findCustomRuleOverride(x.merchant, rawCustomRules) || findCustomRuleOverride(x.description, rawCustomRules) ||
+      autoTransferCategory(x.merchant, []);
+    const p = x.day.split('-').map(Number);
+    const key = x.tax ? 'TAX:' + x.day + ':' + x.amount.toFixed(2) : x.day + ':' + x.amount.toFixed(2) + ':' + x.balance.toFixed(2);
+    items.push({ date: new Date(p[0], p[1] - 1, p[2], 12), bank: bank, merchant: x.merchant, amount: x.amount, currency: x.currency,
+      category: category || '', type: x.type, description: x.own ? x.merchant + OWN_ACCOUNT_SUFFIX : x.merchant,
+      reversal: false, timeKey: '', txRef: bank + ':STMT:OUT:' + key, subject: subject, timestamp: new Date().toISOString(),
+      isCredit: false, isCashback: false, messageId: baseMessageId + '_out-' + key.replace(/[:.]/g, '-') });
+  });
+  Logger.log('Statement read | ' + bank + ' | ' + parsed.rows.length + ' rows, ' + received + ' incoming transfer(s), ' +
+    outgoing.length + ' debit(s)');
   return { items: items, status: 'ok' };
 }
 
@@ -2170,7 +2241,8 @@ function extractSCOTIABANKTransferTransactions(text) {
 function extractBANESCOIncomingTransactions(text) {
   const raw = String(text || '');
   const flat = flatText(raw);
-  const amt = flat.match(/Monto:\s*(RD\$|US\$|DOP|USD|EUR)?\s*([\d,]+\.\d{2})/i);
+  // v1.1.80: or the currency after the amount, as the new template writes it ("Monto: 15,000.00DOP")
+  const amt = flat.match(/Monto:\s*(RD\$|US\$|DOP|USD|EUR)?\s*([\d,]+\.\d{2})\s*(RD\$|US\$|DOP|USD|EUR)?(?![A-Za-z])/i);
   if (!amt) return [];
   // each field is on its own line, as in the email sent ("Nombre del Beneficiario: X" ⏎ "Concepto: …")
   const field = re => { const m = raw.match(re); return m ? flatText(m[1]) : ''; };
@@ -2180,7 +2252,7 @@ function extractBANESCOIncomingTransactions(text) {
   const fromBank = field(/Banco (?:Ordenante|Origen|Emisor|Remitente):[ \t*]*([^\n]+)/i);
   const ref = (flat.match(/No\.?\s*Referencia:\s*([A-Za-z0-9.\-]{4,40})/i) || [])[1] || '';
   const merchant = sender || ('Transferencia recibida' + (fromBank ? ' desde ' + fromBank : ''));
-  return [{ amount: moneyNumber(amt[2]), currency: amt[1] ? moneyCurrency(amt[1]) : 'DOP', merchant: merchant.substring(0, 50),
+  return [{ amount: moneyNumber(amt[2]), currency: moneyCurrency(amt[1] || amt[3]), merchant: merchant.substring(0, 50),
     own: !!(sender && beneficiary && sameHolder(sender, beneficiary)), ref: ref ? 'IN:' + ref : '', context: 'incoming transfer' }];
 }
 

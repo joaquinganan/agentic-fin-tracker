@@ -35,7 +35,16 @@ test('every dialog\'s page script compiles and its buttons call functions that e
   h.ctx.openDateRangeDialog();
   h.ctx.openValuationDialog();
   h.ctx.openPortfolioPasteDialog();   // v1.1.48
-  assert.equal(mock.ui.dialogs.length, 4);
+  h.ctx.openIbkrDialog();             // v1.1.80
+  // v1.1.80: ✂️ Split Transaction opens on a selected row
+  mock.ss.insertSheet('Transactions'); h.ctx.initializeTransactionsSheet();
+  const row = new Array(15).fill(''); row[0] = h.date(2026, 10, 20); row[1] = 'BHD'; row[2] = 'SUPER'; row[3] = 100; row[4] = 'DOP';
+  row[11] = 'Transaction'; row[12] = 'm1';
+  const tx = mock.ss.getSheetByName('Transactions');
+  tx.getRange(2, 1, 1, 15).setValues([row]);
+  tx.activeRow = 2;
+  h.ctx.openSplitDialog();
+  assert.equal(mock.ui.dialogs.length, 6, JSON.stringify(mock.ui.alerts));
   for (const d of mock.ui.dialogs) assert.ok(checkDialog(d.html, d.title) > 0, d.title + ': has handlers');
 });
 

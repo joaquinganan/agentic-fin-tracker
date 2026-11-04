@@ -80,6 +80,8 @@ class FakeRange {
   _each(fn) {
     for (let i = 0; i < this.numRows; i++) for (let j = 0; j < this.numCols; j++) fn(this.row + i, this.col + j, i, j);
   }
+  /** v1.1.80: as the sheet shows them (here: as text) */
+  getDisplayValues() { return this.getValues().map(r => r.map(v => (v === null || v === undefined ? '' : String(v)))); }
   getValues() {
     const out = Array.from({ length: this.numRows }, () => new Array(this.numCols).fill(''));
     this._each((r, c, i, j) => { out[i][j] = this.sheet._get(r, c); });
@@ -176,6 +178,20 @@ class FakeSheet {
   getMaxRows() { return this.maxRows; }
   getMaxColumns() { return this.maxCols; }
   insertRowsAfter(after, n) { if (after !== this.maxRows) throw new Error('Mock only supports appending rows at the end'); this.maxRows += n; return this; }
+  // v1.1.80: like Sheets, the rows below move up one
+  deleteRow(r) {
+    if (!(r >= 1)) throw new Error('Mock: deleteRow needs a row number');
+    const moved = new Map();
+    for (const [k, v] of this.cells) {
+      const [row, col] = k.split(',').map(Number);
+      if (row < r) moved.set(k, v); else if (row > r) moved.set(this._key(row - 1, col), v);
+    }
+    this.cells = moved;
+    this.maxRows -= 1;
+    return this;
+  }
+  // v1.1.80: the selected cell — tests set sheet.activeRow (row 1 when nothing was selected)
+  getActiveCell() { return this.getRange(this.activeRow || 1, 1); }
   getLastRow() { let m = 0; for (const k of this.cells.keys()) m = Math.max(m, Number(k.split(',')[0])); return m; }
   getLastColumn() { let m = 0; for (const k of this.cells.keys()) m = Math.max(m, Number(k.split(',')[1])); return m; }
   getRange(a, b, c, d) {
@@ -202,6 +218,7 @@ class FakeSheet {
   isSheetHidden() { return !!this.sheetHidden; }
   /** Rough stand-in for Sheets' fit-to-content: 7 px per character + 8. */
   autoResizeColumns(start, n) {
+    this.autoResizeCalls = (this.autoResizeCalls || 0) + 1;
     for (let c = start; c < start + n; c++) {
       let longest = 0;
       for (const [k, v] of this.cells) if (Number(k.split(',')[1]) === c) longest = Math.max(longest, String(v).length);
@@ -210,6 +227,25 @@ class FakeSheet {
     return this;
   }
   getSheetId() { return this.id; }
+  /**
+   * v1.1.80: sheet protection. Like Sheets, one sheet-level protection per sheet: protect() on a protected sheet gives
+   * the existing one back. The protections ever made are kept in ss.protectionLog (for "during the run" checks).
+   */
+  protect() {
+    if (this.protection && !this.protection.removed) return this.protection;
+    const sheet = this;
+    const p = { description: '', warningOnly: false, removed: false,
+      setDescription(d) { this.description = d; return this; }, getDescription() { return this.description; },
+      setWarningOnly(w) { this.warningOnly = !!w; return this; }, isWarningOnly() { return this.warningOnly; },
+      remove() { this.removed = true; if (sheet.protection === this) sheet.protection = null; } };
+    this.protection = p;
+    (this.ss.protectionLog = this.ss.protectionLog || []).push({ sheet: this.name, protection: p });
+    return p;
+  }
+  getProtections(type) {
+    if (type !== 'SHEET') throw new Error('Mock: only SpreadsheetApp.ProtectionType.SHEET is modelled');
+    return this.protection && !this.protection.removed ? [this.protection] : [];
+  }
   setTabColor() { return this; }
   hideColumns(c, n) { for (let i = 0; i < (n || 1); i++) this.hidden.push(c + i); }   // like Sheets: (column, numColumns)
   /** Test helper: rows 2..lastRow as arrays of `numCols` values. */
@@ -281,6 +317,7 @@ function makeServices(options) {
   };
   const services = {
     SpreadsheetApp: {
+      ProtectionType: { SHEET: 'SHEET', RANGE: 'RANGE' },
       getActiveSpreadsheet: () => ss,
       setActiveSheet: s => ss.setActiveSheet(s),
       getUi: () => {
@@ -337,6 +374,7 @@ function makeServices(options) {
       },
       markThreadsRead(threads) { gmail.markedRead.push(...threads.map(t => t.getId())); },
       getMessageById(id) {   // v1.1.67; like Gmail, an id it doesn't have is an error
+        (gmail.lookups = gmail.lookups || []).push(id);   // v1.1.80
         for (const t of gmail.threads) for (const m of t.getMessages()) if (m.getId() === id) return m;
         throw new Error('Mock: Invalid argument: id ' + id);
       },
@@ -369,6 +407,15 @@ function makeServices(options) {
       })
     },
     UrlFetchApp: {
+      // v1.1.80: http.responses[url] may be a list — one answer per call, the last one repeated (a report "in progress", then ready)
+      fetch(url, params) {
+        if (!params || params.muteHttpExceptions !== true) throw new Error('Mock: fetch without muteHttpExceptions throws on HTTP errors');
+        http.requests.push(url);
+        let r = http.responses[url];
+        if (Array.isArray(r)) r = r.length > 1 ? r.shift() : r[0];
+        if (r instanceof Error) throw r;
+        return { getResponseCode: () => (r ? r.code : 404), getContentText: () => (r ? r.body : 'Not found') };
+      },
       fetchAll(requests) {
         return requests.map(req => {
           if (typeof req !== 'object' || !req.url) throw new Error('Mock: fetchAll takes request objects with a url');

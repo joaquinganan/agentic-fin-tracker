@@ -121,7 +121,7 @@ function computeDailySummary(values, opts) {
   const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
 
   const s = {
-    day: day, dayKey: dayKey, spent: 0, spentDayToDay: 0, purchases: 0, items: [], openTransfers: [], openTransfersTotal: 0,
+    day: day, dayKey: dayKey, spent: 0, spentDayToDay: 0, purchases: 0, received: 0, receivedCategories: [], items: [], openTransfers: [], openTransfersTotal: 0,
     mtd: 0, mtdFixed: 0, mtdByCategory: {}, prevByCategory: {}, prevMonthsWithData: 0,
     mtdOpenCount: 0, mtdOpenTotal: 0, firstKey: null,
     dayOfMonth: day.getDate(), daysInMonth: new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate(),
@@ -147,15 +147,23 @@ function computeDailySummary(values, opts) {
     const item = { merchant: String(r[TX_COL.MERCHANT] || ''), bank: String(r[TX_COL.BANK] || ''), category: cat, amount: amt, type: type };
 
     if (spend && (s.firstKey === null || key < s.firstKey)) s.firstKey = key;
+    // v1.1.80: money received toward a category (negative: a roommate's share, a split part) still reduces the month,
+    // but it is not a purchase of its day. Reported: two rent shares dated on the 3rd turned the day's purchases into
+    // "−RD$16,000 spent · No spending logged". Spent, the typical day and the last 7 days count what went out.
+    const out = spend && amt > 0;
     if (key === dayKey) {
-      if (spend) {
-        s.spent += amt; s.items.push(item); if (amt > 0) s.purchases++;
+      if (spend) s.items.push(item);
+      if (out) {
+        s.spent += amt; s.purchases++;
         if (!isBillCategory(cat)) s.spentDayToDay += amt;
+      } else if (spend && amt < 0) {
+        s.received += -amt;
+        if (s.receivedCategories.indexOf(cat) === -1) s.receivedCategories.push(cat);
       }
       if (open) { s.openTransfers.push(item); s.openTransfersTotal += amt; }
     }
-    if (spend && !isBillCategory(cat) && key >= windowStartKey && key < dayKey) dayToDayTotals[key] = (dayToDayTotals[key] || 0) + amt;
-    if (spend && key >= weekStartKey && key <= dayKey) dayTotals[key] = (dayTotals[key] || 0) + amt;
+    if (out && !isBillCategory(cat) && key >= windowStartKey && key < dayKey) dayToDayTotals[key] = (dayToDayTotals[key] || 0) + amt;
+    if (out && key >= weekStartKey && key <= dayKey) dayTotals[key] = (dayTotals[key] || 0) + amt;
     if (month === monthKey && key <= dayKey) {
       if (spend) {
         s.mtd += amt; s.mtdByCategory[cat] = (s.mtdByCategory[cat] || 0) + amt;
@@ -290,13 +298,23 @@ function summaryTypicalView(s) {
     : s.vsTypical < -0.1 ? { text: 'Below a typical day', tone: 'good' }
     : s.vsTypical > 0.1 ? { text: 'Above a typical day, not unusual', tone: 'info' }
     : { text: 'Close to a typical day', tone: 'info' };
+  // v1.1.80: the subject shows the day's total, rent included, but only day-to-day spending is compared — "RD$38,000
+  // spent (−50% vs. typical day)" read as if the whole day was below a typical one. With fixed costs that day, say so.
+  const fixed = s.spent - s.spentDayToDay;
+  const hasFixed = fixed >= 0.005;
+  const fixedNote = hasFixed ? ' · bills and fixed costs (' + summaryMoney(fixed) + ') not compared' : '';
   if (s.sporadic.length) {
     const first = s.sporadic[0];
     return { chip: chip,
       line: 'Includes ' + summarySporadicText(s.sporadic) + ' · ' + (s.restDayToDay > 0
         ? 'the rest of the day (' + summaryMoney(s.restDayToDay) + ') ' + summarySignedPct(s.vsTypicalRest) + ' vs. a typical day (' + typical + ')'
-        : 'nothing else day-to-day (a typical day is ' + typical + ')'),
+        : 'nothing else day-to-day (a typical day is ' + typical + ')') + fixedNote,
       subject: ' (incl. ' + first.merchant + ' ' + summaryMoney(first.amount) + (s.sporadic.length > 1 ? ' and ' + (s.sporadic.length - 1) + ' more' : '') + ')' };
+  }
+  if (hasFixed) {
+    return { chip: chip,
+      line: 'Day-to-day ' + summaryMoney(s.spentDayToDay) + ' ' + summarySignedPct(s.vsTypical) + ' vs. a typical day (' + typical + ')' + fixedNote,
+      subject: ' (day-to-day ' + summaryMoney(s.spentDayToDay) + ', ' + summarySignedPct(s.vsTypical) + ' vs. typical day)' };
   }
   return { chip: chip, line: summarySignedPct(s.vsTypical) + ' vs. a typical day (' + typical + ')',
     subject: ' (' + summarySignedPct(s.vsTypical) + ' vs. typical day)' };
@@ -546,8 +564,11 @@ function buildDailySummaryEmail(s, opts) {
 
   // ---- hero
   if (sec.totals) {
+    // v1.1.80: money received toward a category that day, apart from what was spent
+    const receivedText = s.received > 0 ? summaryMoney(s.received) + ' received toward ' + s.receivedCategories.join(', ') : '';
     const chip = ekChip(view.chip.text, view.chip.tone) + (view.line ? '<div style="font-size:13px;color:' + EK.muted +
-      ';margin-top:8px">' + summaryEscape(view.line) + '</div>' : '');
+      ';margin-top:8px">' + summaryEscape(view.line) + '</div>' : '') + (receivedText ? '<div style="font-size:13px;color:' +
+      EK.muted + ';margin-top:6px">' + summaryEscape(receivedText) + ' (counted in the month, not as spending of the day)</div>' : '');
     rows.push('<tr><td style="padding:24px 28px 0">' +
       '<div style="font-size:13px;color:' + EK.muted + '">Spent yesterday · ' + s.purchases + ' purchase(s)</div>' +
       '<div style="font-size:40px;font-weight:800;color:' + EK.navy + ';line-height:1.15;margin:4px 0 10px">' +
@@ -555,6 +576,7 @@ function buildDailySummaryEmail(s, opts) {
     T.push('Yesterday (' + summaryLongDate(d) + '): ' + summaryMoney(s.spent) + ' · ' + s.purchases + ' purchase(s)' +
       (s.typicalDay !== null ? ' · typical day ' + summaryMoney(s.typicalDay) : '') + ' · ' + view.chip.text);
     if (view.line) T.push(view.line);
+    if (receivedText) T.push('Received toward your spending yesterday: ' + summaryMoney(s.received) + ' (' + s.receivedCategories.join(', ') + ')');
   }
 
   // ---- month KPIs + pace

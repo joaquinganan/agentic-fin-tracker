@@ -64,9 +64,23 @@ que esas líneas no aparezcan: los correos ya leídos se saltan, así que cada v
 - Cada mañana a las 6 AM se leen las alertas nuevas y se actualizan las hojas y el Dashboard.
 - Si los activaste, recibes el **resumen diario** (lo que gastaste ayer, cómo vas en el mes, recomendaciones) y el
   **resumen mensual** el día 1. El diario compara ayer con un **día típico** (la mediana de tus últimos 60 días, sin
-  facturas ni costos fijos), avisa solo si fue uno de tus días más altos (el 10% de arriba) y nombra aparte una compra
+  facturas ni costos fijos; si ayer hubo un costo fijo, como el alquiler, el asunto dice cuánto fue el día a día que se
+  comparó; el dinero recibido para una categoría, como la parte del alquiler de un compañero, se resta en el mes pero no
+  en el gasto del día), avisa solo si fue uno de tus días más altos (el 10% de arriba) y nombra aparte una compra
   grande y esporádica, como un tanque de combustible.
 - **📊 Tracker › 🔄 Monitor Gmail Now** hace la misma actualización en el momento.
+- Al final de cada actualización (y de cada Recategorize) se **ocultan** las hojas Raw_<BANCO>, Portfolio History,
+  Investment Accounts, Configuration y Categories: casi nunca se abren (el Investment Ledger queda visible: a veces se
+  corrige a mano). Se siguen actualizando ocultas. Para verlas: la lista de hojas (☰,
+  abajo a la izquierda) o 📊 Tracker › 🙈 Show / Hide Settings Tabs; la siguiente actualización las vuelve a ocultar.
+- **Mientras corre una actualización, no edites las hojas que reescribe.** Desde v1.1.80, la corrida de las 6 AM, Monitor
+  Gmail Now, Monitor by Date Range, Recategorize y Refresh Investments protegen Transactions, Bank Transfers, Incoming
+  Transfers y el Investment Ledger mientras corren: Sheets pregunta antes de una edición (solo un aviso; puedes
+  confirmar). Las demás hojas que la corrida reconstruye (Raw_, Dashboard, Holdings) no se protegen: lo que se edite
+  ahí se pierde de todos modos. Una fila escrita en Bank Transfers o Incoming Transfers durante la corrida se puede
+  perder cuando la hoja se reconstruye, y una fila insertada o borrada en Transactions puede hacer que una categoría
+  caiga en otra fila. La protección se quita al terminar; si una corrida se corta a los 6 minutos, la siguiente o volver
+  a abrir la hoja la quita. Una protección que pongas tú en esas hojas nunca se toca.
 
 **Lo que conviene revisar de vez en cuando:**
 
@@ -105,6 +119,17 @@ que esas líneas no aparezcan: los correos ya leídos se saltan, así que cada v
   **Custom Rules**: tu correo, la categoría y una palabra que aparezca en el comercio o beneficiario. Puedes crear
   categorías nuevas escribiendo su nombre.
 - **📊 Tracker › 🔁 Recategorize Saved Transactions** vuelve a aplicar las reglas a todo lo guardado.
+- **Un movimiento que es de varias categorías** (desde v1.1.80): selecciona su fila en **Transactions**, **Bank
+  Transfers** o **Incoming Transfers** y usa **📊 Tracker › ✂️ Split Transaction**. Pones una categoría y un monto por
+  parte (por ejemplo, lo que te devolvió tu roommate: renta, luz y compra); solo se guarda cuando las partes suman el
+  total. La fila original se queda con la categoría **Split** —no cuenta ni como gasto ni como ingreso— y sigue
+  reconociéndose en el estado de cuenta o en su correo, así que nada se duplica. Las partes aparecen debajo, con "↳" delante del
+  nombre, y son las que cuentan en el Dashboard y en los resúmenes, cada una en su categoría. Para cambiarla, vuelve a
+  abrir la ventana sobre la fila (o una de sus partes); para deshacerla, **Undo the split**. Escribir "Split" a mano no
+  divide nada: 📘 Start here te avisa si una división quedó incompleta.
+  **Cada parte tiene su fecha** (la de la fila, si no la cambias): una parte de noviembre dentro de un pago de octubre
+  cuenta en noviembre. La fila original conserva su fecha, que es la que se busca en el estado de cuenta. Se acepta hasta
+  un año antes o después de la fecha de la fila, y al volver a abrir la ventana cada parte aparece con la suya.
 - Las hojas **Raw_** (una por banco) son copias: lo que edites ahí no se guarda.
 - Si borras una fila de **Transactions**, la siguiente corrida que cubra esa fecha la vuelve a traer desde el correo.
 
@@ -135,6 +160,14 @@ por correo) las lista. El tracker toma **todos los créditos** del estado, con s
 para lo que no devuelve ningún gasto. Los que nombran al titular de la cuenta se reconocen como tuyos. El tracker lee el
 PDF por sí solo, sin activar nada, y comprueba que lo leído cuadre con los totales del propio estado de cuenta; si no
 cuadra, no toma nada y lo avisa en Unrecognized.
+
+Desde v1.1.80 también toma los **débitos** del estado, porque Banesco tampoco avisa por correo muchas de las
+transferencias que envías: las transferencias (a tu nombre, *Exclude*), los **pagos a tu tarjeta** (*Card Payment*, con
+solo los últimos 4 dígitos), la retención de intereses y el **impuesto de 0.15 %** (Ley 288-04), este en **una sola fila
+por mes**, a la fecha de corte (*Bank fees & taxes*). Un débito que ya está guardado —por su correo, o porque lo
+escribiste en **Bank Transfers**— se reconoce (mismo monto y moneda, ±5 días) y no se guarda otra vez. Así puedes cerrar
+un mes antes de que llegue el estado: escribe en Bank Transfers lo que falta (con el impuesto del mes en una fila, fechada
+el último día del mes) y, cuando llegue el estado, solo se agrega lo que no escribiste.
 
 **QIK** (desde v1.1.72): el **estado de cuenta de la tarjeta de crédito** (el PDF que llega por correo) completa lo que
 las alertas no avisaron. Cada consumo que ya está guardado por su alerta se reconoce (mismo monto, ±3 días; una compra en
@@ -173,6 +206,39 @@ moneda debe cuadrar con su total y con el resumen de arriba del estado.
   depósito correspondiente, lo lista en **Unrecognized** como *Deposit without amount*. Agrega el monto con **➕ Add
   Balance or Deposit › A deposit** (con la fecha de HAPI) y la fila desaparece sola.
 - Si HAPI no envió el correo de algún dividendo, puedes agregarlo como una fila *Dividend* en el **Investment Ledger**.
+
+### Interactive Brokers (IBKR): conectar
+
+IBKR no envía por correo el monto de sus movimientos (su aviso de depósito dice "USD ******"), así que el tracker lee
+un reporte de IBKR, una **Flex Query**, con un token que **solo puede leer reportes**: no puede operar ni mover dinero,
+y lo puedes revocar en IBKR cuando quieras.
+
+1. En IBKR, **Performance & Reports › Flex Queries**, crea una **Activity Flex Query** en formato **XML**, período
+   *Last 30 Calendar Days*, con las secciones *Account Information* (solo Account ID y Currency), *Cash Transactions*,
+   *Open Positions*, *Trades* y *Cash Report*. Anota el número que aparece junto a la consulta (**Query ID**).
+2. En la misma página, **Flex Web Service Configuration**: actívalo y genera el **token**. Anota cuándo vence.
+3. En la hoja, **📊 Tracker › 🔗 Connect IBKR**: pega el Query ID y el token, y *Save and test*. El tracker le pide el
+   reporte a IBKR y te dice qué trae (movimientos, operaciones, posiciones). El token se guarda en las propiedades del
+   script, nunca en una hoja.
+
+Desde ahí, **cada actualización diaria lee el reporte** y lo pasa al **Investment Ledger** (cuenta *IBKR*): depósitos y
+retiros, compras y ventas (con su comisión), dividendos (netos: la retención aparece como un dividendo negativo),
+intereses y cargos. Cada fila lleva el número que le da IBKR, así que aunque el reporte repita 30 días, nada se guarda
+dos veces. Para leerlo en el momento: **📈 Refresh Investments**.
+
+- **Se compara con IBKR:** el efectivo y las acciones del Ledger deben ser iguales a los del reporte. Si no, el resumen
+  lo dice con las dos cifras (falta un movimiento, o se escribió uno a mano que el reporte ya trae).
+- **Lo que no se puede leer con certeza** (otra moneda, opciones, una operación cancelada, un campo que la Flex Query no
+  incluye) va a **Unrecognized** con el motivo; nunca se adivina.
+- **Cuenta nueva:** si la abriste dentro de los 30 días del reporte, no hace falta nada más. Si ya tenía dinero o
+  acciones antes, la primera lectura toma una foto (*Snapshot*) con lo que dice IBKR y las posiciones parten de ahí.
+- La cuenta *IBKR* aparece en **Investment Accounts** **sin palabra de depósito**: los depósitos vienen en el reporte, y
+  una palabra contaría cada transferencia del banco como un segundo depósito.
+- Si IBKR todavía está preparando el reporte, la actualización no espera más de 30 s: lo recoge la siguiente (o *Refresh
+  Investments* en unos minutos). **📘 Start here** muestra cuándo se leyó por última vez y si falló.
+
+IBKR arma el reporte con el cierre de cada día hábil, durante la noche: un movimiento aparece **al día siguiente**.
+Cuando el token venza, genera otro en IBKR y guárdalo con la misma ventana (deja el Query ID como está).
 
 ### Fondos y pensión
 

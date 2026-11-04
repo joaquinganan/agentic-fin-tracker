@@ -138,7 +138,8 @@ test('a statement imported by v1.1.51–v1.1.54 (ACH/LBTR only, ids by position)
   assert.equal(earlier.length, 4);
   mock.ss.getSheetByName('Transactions').getRange(2, 1, earlier.length, 15).setValues(earlier);
   h.ctx.runGmailMonitorForDateRange('2026-09-01', '2026-09-30');
-  const banesco = tx().filter(r => r[1] === 'BANESCO');
+  // the credits only: since v1.1.80 the statement's debits are saved too (tests/v180.test.js)
+  const banesco = tx().filter(r => r[1] === 'BANESCO' && r[11] === 'Incoming');
   assert.equal(banesco.length, 7, 'the 4 already saved + the 3 new credits (another description, one naming the holder, interest)');
   assert.deepEqual(banesco.map(r => r[3]).sort((a, b) => a - b), [-6500, -3000, -2300, -1200, -1000, -700, -150.25]);
 });

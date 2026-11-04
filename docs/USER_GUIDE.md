@@ -54,7 +54,7 @@ full, deductions taken off your net income.
      Visa Gold) is just this: open the wizard — it opens with your saved setup — change the card and save.
    - Optionally, summary emails: daily and/or monthly (on the 1st), recipient, hour, and what the daily one includes.
      The daily one compares yesterday with a **typical day** (the median of your last 60 days, bills and fixed costs
-     left out), warns only when it was one of your highest days (the top 10%), and names a big one-off purchase, such
+     left out; on a day with a fixed cost, such as the rent, the subject says the day-to-day amount compared; money received toward a category, such as a roommate's share of the rent, comes off the month but not off the day's spending), warns only when it was one of your highest days (the top 10%), and names a big one-off purchase, such
      as a tank of fuel, on its own
 7. Click **✅ Save Configuration**
 
@@ -143,6 +143,14 @@ and the email filters.
 - **📊 Dashboard** — rebuilds the layout (numbers are live formulas either way).
 - **🔁 Recategorize Saved Transactions** — re-applies the current rules to every row
   (runs automatically at the end of every monitor run). Never changes merchant names.
+- **✂️ Split Transaction** — (v1.1.80) one movement shared among categories: select its row in Transactions, Bank
+  Transfers or Incoming Transfers, then give each part a category and an amount (saved only when they add up to the
+  total). The row stays, as the reserved category **Split** (neither spending nor income), so it still matches its
+  statement row or email and nothing is saved twice; its parts ("↳ …") are what the Dashboard and the summaries count.
+  Open it again on the row (or a part) to change it, or **Undo the split**. 📘 Start here warns about a split that no
+  longer adds up. **Each part has its own date** (the row's unless you change it, at most a year either way): a
+  November part of an October payment counts in November, while the row keeps the date its statement row is matched on.
+- **🔗 Connect IBKR** — the Query ID and token of your Interactive Brokers Flex Query (see Investments).
 - **⚙️ View Config** · **🗑️ Reset System**
 
 Only one run can happen at a time; a second one is refused with a message.
@@ -223,8 +231,41 @@ suite against another copy of the code.
 6. Every run records the day's values in **Portfolio History**. Holdings shows the return of each account since it
    started being tracked, and a chart of the total; the daily and monthly emails include an Investments section
    (turn it off in the Setup Wizard). Returns are annualized once an account has 180 days of history.
-7. A new account (e.g. IBKR) needs no Snapshot if it starts empty: its movements are added from zero. Add it to
-   Investment Accounts with the keyword of the transfers that fund it.
+7. A new account needs no Snapshot if it starts empty: its movements are added from zero. Add it to Investment Accounts
+   with the keyword of the transfers that fund it (not IBKR: its deposits come in its report, see below).
+
+### Interactive Brokers (IBKR): connecting
+
+IBKR doesn't email the amounts of its movements (its deposit notice says "USD ******"), so the tracker reads an IBKR
+report — a **Flex Query** — with a token that **can only read reports**: it can't trade or move money, and you can
+revoke it in IBKR at any time.
+
+1. In IBKR, **Performance & Reports › Flex Queries**: create an **Activity Flex Query**, format **XML**, period *Last 30
+   Calendar Days*, with the sections *Account Information* (Account ID and Currency only), *Cash Transactions*, *Open
+   Positions*, *Trades* and *Cash Report*. Note the number shown next to the query (**Query ID**).
+2. Same page, **Flex Web Service Configuration**: turn it on and generate the **token**. Note when it expires.
+3. In the sheet, **📊 Tracker › 🔗 Connect IBKR**: paste the Query ID and the token, then *Save and test*. The tracker asks
+   IBKR for the report and tells you what it holds (movements, trades, positions). The token is kept in the script
+   properties, never in a sheet.
+
+From then on, **every daily update reads the report** into the **Investment Ledger** (account *IBKR*): deposits and
+withdrawals, buys and sells (with their commission), dividends (net: the tax withheld is a negative dividend), interest
+and fees. Each row keeps IBKR's own number, so although the report repeats 30 days, nothing is saved twice. To read it
+right away: **📈 Refresh Investments**.
+
+- **Checked against IBKR:** the ledger's cash and shares must equal the report's. If they don't, the summary says so with
+  both figures (a movement missing, or one typed by hand that the report already has).
+- **What can't be read with certainty** (another currency, options, a cancelled trade, a field the Flex Query leaves
+  out) goes to **Unrecognized** with the reason — never a guess.
+- **A new account:** opened within the report's 30 days, nothing else is needed. If it already held cash or shares, the
+  first read takes a *Snapshot* from IBKR's figures and positions start there.
+- *IBKR* is listed in **Investment Accounts** **without a deposit keyword**: deposits come in the report, and a keyword
+  would count each bank transfer as a second deposit.
+- If IBKR is still preparing the report, the update waits 30 s at most: the next one collects it (or *Refresh
+  Investments* a few minutes later). **📘 Start here** shows when it was last read and whether that failed.
+
+IBKR builds the report from each business day's close, overnight: a movement shows up **the next day**. When the token
+expires, generate a new one in IBKR and save it in the same window (leave the Query ID as it is).
 
 ## Unrecognized emails
 
@@ -238,6 +279,19 @@ the email.
 Apps Script stops any run at 6 minutes. The tracker stops reading emails before that, saves what it read and tells you
 in the summary ("⏸ Stopped reading early…", "⏭ Left for the next run…"): run the same range again until those lines are
 gone — emails already read are skipped, so each run gets further.
+
+**Hidden after every run:** the Raw_<BANK> sheets, Portfolio History, Investment Accounts, Configuration and Categories
+are hidden at the end of every update and Recategorize (the Investment Ledger stays visible: you may fix a row in it) —
+they are rarely opened, and are still updated while hidden. To see one: the
+sheet list (☰, bottom left) or 📊 Tracker › 🙈 Show / Hide Settings Tabs; the next update hides it again.
+
+**While a run is on, don't edit the sheets it rewrites.** Since v1.1.80, the daily run, Monitor Gmail Now, Monitor by
+Date Range, Recategorize and Refresh Investments protect Transactions, Bank Transfers, Incoming Transfers and the
+Investment Ledger for as long as they run: Sheets asks before an edit ("warning only" — you can still confirm). The
+other sheets the run rebuilds (Raw_, Dashboard, Holdings) are not protected: an edit there is lost anyway. A row typed in Bank Transfers or Incoming Transfers during a run can be wiped when the run
+rebuilds that sheet, and a row inserted or deleted in Transactions can make a category land on the wrong row. The
+protection goes away when the run ends; if a run is cut off at 6 minutes, the next run or reopening the sheet removes
+it. A protection you set yourself on one of those sheets is never touched.
 
 ## Categories you set by hand
 
@@ -266,6 +320,13 @@ is taken, with its description as written ("Ach Ibanking" has no sender; "Lbtr <
 categorize each by hand or with a Custom Rule on its description, Exclude what pays nothing back; credits naming the
 account holder are recognized as yours. The tracker reads the PDF itself (nothing to turn on). What's read must add up to the statement's own
 totals, or nothing is taken and it shows in Unrecognized.
+
+Since v1.1.80 the statement's **debits** are taken too, since Banesco doesn't email many transfers sent either: transfers
+(to the holder: *Exclude*), **card payments** (*Card Payment*, last 4 digits only), interest withheld, and the **0.15% tax**
+(Ley 288-04) as **one row per month**, at the cut date (*Bank fees & taxes*). A debit already saved — from its email, or
+typed in **Bank Transfers** — is recognized (same amount and currency, ±5 days) and not saved again. So a month can be
+closed before its statement arrives: type what's missing in Bank Transfers (the month's tax as one row, dated the last day
+of the month); when the statement comes, only what you didn't type is added.
 
 QIK (v1.1.72): the **credit card statement** (a PDF) fills in what the alerts missed. A purchase already saved from its
 alert is recognized (same amount, ±3 days; a purchase abroad in dollars, by the merchant's name) and not saved again —

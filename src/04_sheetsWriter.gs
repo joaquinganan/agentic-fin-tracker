@@ -44,7 +44,27 @@ const CANONICAL_SHEET_ORDER = [
 // it's edited often, and the summary emails link to it (a hidden sheet can't be opened from a link).
 const SETTINGS_TABS = ["Investment Accounts", "Configuration", "Categories"];
 
-/** v1.1.37: hides the settings tabs, or shows them again if any is hidden. Never done automatically. */
+/**
+ * v1.1.80 (requested): sheets that only keep data or settings and are rarely opened — the Raw_<BANK> sheets, Portfolio
+ * History, Investment Accounts, Configuration and Categories — are hidden at the end of every recategorize. Hidden, they
+ * are still read, rebuilt and styled as before; one shown by hand (🙈 Show / Hide Settings Tabs, the sheet list, or
+ * opened from 📘 Start here) is hidden again by the next recategorize. Visible: Custom Rules (edited often; the emails
+ * link to it) and the Investment Ledger (edited by hand at times; Holdings sends you there; its problem rows are marked
+ * in it).
+ */
+// the settings tabs of 🙈 Show / Hide Settings Tabs, and Portfolio History (a literal: HISTORY_SHEET is defined in a
+// file loaded after this one)
+const AUTO_HIDDEN_SHEETS = SETTINGS_TABS.concat(['Portfolio History']);
+function hideStorageSheets() {
+  SpreadsheetApp.getActiveSpreadsheet().getSheets().forEach(sheet => {
+    const name = sheet.getName();
+    if ((name.indexOf('Raw_') !== 0 && AUTO_HIDDEN_SHEETS.indexOf(name) === -1) || sheet.isSheetHidden()) return;
+    try { sheet.hideSheet(); } catch (error) { Logger.log('Could not hide ' + sheet.getName() + ': ' + error); }
+  });
+}
+
+/** v1.1.37: hides the settings tabs, or shows them again if any is hidden. v1.1.80: they are also
+ * hidden again by every recategorize (hideStorageSheets). */
 function toggleSettingsTabs() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const tabs = SETTINGS_TABS.map(n => ss.getSheetByName(n)).filter(Boolean);
@@ -174,18 +194,60 @@ function getOrCreateTransfersSheet(name) {
  * `max`. autoResizeColumns() fits text tightly, so `pad` leaves room for the
  * filter button in the header. Hidden columns are left alone.
  */
+// v1.1.80: the sheets whose styling sets every column back to a base width on every run (styleLedgerSheet,
+// styleHistorySheet, styleAccountsSheet): they get the fitted widths back after it. A test checks this list against
+// what the styling does.
+function widthsResetByStyle() { return [INVESTMENT_LEDGER_SHEET, HISTORY_SHEET, INVESTMENT_ACCOUNTS_SHEET]; }
+
 function autoFitColumns(sheet, options) {
   const o = Object.assign({ min: 60, max: 420, pad: 24 }, options || {});
   const lastCol = sheet.getLastColumn();
-  if (lastCol < 1 || sheet.getLastRow() < 1) return;
-  for (let c = 1; c <= lastCol; c++) {
-    if (sheet.isColumnHiddenByUser(c)) continue;
-    const before = sheet.getColumnWidth(c);
-    sheet.autoResizeColumns(c, 1);
-    const fitted = sheet.getColumnWidth(c) + o.pad;
-    // the cap only limits automatic growth — a width you set by hand is never reduced
-    sheet.setColumnWidth(c, Math.max(before, Math.min(o.max, Math.max(o.min, fitted))));
+  const lastRow = sheet.getLastRow();
+  if (lastCol < 1 || lastRow < 1) return;
+  // v1.1.80: only when needed, and decided without asking Sheets for each column. Manual Recategorizes of Nov 4:
+  // "column widths" 55 s column by column, the same in one pass per sheet, and still 44 s when no sheet needed a fit —
+  // reading every column's width and whether it is hidden (some 300 calls) was the cost, not the fit. Now one read of
+  // the sheet's text decides: it is fitted only when a column's longest text grew or the sheet is a new one (another
+  // id: made again). What the last fit saw is kept in the script properties (COLUMN_FIT:<sheet>). A width you set by
+  // hand is kept (never reduced when fitting, untouched otherwise).
+  const text = sheet.getRange(1, 1, lastRow, lastCol).getDisplayValues();
+  const lens = [];
+  for (let c = 1; c <= lastCol; c++) lens[c] = 0;
+  text.forEach(r => { for (let c = 1; c <= lastCol; c++) { const n = String(r[c - 1]).length; if (n > lens[c]) lens[c] = n; } });
+  const props = PropertiesService.getScriptProperties();
+  const key = 'COLUMN_FIT:' + sheet.getName();
+  let last = null;
+  try { last = JSON.parse(props.getProperty(key) || 'null'); } catch (error) { last = null; }
+  const known = last && last.id === sheet.getSheetId() && last.cols;
+  const grown = known ? lens.findIndex((n, c) => c >= 1 && !(last.cols[c] && n <= last.cols[c].len)) : -1;
+  if (known && grown === -1) {
+    // nothing wider: only a sheet whose styling just set its base widths gets the fitted ones back (writes, no reads)
+    if (widthsResetByStyle().indexOf(sheet.getName()) !== -1) {
+      Object.keys(last.cols).forEach(c => { if (last.cols[c].width) sheet.setColumnWidth(Number(c), last.cols[c].width); });
+    }
+    return;
   }
+  Logger.log('↔ Column widths fitted: ' + sheet.getName() + ' (' + (!last ? 'first fit' : !known ? 'a new sheet' : 'longer text') + ')');
+  // in one pass: every width read first, one fit per run of visible columns, then every width set — each read after a
+  // write makes Sheets apply the pending changes
+  const cols = [];
+  for (let c = 1; c <= lastCol; c++) if (!sheet.isColumnHiddenByUser(c)) cols.push({ c: c, before: sheet.getColumnWidth(c) });
+  for (let i = 0; i < cols.length;) {
+    let j = i;
+    while (j + 1 < cols.length && cols[j + 1].c === cols[j].c + 1) j++;
+    sheet.autoResizeColumns(cols[i].c, cols[j].c - cols[i].c + 1);
+    i = j + 1;
+  }
+  cols.forEach(x => { x.fitted = sheet.getColumnWidth(x.c) + o.pad; });
+  const seen = { id: sheet.getSheetId(), cols: {} };
+  for (let c = 1; c <= lastCol; c++) seen.cols[c] = { len: lens[c] };   // hidden columns too: no width of theirs is set
+  // the cap only limits automatic growth — a width you set by hand is never reduced
+  cols.forEach(x => {
+    const width = Math.max(x.before, Math.min(o.max, Math.max(o.min, x.fitted)));
+    sheet.setColumnWidth(x.c, width);
+    seen.cols[x.c].width = width;
+  });
+  try { props.setProperty(key, JSON.stringify(seen)); } catch (error) { /* only saves time next run */ }
 }
 
 /**
@@ -244,6 +306,8 @@ function dataSheetRules(sheet, L, palette) {
   if (noCategory) rules.push(rule().whenFormulaSatisfied(noCategory).setBackground(SHEET_THEME.attention).setRanges([all]).build());
   palette.forEach(p => rules.push(rule().whenTextEqualTo(p.name).setBackground(p.bg).setFontColor(p.fg)
     .setRanges([col(L.category)]).build()));
+  rules.push(rule().whenTextEqualTo(SPLIT_CATEGORY).setBackground(SPLIT_COLOR[0]).setFontColor(SPLIT_COLOR[1])   // v1.1.80
+    .setRanges([col(L.category)]).build());
   if (L.type && L.transfersOnlyWhenType) {
     Object.keys(TYPE_COLORS).forEach(t => rules.push(rule().whenTextEqualTo(t).setBackground(TYPE_COLORS[t][0])
       .setFontColor(TYPE_COLORS[t][1]).setRanges([col(L.type)]).build()));
@@ -469,8 +533,21 @@ function dayNumber(date) {
 }
 /** The closest unpaired credit of the other kind (statement ↔ notified) for this one, or null. */
 function findIncomingPair(index, key, day, statement) {
+  return findStatementPair(index.incoming, key, day, statement);
+}
+/**
+ * v1.1.80: the same for money SENT — a BANESCO statement debit ("…:STMT:OUT:…") and a notified one (its email, or a row
+ * typed in Bank Transfers) of the same bank, currency and amount, at most STATEMENT_MATCH_DAYS apart. A card payment
+ * counts as sent, too: typed by hand it is a Transfer, in the statement a Card Payment.
+ */
+const OUTGOING_PAIR_TYPES = { 'Transfer': true, 'Card Payment': true };
+function isStatementOutRef(ref) { return /:STMT:OUT:/.test(String(ref || '')); }
+function isOutgoingPairRow(type, amount, ref) {
+  return !!OUTGOING_PAIR_TYPES[type || ''] && Number(amount) > 0 && (isStatementOutRef(ref) || !isStatementRef(ref));
+}
+function findStatementPair(lists, key, day, statement) {
   let best = null;
-  (index.incoming[key] || []).forEach(e => {
+  ((lists || {})[key] || []).forEach(e => {
     if (e.paired || e.statement === statement || !(Math.abs(e.day - day) <= STATEMENT_MATCH_DAYS)) return;
     if (!best || Math.abs(e.day - day) < Math.abs(best.day - day)) best = e;
   });
@@ -519,6 +596,7 @@ function buildExistingIndex(values) {
   const legacyKeys = new Set();
   const refs = new Set();
   const incoming = {};
+  const outgoing = {};   // v1.1.80
   const card = {};
   for (let i = 1; i < values.length; i++) {
     const row = values[i];
@@ -526,21 +604,32 @@ function buildExistingIndex(values) {
     if (id) messageIds.add(String(id));
     else legacyKeys.add(legacyKey(row[TX_COL.DATE], row[TX_COL.BANK], row[TX_COL.AMOUNT]));
     if (row[TX_COL.TX_REF]) refs.add(String(row[TX_COL.TX_REF]));
+    if (isSplitPart(id)) continue;   // v1.1.80: a part of a split row is never a notice — the row it splits is
     if (row[TX_COL.TYPE] === 'Incoming' && row[TX_COL.DATE]) {
       const key = incomingKey(row[TX_COL.BANK], row[TX_COL.CURRENCY], row[TX_COL.AMOUNT]);
       (incoming[key] = incoming[key] || []).push({ day: dayNumber(row[TX_COL.DATE]), statement: isStatementRef(row[TX_COL.TX_REF]), paired: false });
     }
     const type = row[TX_COL.TYPE] || 'Transaction';
+    if (row[TX_COL.DATE] && isOutgoingPairRow(type, row[TX_COL.AMOUNT], row[TX_COL.TX_REF])) {   // v1.1.80
+      const key = incomingKey(row[TX_COL.BANK], row[TX_COL.CURRENCY], row[TX_COL.AMOUNT]);
+      (outgoing[key] = outgoing[key] || []).push({ day: dayNumber(row[TX_COL.DATE]), statement: isStatementOutRef(row[TX_COL.TX_REF]), paired: false });
+    }
     if (CARD_PAIR_TYPES[type] && row[TX_COL.DATE] && !String(row[TX_COL.DESCRIPTION] || '').endsWith(RIDE_HOLD_SUFFIX)) {
       const entry = cardPairEntry(row[TX_COL.DATE], row[TX_COL.CURRENCY], row[TX_COL.AMOUNT], row[TX_COL.MERCHANT], row[TX_COL.TX_REF]);
       addCardEntry({ card: card }, cardPairKey(row[TX_COL.BANK], type, row[TX_COL.AMOUNT]), entry);
     }
   }
-  const index = { messageIds: messageIds, legacyKeys: legacyKeys, refs: refs, incoming: incoming, card: card };
+  const index = { messageIds: messageIds, legacyKeys: legacyKeys, refs: refs, incoming: incoming, outgoing: outgoing, card: card };
   // both copies saved before v1.1.66: paired now, so neither is taken as the copy of a later credit
   Object.keys(incoming).forEach(key => incoming[key].forEach(e => {
     if (!e.statement || e.paired) return;
     const other = findIncomingPair(index, key, e.day, true);
+    if (other) { e.paired = true; other.paired = true; }
+  }));
+  // v1.1.80: the same for debits — a statement debit saved next to its notice (e.g. both typed and read) pairs here
+  Object.keys(outgoing).forEach(key => outgoing[key].forEach(e => {
+    if (!e.statement || e.paired) return;
+    const other = findStatementPair(outgoing, key, e.day, true);   // the notice of this statement debit
     if (other) { e.paired = true; other.paired = true; }
   }));
   return index;
@@ -550,6 +639,7 @@ function selectNewTransactions(transactions, index) {
   const fresh = [];
   let duplicates = 0;
   if (!index.incoming) index.incoming = {};
+  if (!index.outgoing) index.outgoing = {};   // v1.1.80
   if (!index.card) index.card = {};
   for (const t of transactions) {
     const id = t.messageId ? String(t.messageId) : '';
@@ -572,6 +662,18 @@ function selectNewTransactions(transactions, index) {
         continue;
       }
       (index.incoming[inKey] = index.incoming[inKey] || []).push({ day: day, statement: statement, paired: false });
+    }
+    if (isOutgoingPairRow(t.type, t.amount, ref)) {   // v1.1.80: a statement debit and its notice (email, typed row)
+      const oKey = incomingKey(t.bank, t.currency, t.amount), day = dayNumber(t.date), statement = isStatementOutRef(ref);
+      const pair = findStatementPair(index.outgoing, oKey, day, statement);
+      if (pair) {
+        pair.paired = true;
+        duplicates++;
+        Logger.log('Already saved from ' + (statement ? 'its notice' : 'the statement') + ': ' + t.bank + ' ' + (t.currency || 'DOP') + ' ' +
+          Number(t.amount).toFixed(2) + ' sent ' + normalizeDateForCompare(t.date) + ' — not saved twice');
+        continue;
+      }
+      (index.outgoing[oKey] = index.outgoing[oKey] || []).push({ day: day, statement: statement, paired: false });
     }
     if (CARD_PAIR_TYPES[t.type || 'Transaction']) {   // v1.1.72: a card statement's row and the alert of the same purchase
       const cKey = cardPairKey(t.bank, t.type || 'Transaction', t.amount), entry = cardPairEntry(t.date, t.currency, t.amount, t.merchant, ref);
@@ -633,7 +735,7 @@ function resolveReversals(transactions, existingValues) {
     });
     for (let r = 1; !orig && r < (existingValues || []).length; r++) {
       const row = existingValues[r];
-      if (used.has('s' + r) || isReversalRow(row[TX_COL.AMOUNT])) continue;
+      if (used.has('s' + r) || isReversalRow(row[TX_COL.AMOUNT]) || isSplitPart(row[TX_COL.MESSAGE_ID])) continue;   // v1.1.80: parts
       if (row[TX_COL.BANK] === t.bank && Math.abs(Number(row[TX_COL.AMOUNT]) - amount) < 0.005 &&
           normalizeDateForCompare(row[TX_COL.DATE]) === day) {
         orig = { merchant: row[TX_COL.MERCHANT], category: row[TX_COL.CATEGORY] };
@@ -821,6 +923,9 @@ function computeRecategorization(row, rawCustomRules, investmentKeywords) {
  */
 function recategorizeAllTransactions(userEmail) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
+  // v1.1.80: where its time goes (167 s in the 6 AM run of Nov 4, which then reached the 5-minute brake)
+  let lap = Date.now();
+  const timeLap = name => { Logger.log('⏱ recategorize › ' + name + ': ' + Math.round((Date.now() - lap) / 1000) + ' s'); lap = Date.now(); };
   // v1.1.70: Custom Rules on an old one-to-one category name are renamed in the sheet first
   try { renameLegacyCustomRules(); } catch (error) { Logger.log('Could not rename old categories in Custom Rules: ' + error); }
   const rawCustomRules = getUserCustomRules(userEmail);
@@ -832,6 +937,11 @@ function recategorizeAllTransactions(userEmail) {
   try { importTypedTransferRows('Bank Transfers', 'Transfer'); } catch (error) { Logger.log('Could not save the rows typed in Bank Transfers: ' + error); }   // v1.1.57
 
   const txSheet = ss.getSheetByName(TRANSACTIONS_SHEET);
+  // v1.1.80: newest first again — the rows typed by hand (and a split's parts) were added at the end, and only the
+  // daily run sorted; the sheets rebuilt below follow Transactions' order (reported: Recategorize from the menu left
+  // Incoming Transfers out of date order)
+  if (txSheet) sortSheetByDateDesc(txSheet, TX_COL.DATE + 1);
+  timeLap('typed rows and sort');
   if (txSheet && txSheet.getLastRow() > 1) {
     const numRows = txSheet.getLastRow() - 1;
     const numCols = Math.max(txSheet.getLastColumn(), TX_NUM_COLS);
@@ -892,8 +1002,15 @@ function recategorizeAllTransactions(userEmail) {
     if (renamed) Logger.log('🏷️ Categories set by hand moved to their v1.1.70 names: ' + renamed);
   }
 
+  timeLap('categories');
   const rebuildCounts = rebuildDerivedSheets();
-  formatDataSheets();   // v1.1.24; v1.1.28: styles too
+  timeLap('derived sheets');
+  // v1.1.24; v1.1.28: styles too (formatDataSheets, in its two parts to time each)
+  styleTrackerSheets();
+  timeLap('styles');
+  autoFitDataSheets();
+  timeLap('column widths');
+  hideStorageSheets();   // v1.1.80
   Logger.log("✅ Recategorized — " + totalChanged + " cell(s) updated | Rebuilt: " + rebuildCounts);
   return totalChanged;
 }
@@ -1349,7 +1466,8 @@ const DASH_MOVEMENTS = [
   ['💳 Credit card payments', 'Transactions!$L:$L,"Card Payment"', 'each purchase already counted'],
   ['🔁 Between your accounts', 'Transactions!$L:$L,"Transfer",Transactions!$F:$F,"' + EXCLUDE_CATEGORY + '"', 'sent to yourself'],
   ['📈 Investments & savings', 'Transactions!$F:$F,"' + INVESTMENT_CATEGORY + '"', 'deposits to your broker'],
-  ['📥 Money received', 'Transactions!$L:$L,"Incoming",Transactions!$F:$F,"<>' + EXCLUDE_CATEGORY + '"', 'from others'],
+  ['📥 Money received', 'Transactions!$L:$L,"Incoming",Transactions!$F:$F,"<>' + EXCLUDE_CATEGORY + '",Transactions!$F:$F,"<>' +
+    SPLIT_CATEGORY + '"', 'from others'],   // v1.1.80: a split row's parts are counted, not the row too
   ['🚫 Purchases left out', 'Transactions!$L:$L,"Transaction",Transactions!$F:$F,"' + EXCLUDE_CATEGORY + '"', 'Uber holds, Exclude by hand']
 ];
 
@@ -1425,7 +1543,7 @@ function categoriesOnlyInTransactions(named) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
   if (!sheet || sheet.getLastRow() < 2) return [];
   const known = new Set(named.map(c => String(c).trim().toUpperCase())
-    .concat([EXCLUDE_CATEGORY.toUpperCase(), INVESTMENT_CATEGORY.toUpperCase()]));   // v1.1.70: never spending rows
+    .concat([EXCLUDE_CATEGORY.toUpperCase(), INVESTMENT_CATEGORY.toUpperCase(), SPLIT_CATEGORY.toUpperCase()]));   // v1.1.70: never spending rows
   const out = [];
   sheet.getDataRange().getValues().slice(1).forEach(r => {
     const c = String(r[TX_COL.CATEGORY] === null || r[TX_COL.CATEGORY] === undefined ? '' : r[TX_COL.CATEGORY]).trim();
@@ -1720,7 +1838,7 @@ function buildOrRefreshDashboard() {
       const r = R.bankFirst + i;
       sheet.getRange(r, 10).setValue(bank).setFontWeight('bold');
       sheet.getRange(r, 11).setFormula('=' + fxSum(`Transactions!$B:$B,"${bank}",${spend},Transactions!$F:$F,"<>Exclude",` +
-        `Transactions!$F:$F,"<>${INVESTMENT_CATEGORY}",${periodCrit}`))   // v1.1.70: nor what went to investments
+        `Transactions!$F:$F,"<>${INVESTMENT_CATEGORY}",Transactions!$F:$F,"<>${SPLIT_CATEGORY}",${periodCrit}`))   // v1.1.70: nor investments; v1.1.80: nor a split row (its parts count)
         .setNumberFormat(moneyFmt).setHorizontalAlignment('right');
       sheet.getRange(r, 13).setFormula(`=SPARKLINE(K${r},{"charttype","bar";"max",${bankBarMax};"color1","${T.blue}"})`);
     });
@@ -1992,7 +2110,7 @@ function recordUnrecognized(entries, readIds, now) {
   const byId = {};
   rows.forEach(r => { byId[String(r[idCol])] = r; });
   (entries || []).forEach(e => {
-    const link = !/^(typed|notice):/.test(String(e.id)) ? '=HYPERLINK("https://mail.google.com/mail/u/0/#all/' + e.id + '","Open")' : '';   // v1.1.54: not an email → no link
+    const link = !/^(typed|notice|ibkr):/.test(String(e.id)) ? '=HYPERLINK("https://mail.google.com/mail/u/0/#all/' + e.id + '","Open")' : '';   // v1.1.54: not an email → no link (v1.1.80: nor an IBKR row)
     const snippet = String(e.snippet || '').replace(/<https?:[^>]*>/g, ' ').replace(/https?:\/\/\S+/g, ' ')   // v1.1.37: no link noise
       .replace(/\s+/g, ' ').trim().substring(0, 300);
     const known = byId[e.id];
@@ -2258,7 +2376,7 @@ function reconcileRideReceipts(now, since) {
     if ((r[TX_COL.TYPE] || 'Transaction') !== 'Transaction' || !RIDE_MERCHANT_RE.test(String(r[TX_COL.MERCHANT] || ''))) return;
     if (!r[TX_COL.DATE] || normalizeDateForCompare(r[TX_COL.DATE]) < fromKey) return;
     const id = String(r[TX_COL.MESSAGE_ID] || '');
-    if (!id || /^manual:/.test(id)) return;   // typed by hand: no alert email to look up
+    if (!id || /^manual:/.test(id) || isSplitPart(id)) return;   // typed by hand: no alert email to look up; v1.1.80: a split's part
     if (isStatementRef(r[TX_COL.TX_REF])) return;   // v1.1.72: a card statement's row is what was charged, not an alert
     rides.push({ i: i, gmailId: id.replace(/_\d+$/, ''), day: dayNumber(r[TX_COL.DATE]), state: rideRowState(r[TX_COL.DESCRIPTION]) });
   });

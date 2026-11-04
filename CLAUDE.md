@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.79** (30 de octubre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.80** (4 de noviembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco, QIK y LAFISE) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.79)
+## 2. Estado actual (v1.1.80)
 
-- **357 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **433 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -41,6 +41,8 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | `07_investments.gs` | Ledger, Holdings, Portfolio History, rendimiento, HAPI, formularios de saldos y de posiciones. |
 | `08_startHere.gs` | Panel 📘 Start here (lista de pasos que se verifica sola = health check). |
 | `09_pdfText.gs` | Lector de PDF en JavaScript puro (inflate, fuentes, posiciones de texto). Sin Drive API. |
+| `10_ibkr.gs` | Interactive Brokers: conexión al Flex Web Service (🔗 Connect IBKR), lector del XML de Flex, reporte → Investment Ledger y comparación con IBKR. |
+| `11_split.gs` | ✂️ Split Transaction: un movimiento repartido en varias categorías (la fila queda como *Split*; las partes, `split:<id>:<n>`). |
 
 ## 3. Instalar y actualizar
 
@@ -54,7 +56,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | Banco | Qué lee | Remitente |
 |---|---|---|
 | LAFISE | Consumos (dos plantillas), pagos de tarjeta, transferencias enviadas (app —"¡Transferencia exitosa!", solo HTML; "entre tus cuentas", Exclude— y "Aviso de transferencia en banco local" de la banca en línea: los fallidos se descartan; a una cuenta propia, Exclude), transferencias entrantes (Pagos al Instante), **estado de cuenta de la tarjeta en PDF** (dólares y pesos; lo ya guardado por su alerta no se repite, como en QIK; v1.1.79) | bancolafise.com, digital@ y bancanet@notificaciones.lafise.com, notificacioneslafisedo@lafise.com.do, PagosAlInstanteMT103@lafise.com, info@lafise.com.do (solo el estado de cuenta) |
-| BANESCO | Consumos, transferencias enviadas y recibidas (el correo no nombra al remitente, solo su banco), **estado de cuenta de ahorros en PDF** (todos los créditos; uno ya avisado por correo no se guarda otra vez, v1.1.66; formato de sept. 2026 con `RD$` en cada monto, v1.1.68) | notificaciones@banesco.com.do, estadodecuenta@banesco.com.do |
+| BANESCO | Consumos, transferencias enviadas y recibidas (el correo no nombra al remitente, solo su banco), **estado de cuenta de ahorros en PDF** (todos los créditos y, desde v1.1.80, todos los débitos —el impuesto de 0.15 % en una fila por mes—; uno ya avisado por correo o escrito en Bank Transfers / Incoming Transfers no se guarda otra vez, v1.1.66/v1.1.80; formato de sept. 2026 con `RD$` en cada monto, v1.1.68); plantilla nueva de transferencias desde `canalesdigitales@` ("Hola <nombre> - Transferencia enviada", la moneda después del monto, v1.1.80) | notificaciones@banesco.com.do, estadodecuenta@banesco.com.do, canalesdigitales@banesco.com.do (solo asuntos con "transferencia") |
 | BHD | Consumos (tabla con varias filas; "Denegada- …" se filtra como rechazada, v1.1.69), transferencias | bhd.com.do |
 | POPULAR | Consumos (el comercio puede caer en la línea siguiente a la fecha: el texto se corta a ~76 columnas; v1.1.71), Código Cash | popularenlinea.com |
 | BDI | Consumos (tabla, solo filas APROBADA), transferencias interbancarias enviadas ("[Salida]") y recibidas ("Recibida"), pago de tarjeta desde la cuenta (también el comprobante "BDI Online", en columnas, v1.1.69), transferencia a otra cuenta BDI ("BDI Digital: Comprobante de Transacción", a menudo un cambio de moneda; v1.1.70) | bdi.com.do |
@@ -62,6 +64,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | QIK | Consumos con tarjeta de crédito, retiros con Código CASH, **estado de cuenta de la tarjeta en PDF** (consumos sin alerta, pago a la tarjeta, cashback, reembolsos; lo ya guardado por su alerta no se repite, v1.1.72) | notificaciones@qik.do, no-reply-qik@qik.com.do |
 | BANRESERVAS | Transferencias enviadas (con impuesto aparte), retiros TuEfectivo, transferencias recibidas, pagos de préstamo desde la app y depósitos en oficina ("Dep de ahorros sin libreta"; propio si el depositante es el titular) (v1.1.69) | NotificacionesTuBancoApp@banreservas.com, notificaciones@banreservas.com |
 | HAPI (inversiones) | Órdenes (mercado y límite), dividendos, avisos de depósito | hapi.trade |
+| IBKR (inversiones) | Flex Web Service, no correos (su aviso de depósito oculta el monto). v1.1.80: depósitos, retiros, compras y ventas, dividendos (netos), intereses y cargos al Investment Ledger, comparados con el Cash Report y Open Positions | API `ndcdyn.interactivebrokers.com` (token en las propiedades del script) |
 | Uber (recibos, no es banco) | Recibo de viaje ("… trip with Uber"): lo cobrado a cada tarjeta y la hora del pedido; corrige los avisos de viajes del banco (v1.1.67) | noreply@uber.com |
 
 `BANK_ORDER` (en `03_gmailMonitor.gs`) es **la única lista de bancos**: las casillas del Wizard, View Config y el
@@ -141,8 +144,10 @@ git push
   antes que otra (Delivery antes que Ride apps por "UBER EATS", Restaurants antes que Fuel por "BONJOUR TOTAL"…).
   Agregar una categoría: la entrada en `DEFAULT_CATEGORIES` (color de fondo único con contraste AA, lo verifica
   `tests/v128.test.js`), su lugar en `CATEGORY_MATCH_ORDER` si tiene palabras clave, y si reemplaza un nombre viejo, la
-  entrada en `LEGACY_CATEGORIES` para que Recategorize mueva lo guardado. *Exclude* e *Investments & savings* son
-  reservadas: nunca son gasto (`isSpendingCategory`).
+  entrada en `LEGACY_CATEGORIES` para que Recategorize mueva lo guardado. *Exclude*, *Investments & savings* y *Split*
+  (v1.1.80) son reservadas: nunca son gasto (`isSpendingCategory`). Una fórmula nueva del Dashboard que filtre por
+  categoría con `"<>Exclude"` debe excluir también *Split* (sus partes ya cuentan), y un recorrido nuevo de Transactions
+  que busque avisos o compras originales debe saltarse las partes (`isSplitPart`).
 - **Una configuración vieja debe seguir funcionando** sin abrir el Wizard (ejemplo: el ingreso adicional único se migra
   a la lista nueva y el Dashboard lo muestra sin quedar en 0).
 
@@ -151,7 +156,10 @@ git push
 - **Diálogos HTML:** el script de cada ventana vive dentro de un *template literal* de JavaScript. Un apóstrofo dentro
   de una cadena del script del cliente (`'account's'`) rompe todo el script de la ventana sin error visible. Usar
   textos sin apóstrofo o comillas dobles. `tests/v141.test.js` compila el script de cada diálogo y verifica que cada
-  botón llame a una función existente.
+  botón llame a una función existente. **Las barras invertidas también:** dentro del template literal, `\B` y `\d` del
+  script del cliente quedan como `B` y `d` (la regex no falla, solo no hace nada); escribir `\\B`, `\\d` (v1.1.80, el
+  separador de miles de ✂️ Split). Y al editar con un heredoc de Bash, las barras se pierden igual: usar la herramienta
+  de edición.
 - **GOOGLEFINANCE** tarda en cargar después de escribir la fórmula; mientras carga, la fórmula cae al último precio
   conocido. Holdings espera hasta que "Price source" diga *live* (`waitForLivePrices`).
 - **Límite de 6 minutos por ejecución.** Las corridas largas se detienen a tiempo, guardan lo leído y dejan los pasos
@@ -189,7 +197,22 @@ git push
   `core.autocrlf=true`, el checkout quedaba en CRLF y fallaban pruebas que buscan `\n` en un fixture y `bundle:check`.
   Un checkout anterior a ese cambio sigue en CRLF hasta renovarlo (`git rm -r --cached -q .` y `git reset --hard`, con
   el árbol limpio). En Windows, `npm run test:bundle` no corre (cmd no entiende `GS_BUNDLE=…`): usar Git Bash.
-- **No editar la hoja mientras corre el tracker** (pegar o borrar filas durante una ejecución).
+- **Hojas ocultas (v1.1.80):** cada recategorize (también el de la corrida diaria) oculta al final las Raw_<BANCO> y las
+  pestañas de configuración (`SETTINGS_TABS`: Investment Accounts, Configuration, Categories) y Portfolio History, con
+  `hideStorageSheets` (`AUTO_HIDDEN_SHEETS`). El Investment Ledger no se oculta: a veces se edita a mano y Holdings
+  manda ahí a corregir filas.
+  Una hoja oculta se lee, reconstruye y formatea igual; abrirla desde 📘 Start here la muestra. Un enlace de un correo a
+  una hoja oculta no la abre: por eso Custom Rules no se oculta (los resúmenes enlazan a ella).
+- **No editar la hoja mientras corre el tracker** (pegar o borrar filas durante una ejecución). Desde v1.1.80, las corridas
+  largas (`withRunLock(fn, { protect: true })`: la de las 6 AM, Monitor Gmail Now, por rango, Recategorize, Refresh
+  Investments) protegen **solo con aviso** las 4 hojas donde editar pierde datos (`runProtectedSheets`: Transactions,
+  Bank Transfers, Incoming Transfers, Investment Ledger) y la quitan al terminar, aunque falle, sin recorrer las hojas
+  (`⏱ protect` / `⏱ unprotect` en el registro). Una primera versión protegía todas las hojas que reescribe y se veía
+  lenta. El dueño siempre puede editar una hoja protegida: por eso es solo un aviso. Confirmado en la hoja real (4 nov.): el dueño ve el aviso al
+  escribir en Transactions y Bank Transfers durante una corrida. Solo se tocan las protecciones con `RUN_PROTECTION_MARK` (una que
+  ponga el usuario se respeta); una corrida cortada a los 6 minutos deja la suya: la quita la siguiente corrida (tiene
+  el candado) o `onOpen` si tiene más de 7 minutos. Una acción corta (Split, saldos) no protege: se agregaría tiempo.
+  Una hoja nueva donde el usuario escriba filas que la corrida lea o reescriba debe entrar en `runProtectedSheets`.
 - Para diagnosticar en la hoja real, una técnica útil: un archivo temporal `Diagnostico` en Apps Script con una función
   que llame a las funciones del tracker (que son globales) y registre resultados paso a paso; se borra al terminar.
 
@@ -223,6 +246,22 @@ git push
   si el "0.00" era un saldo a favor. "Fondos Administrativos de Crédito" fue un cashback que el banco dio a mano; si
   aparece con otro sentido, cambiarlo en `parseLAFISECardStatement`. Falta ver un estado de la Visa Gold (se supone el
   mismo formato) y un pago a la tarjeta en pesos (hoy se reconoce "ABONO A SU CUENTA" o "PAGO…").
+- **BANESCO, plantilla nueva de transferencias (v1.1.80):** desde `canalesdigitales@banesco.com.do`, asunto "Hola <nombre> -
+  Transferencia enviada" y "Monto: 12,345.67DOP" (moneda después). Hay muestra solo de la **enviada** a un tercero. La
+  **recibida** ("- Transferencia recibida") se lee con el lector de la vieja y el asunto la marca como ingreso; falta su
+  `.eml` para confirmar los campos (quién envía: hoy un campo de ordenante o "Concepto: LBTR <nombre>"). Tampoco se ha visto
+  una enviada **entre cuentas propias** (el correo no nombra al titular; si se ve, una Custom Rule la vuelve Exclude) ni una
+  en dólares (se supone `USD` pegado al monto). `canalesdigitales@` es una plataforma de envíos masivos: solo se buscan
+  sus asuntos con "transferencia".
+- **Débitos del estado de cuenta de BANESCO (v1.1.80):** en octubre de 2026 Banesco avisó por correo 3 de ~15 transferencias
+  enviadas; el estado ahora da todos los débitos y cada uno se empareja con su aviso (correo o fila escrita en Bank
+  Transfers; banco, moneda y monto, ±5 días, `findStatementPair`). Así se cierra un mes a mano antes del estado: escribir
+  lo que falta y el impuesto del mes en **una** fila fechada el último día (el estado lo da en una fila a la fecha de
+  corte). Si se escriben las filas y llega el estado **en la misma corrida**, queda la fila del estado (sin la categoría
+  escrita a mano). Comisiones y cargos todavía no se reconocen como *Bank fees & taxes* (no se han visto; "Comisión" en el
+  concepto de una transferencia propia los confundiría): con una muestra, agregarlos a `TRANSFER_FEE_RE`. Un concepto
+  con el nombre del titular abreviado (nombre y primer apellido) no se reconoce como propio: solo un LBTR al titular o
+  una descripción con sus dos primeros nombres; para lo demás, una Custom Rule a Exclude.
 - **Transferencias de Banesco contadas dos veces antes de v1.1.66:** una transferencia recibida por correo (desde
   v1.1.62) y la misma en el estado de cuenta se guardaban ambas. Desde v1.1.66 se emparejan (banco, moneda, monto, ±5
   días, `STATEMENT_MATCH_DAYS`), pero los pares ya guardados no se borran: buscar en Incoming Transfers filas iguales
@@ -238,6 +277,10 @@ git push
   `SUMMARY_HIGH_DAY_PERCENTILE`, `SUMMARY_SPORADIC_MULTIPLE` en `05_dailySummary.gs`). Falta confirmar con correos
   reales que los umbrales (60 días, percentil 90, 3×) se sienten bien; ajustarlos es cambiar esas constantes.
   La clave de la sección en la configuración sigue siendo `vsAverage` para que las configuraciones guardadas sirvan.
+  Desde v1.1.80, un día con costos fijos (el alquiler) dice en el asunto el monto del día a día que se compara
+  ("day-to-day RD$…, −50% vs. typical day"): antes el total con el alquiler y el −50 % parecían contradecirse. Y el
+  dinero recibido para una categoría (una parte de ✂️ Split, la parte del alquiler de un compañero) se resta en el mes,
+  pero no del gasto del día, del día típico ni de los últimos 7 días: se nombra aparte.
 - **Ritmo de fin de mes (v1.1.65):** las categorías fijas (`fixed` en `DEFAULT_CATEGORIES` desde v1.1.70) cuentan una
   vez, más las de un mes usual (promedio de 3 meses) que aún no se han pagado; solo el día a día se extrapola. Desde
   v1.1.70 Loan payments e Insurance son fijas. Un gasto único dentro de una categoría fija infla el ritmo de los tres
@@ -308,7 +351,17 @@ git push
 - **Corrida de las 6 AM cortada a los 6 minutos (v1.1.76):** el 26 de oct. guardar 3 filas tardó 105 s y recategorize
   pasó de 2.5 min (hipótesis: la hoja recalcula sus fórmulas en cada escritura). Desde v1.1.76 la foto de inversiones no se pierde, pero si se
   repite el aviso "did not finish … during "recategorize"", el Dashboard y las hojas derivadas quedan un día atrasados:
-  medir con los `⏱` del registro qué parte de recategorize tarda y acelerarla.
+  medir con los `⏱` del registro qué parte de recategorize tarda y acelerarla. El 4 nov.: save 31 s (5 filas),
+  investments 70 s, recategorize 167 s, total 5 min 7 s. Desde v1.1.80 recategorize registra sus partes
+  (`⏱ recategorize › …`): con esas líneas de un registro real se puede decidir qué acelerar. Recategorize a mano (4 nov.):
+  72 s: 14 s de estilos y 55 s de anchos de columna. El costo no era el ajuste de Sheets sino preguntar el ancho y si está
+  oculta cada columna (~300 llamadas): sin ningún ajuste seguía en 44 s. Desde v1.1.80 una lectura del texto de cada hoja
+  decide: se ajusta solo si el texto más largo de una columna creció o la hoja es nueva (otro id; `COLUMN_FIT:<hoja>` en
+  las propiedades del script); los anchos se leen solo al ajustar. Las hojas cuyo estilo fija anchos de base en cada
+  corrida (`widthsResetByStyle`: Investment Ledger, Portfolio History, Investment Accounts) reciben los anchos ajustados
+  sin leer nada; una prueba compara esa lista con lo que hacen los estilos. Un ancho puesto a mano se respeta. Resultado
+  real (4 nov.): column widths 55 s → 7 s; recategorize a mano ~31 s (la corrida de las 6 AM gastó 167 s ese día). Lección:
+  en Apps Script, contar llamadas a Sheets antes de suponer qué es lento.
 - **Cashback por categorías** (topes, mínimos, días): el catálogo solo guarda el cashback base y una nota.
 - **Varias tarjetas por banco (v1.1.78):** el Wizard acepta hasta 4 por banco (`MAX_CARDS_PER_BANK`), pero las compras
   no se separan por tarjeta: Transactions no guarda cuál se usó. Los correos sí lo dicen (LAFISE nombra el producto y
@@ -318,7 +371,37 @@ git push
   ambas). Las columnas de BANESCO y BHD y la recomendación ("Best per the terms") siguen escritas para esos tres
   programas; otra combinación de tarjetas necesitaría una tabla generada a partir del catálogo.
 - **El formato del Dashboard** tarda ~80 s en hojas grandes; vigilar el límite de 6 minutos si crecen los datos.
-- **IBKR:** pendiente leer su reporte (Flex Query) cuando haya operaciones.
+- **IBKR (v1.1.80):** se lee por el **Flex Web Service** (una Activity Flex Query en XML, 30 días; secciones Account
+  Information —solo Account ID y Currency—, Cash Transactions, Open Positions, Trades y Cash Report con *Base Currency
+  Summary*). El correo "Deposit Activity Update" (`donotreply@interactivebrokers.com`) oculta el monto: no sirve para
+  montos. El token y el Query ID van en las propiedades del script (🔗 Connect IBKR), nunca en una hoja, el registro ni
+  el repo; el token viaja en la URL, así que **nunca registrar URLs de IBKR**. IBKR arma el reporte de noche con el
+  cierre del día: un movimiento aparece al día siguiente. Confirmado en Apps Script real (2 nov.): `UrlFetchApp` llega a
+  IBKR y el token funciona; GetStatement respondió 1019 (en proceso) más de 30 s. Por eso la corrida diaria **pide el
+  reporte al empezar** (antes de buscar en Gmail, `requestIbkrReport`) y lo recoge en el paso de inversiones esperando
+  30 s como máximo (`IBKR_RUN_WAITS_MS`); si no está, queda pendiente (`IBKR_FLEX_PENDING`, 6 h) para la siguiente.
+  Connect y 📈 Refresh Investments esperan hasta 100 s. El reporte pasa al Investment Ledger (`readIbkrReport`): Id
+  `ibkr:<transactionID>` / `ibkr:trade:<tradeID>`; la retención es un Dividend negativo (dividendos netos, como HAPI);
+  interés recibido = Dividend sin ticker; cargos = Fee. Lo dudoso va a Unrecognized (nunca se adivina). Cada lectura
+  compara el efectivo y las acciones del Ledger con el Cash Report y Open Positions (`checkIbkrLedger`). Si los 30 días
+  no llegan al inicio de la cuenta, la primera lectura escribe un Snapshot con las cifras de IBKR (`ibkrStartSnapshot`).
+  IBKR va en Investment Accounts **sin palabra de depósito** (una palabra contaría la transferencia del banco dos veces).
+  **Primer reporte real (3 nov.):** solo un depósito; las filas no traen `accountId`, la fecha viene sin hora
+  ("20261102") y una sección vacía es `<Trades>⏎</Trades>`; los fixtures tienen esa estructura con datos inventados.
+  **El reporte que recibe el script puede cubrir menos días que el que se corre a mano:** la corrida del 4 nov. recibió
+  "2026-11-03 to 2026-11-03" (1 día) y el del portal, 30. Con menos de 7 días, un día que la corrida pierda no se lee:
+  el resumen y 📘 Start here lo avisan (`ibkrPeriodWarning`); se arregla en IBKR, Period = "Last 30 Calendar Days".
+  Confirmado (4 nov.): la query del usuario tenía un período de 1 día; se cambió a 30 días en IBKR. Los reportes que
+  se corren a mano desde el portal piden el período al correrlos; el Web Service usa el que está guardado en la query.
+  **Confirmado con el segundo reporte real (4 nov., corrida de las 6 AM):** compras de acciones fraccionadas (varias
+  ejecuciones por orden, una con comisión 0) se leen con `tradeID`, `tradePrice`, `proceeds`, `ibCommission` y `buySell`;
+  `dateTime` trae hora ("20261103;095010"); Open Positions usa `position`; el Ledger cuadra con el *endingCash* (por
+  fecha de operación; el *endingSettledCash* es distinto hasta liquidar) y con las posiciones. Un ETF de Londres en
+  dólares se cotizó *live* con el ticker solo en GOOGLEFINANCE (el precio coincide con el de IBKR); si otro no lo hace,
+  agregarlo a `PRICE_SYMBOLS`. El costo en Holdings no incluye la comisión (como en HAPI; IBKR la suma en
+  `costBasisMoney`). **Por confirmar:** el tipo exacto de los dividendos y su retención, una venta, y cuánto tarda IBKR
+  en preparar el reporte en la corrida de las 6 AM (si el resumen dice "⏳" a diario, pedirlo antes). Falta: avisar antes de que venza el token (IBKR no da la fecha por la API; habría que pedirla en
+  Connect IBKR).
 
 - **Consumos de QIK que no aparecían:** resuelto en v1.1.62 (las negritas). **Consumos de Scotiabank (v1.1.61):** el correo real se lee bien en memoria; la hipótesis es que el
   banco está sin marcar en la configuración. Desde v1.1.61 el resumen nombra los bancos sin marcar que tienen correos y

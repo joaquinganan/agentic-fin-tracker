@@ -56,5 +56,10 @@ test('the statement email with the new layout is saved, not sent to Unrecognized
   message.getAttachments = () => [{ getContentType: () => 'application/pdf', getName: () => 'Septiembre_2026.pdf', copyBlob: () => ({}) }];
   const r = h.plain(h.ctx.parseStatementEmail(message, 'BANESCO', h.get('BANK_PATTERNS').BANESCO.statement, {}, h.ctx.newParseStats()));
   assert.equal(r.status, 'ok', r.reason);
-  assert.deepEqual(r.items.map(x => [x.amount, x.category, x.type]), [[-5000, 'Exclude', 'Incoming'], [-2500, '', 'Incoming'], [-120.5, '', 'Incoming']]);
+  // the credits; since v1.1.80 the debits come too (tests/v180.test.js), the card payment as this layout masks it
+  assert.deepEqual(r.items.filter(x => x.type === 'Incoming').map(x => [x.amount, x.category, x.type]),
+    [[-5000, 'Exclude', 'Incoming'], [-2500, '', 'Incoming'], [-120.5, '', 'Incoming']]);
+  assert.deepEqual(r.items.filter(x => x.type !== 'Incoming').map(x => [x.type, x.amount, x.merchant]), [['Transfer', 1000, 'Pedro Gomez Ramirez'],
+    ['Card Payment', 12000, 'Pago TDC ****1111'], ['Transfer', 3000, 'Adelanto 50 Trabajo Ejemplo'], ['Transfer', 12.05, 'Retencion De Intereses'],
+    ['Transfer', 26, 'Impuesto 0.15% (Ley 288-04)']]);
 });
