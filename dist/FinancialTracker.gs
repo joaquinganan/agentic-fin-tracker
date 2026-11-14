@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.80 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.86 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.80"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.86"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -2378,7 +2378,7 @@ const BANK_PATTERNS = {
     searchQuery: 'from:notificaciones@bancolafise.com OR from:digital@notificaciones.lafise.com OR from:PagosAlInstanteMT103@lafise.com' +
       ' OR from:bancanet@notificaciones.lafise.com OR from:notificacioneslafisedo@lafise.com.do' +
       ' OR (from:info@lafise.com.do subject:"Estado de Cuenta de Tarjeta")',   // v1.1.79: the card statement only (info@ also advertises)
-    extractors: { consumo: extractLAFISEAnyConsumo, transfer: extractLAFISEAnyTransfer, incoming: extractLAFISEIncomingTransactions,
+    extractors: { consumo: extractLAFISEAnyConsumo, transfer: extractLAFISEAnyTransfer, incoming: extractLAFISEAnyIncoming,
       cardPayment: extractLAFISECardPaymentTransactions },
     // v1.1.79: the credit card statement (a PDF): purchases without an alert, the card payment, cashback, refunds
     statement: { subject: /Estado de Cuenta de Tarjeta BANCO LAFISE/i, parse: parseLAFISECardStatement },
@@ -2396,6 +2396,8 @@ const BANK_PATTERNS = {
     extractors: { consumo: extractBANESCOConsumoTransactions, transfer: extractBANESCOTransferTransactions,
       incoming: extractBANESCOIncomingTransactions },   // v1.1.62: "Notificación de Transferencia Recibida"
     statement: { subject: /ESTADO DE CUENTA DE AHORROS/i, parse: parseBanescoSavingsStatement },
+    // v1.1.85: the credit card statement ("Estado de Cuenta Tarjeta Banesco", same sender) — a second statement of the bank
+    cardStatement: { subject: /Estado de Cuenta (?:de )?Tarjeta\b/i, parse: parseBanescoCardStatement },
     keywords: ['BANESCO', 'BANESCO RD'],
     merchantPattern: /realizada en el\s+([^\n]+?)\s+por\s/i
   },
@@ -2614,7 +2616,8 @@ const TYPE_SUBJECT_KEYWORDS = {
   // Transfer keywords — without this, a received transfer would be read as one sent.
   'Incoming': ['TRANSFERENCIA ENTRANTE', 'PAGO AL INSTANTE RECIBIDO',   // v1.1.61: Scotiabank
     'NOTIFICACIÓN DE TRANSFERENCIA RECIBIDA', 'NOTIFICACION DE TRANSFERENCIA RECIBIDA',   // v1.1.62: BANESCO
-    '- TRANSFERENCIA RECIBIDA'],   // v1.1.80: BANESCO's new template, "Hola <name> - Transferencia recibida" (no sample yet)
+    '- TRANSFERENCIA RECIBIDA',   // v1.1.80: BANESCO's new template, "Hola <name> - Transferencia recibida" (no sample yet)
+    '¡NUEVO DEPÓSITO!', '¡NUEVO DEPOSITO!'],   // v1.1.86: LAFISE app, "<Nombre>, ¡Nuevo depósito! 💰"
   'Transfer': [
     '¡TRANSFERENCIA EXITOSA!',              // LAFISE
     'NOTIFICACIÓN DE TRANSFERENCIA REALIZADA', 'NOTIFICACION DE TRANSFERENCIA REALIZADA', // BANESCO
@@ -2647,6 +2650,7 @@ const TYPE_SUBJECT_KEYWORDS = {
     'BHD NOTIFICACIÓN DE TRANSACCIONES', 'BHD NOTIFICACION DE TRANSACCIONES', // BHD
     'NOTIFICACIÓN DE CONSUMO', 'NOTIFICACION DE CONSUMO',                   // POPULAR
     'DETALLE DE TRANSACCION TARJETA', 'DETALLE DE TRANSACCIÓN TARJETA',     // LAFISE, second card template (v1.1.61)
+    'VOUCHER DIGITAL POR CONSUMO',                                          // LAFISE, third card template (v1.1.83)
     'RETIRO CON CÓDIGO CASH', 'RETIRO CON CODIGO CASH',                     // QIK (v1.1.61)
   ]
 };
@@ -3017,8 +3021,9 @@ function parseEmailMessage(message, rawCustomRules, stats) {
     }
 
     // v1.1.51: a bank statement (PDF): the incoming transfers the bank didn't notify
-    if (bankPattern.statement && bankPattern.statement.subject.test(subject)) {
-      return parseStatementEmail(message, bank, bankPattern.statement, rawCustomRules, stats);
+    const statement = bankStatementFor(bankPattern, subject);   // v1.1.85: a bank can have two (BANESCO: savings and card)
+    if (statement) {
+      return parseStatementEmail(message, bank, statement, rawCustomRules, stats);
     }
 
     // v1.1.62: emails a bank sends that are not a movement of their own (a confirmation of one already notified, a
@@ -3040,7 +3045,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
       // bank's own extractor finds a real transaction (an amount), the email is read; otherwise it's filtered.
       const bankType = bankTransactionType(bankPattern, subject, plainText);   // v1.1.61: the bank's own reading first
       const real = bankPattern.extractors && Object.keys(bankPattern.extractors).length &&
-        extractTransactionItems(bank, bankType, plainText).some(x => x && x.amount > 0);
+        extractTransactionItems(bank, bankType, plainText).some(x => x && (x.amount > 0 || x.unknown));   // v1.1.83: unknown → Unrecognized
       if (!real) {
         stats.nonTransactional++;
         Logger.log("Skipped non-transactional email: " + subject);
@@ -3062,6 +3067,14 @@ function parseEmailMessage(message, rawCustomRules, stats) {
     items.forEach(it => { it.merchant = fixStatusAsMerchant(it.merchant, subject, plainText); });   // v1.1.34
     const declinedRows = items.filter(it => it.declined).length;
     items = items.filter(it => !it.declined);
+    // v1.1.83: an extractor that recognizes its template but not what it says (a type not seen yet) never guesses
+    const unknown = items.find(it => it.unknown);
+    if (unknown) {
+      stats.amountNotFound++;
+      const snippet = plainText.substring(0, 700).replace(/\s+/g, ' ').trim();
+      Logger.log("Not read (" + unknown.unknown + ") | " + bank + " | " + subject);
+      return { items: [], status: 'failed', bank: bank, reason: unknown.unknown, snippet: snippet };
+    }
     if (items.length === 0 && declinedRows > 0) {
       stats.declined++;
       Logger.log("Skipped declined transaction (row-level status): " + subject);
@@ -3828,6 +3841,32 @@ function extractLAFISEIncomingTransactions(text) {
     own: !!(sender && holder && sameHolder(sender, holder)), context: 'incoming transfer' }];
 }
 
+/**
+ * v1.1.86: LAFISE app deposit ("<Nombre>, ¡Nuevo depósito! 💰", digital@notificaciones.lafise.com), HTML only like
+ * "¡Transferencia exitosa!". Real sample (values changed):
+ *   Acabas de recibir / DOP 1,000.00 / a tu cuenta LAFISE <n>. El envío fue de parte de <Sender> y el motivo fue
+ *   '<motivo>'. … De paso te dejamos tu número de referencia: <n>
+ * Before this it fell to the generic reader and was saved as a purchase with the merchant "tu cuenta 😃 Hola …".
+ * The sender is only a first name, so it is never taken as your own account (a Custom Rule does that).
+ */
+function extractLAFISEDepositTransactions(text) {
+  const flat = flatText(text);
+  const m = flat.match(/Acabas de recibir\s*(DOP|USD|RD\$|US\$)\s*([\d,]+(?:\.\d{1,2})?)\s*(?:a tu cuenta|$|\.)/i);
+  if (!m) return [];
+  const sender = ((flat.match(/El env[ií]o fue de parte de\s+(.+?)\s+y el motivo fue\b/i) || [])[1] || '').trim();
+  const motive = ((flat.match(/y el motivo fue\s+['‘’"“”]?(.*?)['‘’"“”]?\.?\s*(?:Ver m[aá]s|De paso|Si no reconoces|$)/i) || [])[1] || '').trim();
+  const ref = (flat.match(/n[úu]mero de referencia:?\s*(\d{4,})/i) || [])[1] || '';
+  const merchant = ((sender || 'LAFISE deposit') + (motive ? ' (' + motive + ')' : '')).substring(0, 80);
+  return [{ amount: Number(m[2].replace(/,/g, '')), currency: /USD|US\$/i.test(m[1]) ? 'USD' : 'DOP', merchant: merchant,
+    own: false, ref: ref ? 'IN:' + ref : '', context: 'deposit received' }];
+}
+
+/** LAFISE money received: Pagos al Instante (PagosAlInstanteMT103@), or the app's "¡Nuevo depósito!" (v1.1.86). */
+function extractLAFISEAnyIncoming(text) {
+  const instant = extractLAFISEIncomingTransactions(text);
+  return instant.length ? instant : extractLAFISEDepositTransactions(text);
+}
+
 /** A statement PDF (an attachment's blob) as text — read by the tracker itself (09_pdfText.gs), no Drive API.
  *  Apps Script gives the bytes signed (-128…127). */
 function statementPdfText(blob) {
@@ -4015,11 +4054,13 @@ function parseQIKCardStatement(text) {
 /** A card statement's rows (each with its kind: purchase, payment, cashback, refund) → the entries saved: every
  *  purchase (Transaction), the card payment (Card Payment), the cashback (Cashback) and a refund as a negative
  *  Transaction. The reference: the cut, the day, the kind (and the currency when it's not pesos, v1.1.79), the amount. */
-function cardStatementEntries(cut, rows, cashbackName) {
+function cardStatementEntries(cut, rows, cashbackName, keepNames) {
   const seen = {};
   return rows.map(r => {
     const type = r.kind === 'payment' ? 'Card Payment' : r.kind === 'cashback' ? 'Cashback' : 'Transaction';
-    const merchant = r.kind === 'payment' ? r.description : r.kind === 'cashback' ? cashbackName : cleanCardStatementMerchant(r.description);
+    // v1.1.85: keepNames — a statement without the region and country after the merchant (BANESCO): nothing to cut
+    const merchant = r.kind === 'payment' ? r.description : r.kind === 'cashback' ? cashbackName :
+      keepNames ? r.description : cleanCardStatementMerchant(r.description);
     const sign = r.kind === 'refund' ? -1 : 1;
     const key = r.day + ':' + { purchase: 'P', payment: 'Y', cashback: 'C', refund: 'R' }[r.kind] + (r.currency === 'DOP' ? '' : r.currency) +
       ':' + Math.round(r.amount * 100);
@@ -4095,6 +4136,75 @@ function parseLAFISECardStatement(text) {
   return out;
 }
 
+/**
+ * v1.1.85: BANESCO credit card statement ("Tus Finanzas — Estado de Tarjeta de Crédito", text of its PDF) →
+ * { cut, rows, entries, problems }, the same entries as QIK's and LAFISE's. Each row is
+ * "dd/mm/yyyy dd/mm/yyyy <referencia> <descripción> RD$<monto>", a credit in parentheses ("RD$(1,234.56)"); a description
+ * can go on to the next line ("Cashback Supermercado Y" / "Licor"). The section ends with "Total transacciones en RD$ …
+ * RD$<débitos> RD$<créditos>". The rows must add up to that line, to the summary ("Consumos/Débitos", "Pagos/Créditos")
+ * and to the balance chain (anterior + débitos − créditos = al corte), or nothing is taken. Credits: "Abono A Su Cuenta"
+ * (or "Pago …") is the card payment, "Cashback …" the cashback, any other a refund. Only one sample (pesos, no fees or
+ * interest): a row in dollars, or fees or interest in the summary, sends the statement to Unrecognized. Pure.
+ */
+const BANESCO_CARD_ROW_RE = /^(\d{2})\/(\d{2})\/(\d{4}) \d{2}\/\d{2}\/\d{4} (?:\d{3,} )?(.+?) (RD|US)\$\s?(\()?([\d,]+\.\d{2})\)?$/;
+const BANESCO_CARD_TOTAL_RE = /^Total transacciones en\b.*?\$\s?\(?([\d,]+\.\d{2})\)? (?:RD|US)?\$\s?\(?([\d,]+\.\d{2})\)?$/i;
+// a line that goes on with the description before it: a few words, no amount, not a heading or footer
+const BANESCO_CARD_CONTINUATION_RE = /^(?!Total\b|Banesco\b|www\.|Fecha\b|Moneda\b|Detalle\b|Tus\b|Estado\b|P[áa]gina\b)[^\d$*:]{1,30}$/i;
+function parseBanescoCardStatement(text) {
+  const lines = String(text || '').replace(/ /g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim());
+  const flat = lines.join(' ');
+  const out = { holder: '', currency: 'DOP', cut: '', rows: [], incoming: [], entries: [], problems: [] };
+  const num = s => Number(String(s).replace(/,/g, ''));
+  const field = label => { const m = flat.match(new RegExp(label + ':\\s*(?:RD\\$\\s?)?([\\d,]+\\.\\d{2})', 'i')); return m ? num(m[1]) : null; };
+  const cut = flat.match(/Fecha de Corte:\s*(\d{1,2})\/([a-z]{3})[a-z]*\/(\d{4})/i);
+  if (cut && SPANISH_MONTHS[cut[2].toLowerCase()]) {
+    out.cut = cut[3] + '-' + String(SPANISH_MONTHS[cut[2].toLowerCase()]).padStart(2, '0') + '-' + cut[1].padStart(2, '0');
+  }
+  let total = null, last = null;
+  lines.forEach(line => {
+    let m = line.match(BANESCO_CARD_TOTAL_RE);
+    if (m) { total = { debits: num(m[1]), credits: num(m[2]) }; last = null; return; }
+    m = line.match(BANESCO_CARD_ROW_RE);
+    if (m) {
+      const credit = !!m[6], description = m[4].trim();
+      last = { day: m[3] + '-' + m[2] + '-' + m[1], description: description, amount: num(m[7]), currency: m[5].toUpperCase() === 'US' ? 'USD' : 'DOP',
+        direction: credit ? 'credit' : 'debit' };
+      out.rows.push(last);
+      return;
+    }
+    if (last && line && BANESCO_CARD_CONTINUATION_RE.test(line)) last.description += ' ' + line;
+    last = null;   // only the line right after a row goes on with it
+  });
+  out.rows.forEach(r => {
+    r.kind = r.direction === 'debit' ? 'purchase' : /^Abono A Su Cuenta\b|^Pago\b/i.test(r.description) ? 'payment' :
+      /^Cashback\b/i.test(r.description) ? 'cashback' : 'refund';
+  });
+  const previous = field('Balance anterior'), closing = field('Balance al corte'), purchases = field('Consumos\\/D[ée]bitos'),
+    payments = field('Pagos\\/Cr[ée]ditos'), fees = field('Comisiones'), interest = field('Intereses del corte');
+  if (!out.cut) out.problems.push('the statement\'s cut date was not found');
+  if ([previous, closing, purchases, payments].some(x => x === null)) out.problems.push('the summary (balances, debits, credits) was not found');
+  if (!total) out.problems.push('the "Total transacciones" line was not found');
+  if (!out.rows.length) out.problems.push('no transactions found');
+  if (out.rows.some(r => r.currency !== 'DOP')) out.problems.push('a row in another currency (only RD$ statements are known)');
+  if (fees || interest) out.problems.push('fees or interest in the summary (not seen yet: how they are listed is not known)');
+  if (out.problems.length) return out;
+  const near = (a, b) => Math.abs(a - b) < 0.01;
+  const debits = +out.rows.filter(r => r.direction === 'debit').reduce((s, r) => s + r.amount, 0).toFixed(2);
+  const credits = +out.rows.filter(r => r.direction === 'credit').reduce((s, r) => s + r.amount, 0).toFixed(2);
+  [['the total line', total], ['the summary', { debits: purchases, credits: payments }]].forEach(([what, t]) => {
+    if (!near(debits, t.debits) || !near(credits, t.credits)) {
+      out.problems.push('rows add up to ' + debits.toFixed(2) + ' in debits and ' + credits.toFixed(2) + ' in credits, ' +
+        what + ' says ' + t.debits.toFixed(2) + ' and ' + t.credits.toFixed(2));
+    }
+  });
+  if (!near(previous + debits - credits, closing)) {
+    out.problems.push('the rows go from ' + previous.toFixed(2) + ' to ' + (previous + debits - credits).toFixed(2) + ', the statement says ' + closing.toFixed(2));
+  }
+  if (out.problems.length) return out;
+  out.entries = cardStatementEntries(out.cut, out.rows, 'BANESCO cashback (statement)', true);
+  return out;
+}
+
 /** A statement email: its PDF's incoming transfers as Incoming items (one per row, deduplicated per statement row).
  *  v1.1.72: or, when the reader gives `entries` (a card statement), each entry as the item it says. */
 function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
@@ -4164,7 +4274,12 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
 /** v1.1.55: a bank statement email (one this tracker reads: its bank has a statement reader and the subject matches). */
 function isStatementEmail(message) {
   const subject = message.getSubject() || '';
-  return Object.keys(BANK_PATTERNS).some(b => BANK_PATTERNS[b].statement && BANK_PATTERNS[b].statement.subject.test(subject));
+  return Object.keys(BANK_PATTERNS).some(b => !!bankStatementFor(BANK_PATTERNS[b], subject));
+}
+
+/** v1.1.85: the statement reader a bank's email subject calls for — its `statement` or its `cardStatement` — or null. */
+function bankStatementFor(bankPattern, subject) {
+  return [bankPattern.statement, bankPattern.cardStatement].find(s => s && s.subject.test(subject || '')) || null;
 }
 
 /* ======================================================================
@@ -4279,10 +4394,34 @@ function extractSCOTIABANKConsumoTransactions(text) {
  * data). Same approach as above: each reads the text flattened to single spaces.
  * ====================================================================== */
 
-/** LAFISE card purchases: the original template ("Comercio/Ciudad/País:"), or the second one below. */
+/** LAFISE card purchases: the original template ("Comercio/Ciudad/País:"), or the two below. */
 function extractLAFISEAnyConsumo(text) {
   const first = extractLAFISETransactions(text);
-  return first.length ? first : extractLAFISECardDetailTransactions(text);
+  if (first.length) return first;
+  const voucher = extractLAFISEVoucherTransactions(text);
+  return voucher.length ? voucher : extractLAFISECardDetailTransactions(text);
+}
+
+/**
+ * v1.1.83: LAFISE "Voucher Digital por Consumo" (notificaciones@bancolafise.com, Nov 2026). Its plain-text part is empty:
+ * it is read from the HTML (v1.1.66), one field per line —
+ *   Comercio: <merchant and city> Ciudad y Pais: <city> Fecha: dd/mm/yyyy hh:mm:ss Marca: Tarjeta: **** 1234
+ *   Autorización: … Referencia: <number> Tipo de Transacción: Compra Monto: DOP 2,345.67 (or a whole "DOP 875", v1.1.84)
+ * Before, no extractor knew it and the generic guess took "cia: <reference> Tipo de Transacción: Compra" as the merchant.
+ * Only "Compra" has been seen: another type (a refund, a reversal) is not guessed — the email goes to Unrecognized.
+ */
+function extractLAFISEVoucherTransactions(text) {
+  const flat = flatText(text);
+  // v1.1.84: the amount can come without decimals ("DOP 875"); v1.1.83 required ".dd" and the generic guess took over
+  const m = flat.match(/Comercio:\s*(.+?)\s*Ciudad y Pa[ií]s:.*?Monto:\s*(RD\$|US\$|DOP|USD|EUR)\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d.,]*\d)/i);
+  if (!m) return [];
+  const kind = ((m[0].match(/Tipo de Transacci[óo]n:\s*(.*?)\s*Monto:/i) || [])[1] || '').trim();
+  if (kind && !/^(Compra|Consumo)$/i.test(kind)) {
+    return [{ unknown: 'LAFISE voucher of type "' + kind.substring(0, 30) + '" (only "Compra" is read so far)', amount: 0 }];
+  }
+  const ref = (m[0].match(/Referencia:\s*(\d{6,})/i) || [])[1] || '';
+  return [{ amount: moneyNumber(m[3]), currency: moneyCurrency(m[2]), merchant: m[1].trim().substring(0, 50),
+    ref: ref ? 'CARD:' + ref : '', context: 'card purchase (voucher)' }];
 }
 
 /**
@@ -5259,7 +5398,8 @@ function cardPairKey(bank, type, amount) { return String(bank) + '|' + type + '|
 function cardPairEntry(date, currency, amount, merchant, ref) {
   const cut = /:STMT:(\d{4})(\d{2})(\d{2}):/.exec(String(ref || ''));
   return { day: dayNumber(date), currency: currency || 'DOP', cents: Math.round(Math.abs(Number(amount)) * 100),
-    word: normalizedWords(merchant).find(w => w.length >= 3) || '', statement: isStatementRef(ref),
+    // v1.1.85: a savings statement's debit ("Pago Tdc", :STMT:OUT:) is the notice of a card payment, not a card statement's row
+    word: normalizedWords(merchant).find(w => w.length >= 3) || '', statement: isStatementRef(ref) && !isStatementOutRef(ref),
     cut: cut ? Date.UTC(Number(cut[1]), Number(cut[2]) - 1, Number(cut[3])) / 86400000 : NaN, paired: false };
 }
 function addCardEntry(index, key, entry) {
@@ -7831,8 +7971,17 @@ function buildDailySummaryEmail(s, opts) {
     } else if (iv.stocksClosed) {
       inner += '<div style="font-size:12px;color:' + EK.muted + ';margin-top:8px">Stocks unchanged (no market session).</div>';
     }
+    // v1.1.81: a change like 1/n with no Split row in the ledger — left out of the change and the moves, and said
+    const splitLines = (iv.possibleSplits || []).map(p => p.ticker + ' (' + p.account + '): ' + summarySignedPctFine(p.change) +
+      ' looks like a ' + splitRatioLabel(p.ratio) + ' split, not a market move — left out of the change. Add a Split row to the ' +
+      'Investment Ledger (Quantity ' + +p.ratio.toFixed(6) + ', dated the split day).');
+    if (splitLines.length) {
+      inner += '<div style="font-size:12px;color:' + ekTone('warn').fg + ';background:' + ekTone('warn').bg +
+        ';border-radius:8px;padding:9px 12px;margin-top:8px">' + splitLines.map(summaryEscape).join('<br>') + '</div>';
+    }
     rows.push(ekSection('Investments', inner));
     T.push('', 'Investments: ' + summaryUsd(iv.total) + (iv.change !== null ? ' (' + summarySignedUsd(iv.change) + ', ' + since + ')' : ''));
+    splitLines.forEach(l => T.push('  ⚠️ ' + l));
   }
 
   // ---- data health (always)
@@ -8418,7 +8567,9 @@ const INVESTMENT_ACCOUNTS_SHEET = 'Investment Accounts';
 const LEDGER_HEADERS = ['Date', 'Account', 'Type', 'Ticker', 'Quantity', 'Price', 'Amount', 'Fee', 'Currency', 'Source', 'Notes', 'Id'];
 const LG = { DATE: 0, ACCOUNT: 1, TYPE: 2, TICKER: 3, QTY: 4, PRICE: 5, AMOUNT: 6, FEE: 7, CURRENCY: 8, SOURCE: 9, NOTES: 10, ID: 11 };
 // v1.1.42: Notice — a broker said a deposit happened but not how much (HAPI's "Deposit Completed"); it moves nothing
-const LEDGER_TYPES = ['Buy', 'Sell', 'Dividend', 'Deposit', 'Withdrawal', 'Fee', 'Snapshot', 'Valuation', 'Notice'];
+// v1.1.81: Split — a stock split, typed by hand (brokers don't email them): Quantity = new shares per old share (3 for a
+// 3-for-1 split, 0.1 for a 1-for-10 reverse split), dated the first day the stock trades split (the ex-date)
+const LEDGER_TYPES = ['Buy', 'Sell', 'Dividend', 'Deposit', 'Withdrawal', 'Fee', 'Snapshot', 'Valuation', 'Notice', 'Split'];
 const ACCOUNTS_HEADERS = ['Account', 'Kind', 'Deposit keyword', 'Notes'];
 const DEFAULT_INVESTMENT_ACCOUNTS = [
   ['HAPI', 'Broker', 'OUROSR', "Orders and dividends come from HAPI's emails; deposits from bank transfers whose " +
@@ -8556,6 +8707,11 @@ function valueCryptoAtMidnight(historyValues, prices, countDay) {
 const USD_PRICE_FORMAT = '[<0.01]"US$"0.00000000;"US$"#,##0.00';
 // A live price this far from the last known one is treated as a wrong symbol (e.g. a ticker Google maps to another security)
 const PRICE_SANITY = 0.5;
+// v1.1.81: stock splits. A price (or a day's change) within 12% of 1/n of the one before, n a whole number from 2 to
+// SPLIT_MAX_RATIO, is read as a possible n-for-1 split; a Split row in the ledger this many days around confirms it.
+const SPLIT_TOLERANCE = 0.1;
+const SPLIT_MAX_RATIO = 50;
+const SPLIT_LEDGER_WINDOW_DAYS = 7;
 
 const invNumber = value => {
   if (typeof value === 'number') return value;
@@ -8767,7 +8923,8 @@ function computeHoldings(values, opts) {
   const undated = values.slice(1).filter(r => !r[LG.DATE] && String(r[LG.ACCOUNT]).trim() && r[LG.TYPE]).length;
   const rows = values.slice(1).filter(r => r[LG.DATE] && String(r[LG.ACCOUNT]).trim() && LEDGER_TYPES.indexOf(r[LG.TYPE]) !== -1)
     .map(r => ({ r: r, key: normalizeDateForCompare(r[LG.DATE]) }))
-    .sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+    // v1.1.81: on the same day a Split goes first — a buy on the ex-date is already in split shares and prices
+    .sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : (b.r[LG.TYPE] === 'Split') - (a.r[LG.TYPE] === 'Split'));
   const snapshotDay = {};
   rows.filter(x => x.r[LG.TYPE] === 'Snapshot').forEach(x => {
     const a = String(x.r[LG.ACCOUNT]).trim();
@@ -8782,7 +8939,7 @@ function computeHoldings(values, opts) {
   const warnings = [];
   if (undated) warnings.push(undated + ' Investment Ledger row(s) have no date and are not counted — add their date');
   const pos = (a, t) => positions[a + '|' + t] ||
-    (positions[a + '|' + t] = { account: a, ticker: t, qty: 0, cost: 0, realized: 0, dividends: 0, lastPrice: 0, lastPriceDay: '' });
+    (positions[a + '|' + t] = { account: a, ticker: t, qty: 0, cost: 0, realized: 0, dividends: 0, lastPrice: 0, lastPriceDay: '', splits: [] });
 
   rows.forEach(({ r, key }) => {
     const a = String(r[LG.ACCOUNT]).trim(), type = r[LG.TYPE], t = String(r[LG.TICKER] || '').toUpperCase().trim();
@@ -8813,6 +8970,18 @@ function computeHoldings(values, opts) {
       if (key !== snap) return;                  // only the account's latest snapshot is the base
       if (t === 'CASH') cash[a] = (cash[a] || 0) + amount;
       else { const x = pos(a, t); x.qty += q; x.cost += amount; }
+      return;
+    }
+    if (type === 'Split') {
+      // v1.1.81: more shares, same cost. A last known price from before the split is in old shares: divided too, or
+      // the live price would fail the sanity check against it (and the position would stay at its old price)
+      if (!t || !(q > 0)) { warnings.push(a + ' ' + (t || '(no ticker)') + ': split on ' + key + ' without a ratio — put new shares per old share in Quantity (3 for 3-for-1)'); return; }
+      const x = positions[a + '|' + t];
+      if (x && x.lastPrice > 0 && x.lastPriceDay < key) x.lastPrice /= q;   // its day stays: the sanity check's age is the trade's
+      if (snap && key <= snap) return;           // the snapshot already has the split shares
+      if (!x || x.qty <= 1e-9) { warnings.push(a + ' ' + t + ': split on ' + key + ' with no position'); return; }
+      x.qty *= q;
+      x.splits.push({ day: key, ratio: q });
       return;
     }
     if (snap && key <= snap) return;             // already inside the snapshot
@@ -8898,10 +9067,42 @@ function holdingPriceFormulas(ticker, lastPrice, opts) {
     return { price: '=IFERROR(' + live + ',' + last + ')', source: '=IF(ISERROR(' + live + '),"last known","live")' };
   }
   const off = 'ABS(' + live + '/' + last + '-1)>' + PRICE_SANITY;
+  // v1.1.81: a live price close to 1/n (or n×) of the last known one is most likely a split, not a wrong symbol —
+  // said in the source, so the run can ask for the Split row (see splitHintWarnings)
+  const down = last + '/' + live, up = live + '/' + last, tol = formulaNumber(SPLIT_TOLERANCE);
+  const why = 'IF(ABS(' + down + '/ROUND(' + down + ')-1)<=' + tol + ',"last known — possible "&ROUND(' + down + ')&"-for-1 split",' +
+    'IF(ABS(' + up + '/ROUND(' + up + ')-1)<=' + tol + ',"last known — possible 1-for-"&ROUND(' + up + ')&" reverse split",' +
+    '"last known — check symbol"))';
   return {
     price: '=IFERROR(IF(' + off + ',' + last + ',' + live + '),' + last + ')',
-    source: '=IFERROR(IF(' + off + ',"last known — check symbol","live"),"last known")'
+    source: '=IFERROR(IF(' + off + ',' + why + ',"live"),"last known")'
   };
+}
+
+/** The rows of the positions table (B–M), in h.positions' order, and each stock's Day change formula. */
+function writeHoldingPositions(sheet, h, prices, R) {
+  const posRows = h.positions.length ? h.positions.map((p, i) => {
+    const r = R.posFirst + i, f = holdingPriceFormulas(p.ticker, p.lastPrice, { lastPriceDay: p.lastPriceDay,
+      today: prices.today, fetched: (prices.fetched || {})[p.ticker], fetchedAt: prices.fetchedAt });
+    return [p.account, p.ticker, p.qty, '=F' + r + '/D' + r, p.cost, f.price, '=D' + r + '*G' + r, '=H' + r + '-F' + r,
+      '=IF(F' + r + '>0,I' + r + '/F' + r + ',"")', '=IF($H$' + R.posTotal + '>0,H' + r + '/$H$' + R.posTotal + ',"")', p.dividends, f.source];
+  }) : [['No positions yet — add a Snapshot to the Investment Ledger', '', '', '', '', '', '', '', '', '', '', '']];
+  sheet.getRange(R.posFirst, 2, posRows.length, posRows[0].length).setValues(posRows);
+  // v1.1.56: each stock's change in the last session, in a hidden helper column — the "biggest moves" of the daily report
+  h.positions.forEach((p, i) => {   // crypto has no session: left empty (its move comes from the history's prices)
+    const cell = sheet.getRange(R.posFirst + i, DAY_CHANGE_COL);
+    if (isCryptoPair(p.ticker)) cell.clearContent();
+    else cell.setFormula('=IFERROR(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","changepct")/100,"")');
+  });
+}
+
+/**
+ * v1.1.82: the positions' indexes, largest market value first (Weight is market value ÷ the total, so the same order).
+ * Ties keep their place; a value that isn't a number goes last. Pure.
+ */
+function positionOrderByValue(marketValues) {
+  const value = i => { const v = Number(marketValues[i]); return isFinite(v) ? v : -1; };
+  return marketValues.map((_, i) => i).sort((a, b) => value(b) - value(a) || a - b);
 }
 
 /**
@@ -8976,21 +9177,9 @@ function buildHoldingsSheet(h, prices) {
   section(R.posHead, 2, 13, '📊  Positions');
   const heads = ['Account', 'Ticker', 'Shares', 'Avg cost', 'Cost basis', 'Price', 'Market value', 'Unrealized P/L', 'P/L %', 'Weight', 'Dividends', 'Price source'];
   tableHead(R.posCols, 2, heads);
-  const posRows = h.positions.length ? h.positions.map((p, i) => {
-    const r = R.posFirst + i, f = holdingPriceFormulas(p.ticker, p.lastPrice, { lastPriceDay: p.lastPriceDay,
-      today: prices.today, fetched: (prices.fetched || {})[p.ticker], fetchedAt: prices.fetchedAt });
-    return [p.account, p.ticker, p.qty, '=F' + r + '/D' + r, p.cost, f.price, '=D' + r + '*G' + r, '=H' + r + '-F' + r,
-      '=IF(F' + r + '>0,I' + r + '/F' + r + ',"")', '=IF($H$' + R.posTotal + '>0,H' + r + '/$H$' + R.posTotal + ',"")', p.dividends, f.source];
-  }) : [['No positions yet — add a Snapshot to the Investment Ledger', '', '', '', '', '', '', '', '', '', '', '']];
-  sheet.getRange(R.posFirst, 2, posRows.length, heads.length).setValues(posRows);
-  // v1.1.56: each stock's change in the last session, in a hidden helper column — the "biggest moves" of the daily report
   sheet.getRange(1, DAY_CHANGE_COL, sheet.getMaxRows(), 1).clearContent();
-  if (h.positions.length) {
-    h.positions.forEach((p, i) => {   // crypto has no session: left empty (its move comes from the history's prices)
-      if (!isCryptoPair(p.ticker)) sheet.getRange(R.posFirst + i, DAY_CHANGE_COL).setFormula('=IFERROR(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","changepct")/100,"")');
-    });
-    sheet.hideColumns(DAY_CHANGE_COL);
-  }
+  writeHoldingPositions(sheet, h, prices, R);
+  if (h.positions.length) sheet.hideColumns(DAY_CHANGE_COL);
   if (nCash) {
     sheet.getRange(R.cashFirst, 2, nCash, heads.length).setValues(h.cash.map(c =>
       [c.account, 'Cash' + (c.estimated ? ' (≈)' : ''), '', '', c.amount, '', c.amount, '', '', '=IF($H$' + R.posTotal + '>0,H' +
@@ -9087,7 +9276,8 @@ function styleLedgerSheet(sheet) {
     .requireValueInList(LEDGER_TYPES, true).setAllowInvalid(false).build());
   const colours = { Buy: ['#E8F5E9', '#2E7D32'], Sell: ['#FDECEC', '#B91C1C'], Dividend: ['#F3E8FF', '#7E22CE'],
     Deposit: ['#EAF1FE', '#1D4ED8'], Withdrawal: ['#FFF4E5', '#B45309'], Fee: ['#F3F4F6', '#4B5563'],
-    Snapshot: ['#E0F2F1', '#00695C'], Valuation: ['#FEF9C3', '#854D0E'], Notice: ['#EEF2F7', '#475569'] };
+    Snapshot: ['#E0F2F1', '#00695C'], Valuation: ['#FEF9C3', '#854D0E'], Notice: ['#EEF2F7', '#475569'],
+    Split: ['#FCE7F3', '#9D174D'] };
   const sources = { email: ['#EAF1FE', '#1D4ED8'], bank: ['#E0F2F1', '#00695C'], manual: ['#F3F4F6', '#4B5563'] };
   const typeCol = sheet.getRange(2, LG.TYPE + 1, rows, 1), sourceCol = sheet.getRange(2, LG.SOURCE + 1, rows, 1);
   const rules = Object.keys(colours).map(t => SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(t)
@@ -9185,20 +9375,30 @@ function refreshHoldings() {
   const h = computeHoldings(ledger.getDataRange().getValues(), { usdRate: usdRate, year: new Date().getFullYear() });
   const now = new Date(), todayKey = normalizeDateForCompare(now);
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
-  const built = buildHoldingsSheet(h, { today: todayKey, fetched: fetched,
-    fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') });
+  const priceOpts = { today: todayKey, fetched: fetched, fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') };
+  const built = buildHoldingsSheet(h, priceOpts);
   // v1.1.32: read what GOOGLEFINANCE computed, record today's values, then the Performance block
   let marketValues = null, live = null, dayChange = null;
   if (h.positions.length) {
     SpreadsheetApp.flush();
     // v1.1.56: GOOGLEFINANCE loads after the formulas are written; read too soon, every stock fell back to its last known
     // (ledger) price — so the history kept the same prices day after day: no "biggest moves", stale daily changes
-    live = waitForLivePrices(built.sheet, built.rows.posFirst, h.positions.length);
+    const seen = {};
+    live = waitForLivePrices(built.sheet, built.rows.posFirst, h.positions.length, { out: seen });
+    splitHintWarnings(h.positions, seen.sources).forEach(w => { h.warnings.push(w); Logger.log('⚠️ ' + w); });   // v1.1.81
     marketValues = built.sheet.getRange(built.rows.posFirst, 8, h.positions.length, 1).getValues().map(r => r[0]);
     dayChange = built.sheet.getRange(built.rows.posFirst, DAY_CHANGE_COL, h.positions.length, 1).getValues().map(r => r[0]);
+    // v1.1.82: largest Weight first. The market values only exist once GOOGLEFINANCE has loaded, so the table is built first
+    // and its rows are written again if the order differs; the values read above are the ones recorded.
+    const order = positionOrderByValue(marketValues);
+    if (order.some((o, i) => o !== i)) {
+      const inOrder = list => order.map(i => list[i]);
+      h.positions = inOrder(h.positions); marketValues = inOrder(marketValues); dayChange = inOrder(dayChange); live = inOrder(live);
+      writeHoldingPositions(built.sheet, h, priceOpts, built.rows);
+    }
   }
   const valueRows = holdingsValueRows(h, marketValues, { fetched: fetched, usdRate: usdRate, live: live, dayChange: dayChange,
-    prevPrices: latestHistoryPrices(readHistory(), todayKey) });
+    prevPrices: splitAdjustedPrices(latestHistoryPrices(readHistory(), todayKey, true), h.positions) });
   recordPortfolioHistory(valueRows, todayKey);
   const current = {};
   valueRows.forEach(r => { current[r.account] = (current[r.account] || 0) + (Number(r.value) || 0); });
@@ -9327,7 +9527,32 @@ function holdingsValueRows(h, marketValues, opts) {
   return rows;
 }
 
-/** Writes today's rows (replacing any earlier run of the same day) and a TOTAL row. */
+/**
+ * v1.1.81: a later run of the same day keeps each stock's market data from the first run. Reported: a run after the close of
+ * the 5th replaced the 6 AM snapshot, the 6 AM snapshot of the 6th then had the same prices — which reads as "no session"
+ * (investmentsDailyBrief) — and the email counted the stocks as 0 on a day they fell. Quantities, cash, balances and crypto
+ * (no sessions) follow the last run. The new row stands when the first had no price, or a split came between the runs
+ * (the old price × the new shares would multiply the value). Pure.
+ */
+function keepFirstMarketData(valueRows, earlierRows) {
+  const first = {};
+  earlierRows.forEach(r => { first[r[1] + '|' + r[2]] = r; });
+  return valueRows.map(r => {
+    const e = first[r.account + '|' + r.ticker];
+    const price = e ? invNumber(e[4]) : 0;
+    if (!(price > 0) || !r.ticker || isCryptoPair(r.ticker)) return r;
+    const now = Number(r.price);
+    if (now > 0) {
+      const moved = now / price - 1;
+      if (Math.abs(moved) > PRICE_SANITY || splitRatioFromChange(moved) !== null) return r;
+    } else if (Number(r.qty) !== invNumber(e[3])) {
+      return r;
+    }
+    return Object.assign({}, r, { price: price, value: Number(r.qty) * price, dayChange: e[6] });
+  });
+}
+
+/** Writes today's rows (a later run of the same day replaces them, see keepFirstMarketData) and a TOTAL row. */
 function recordPortfolioHistory(valueRows, todayKey) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName(HISTORY_SHEET);
@@ -9337,12 +9562,13 @@ function recordPortfolioHistory(valueRows, todayKey) {
   }
   const last = sheet.getLastRow();
   sheet.getRange(1, 1, 1, HISTORY_HEADERS.length).setValues([HISTORY_HEADERS]);   // v1.1.56: a history from before has 6 columns
-  const kept = last > 1 ? sheet.getRange(2, 1, last - 1, HISTORY_HEADERS.length).getValues()
-    .filter(r => r[0] && normalizeDateForCompare(r[0]) !== todayKey) : [];
+  const stored = last > 1 ? sheet.getRange(2, 1, last - 1, HISTORY_HEADERS.length).getValues().filter(r => r[0]) : [];
+  const kept = stored.filter(r => normalizeDateForCompare(r[0]) !== todayKey);
+  const rowsToday = keepFirstMarketData(valueRows, stored.filter(r => normalizeDateForCompare(r[0]) === todayKey));
   const parts = todayKey.split('-').map(Number);
   const day = new Date(parts[0], parts[1] - 1, parts[2], 12);
-  const total = valueRows.reduce((s, r) => s + (Number(r.value) || 0), 0);
-  const today = valueRows.map(r => [day, r.account, r.ticker, r.qty, r.price === '' ? '' : +Number(r.price).toPrecision(10), +Number(r.value).toFixed(2),
+  const total = rowsToday.reduce((s, r) => s + (Number(r.value) || 0), 0);
+  const today = rowsToday.map(r => [day, r.account, r.ticker, r.qty, r.price === '' ? '' : +Number(r.price).toPrecision(10), +Number(r.value).toFixed(2),
     r.dayChange === '' || r.dayChange === undefined ? '' : +Number(r.dayChange).toPrecision(6)])
     .concat([[day, HISTORY_TOTAL, '', '', '', +total.toFixed(2), '']]);
   const all = today.concat(kept);
@@ -9494,6 +9720,56 @@ function computeReturns(ledgerValues, currentValues, opts) {
   return { accounts: list, total: total };
 }
 
+/** v1.1.81: n when a change looks like an n-for-1 split (1/n for a 1-for-n reverse split), else null. Pure. */
+function splitRatioFromChange(change) {
+  const x = 1 + Number(change);
+  if (change === '' || change === null || !isFinite(x) || x <= 0) return null;
+  if (x < 1) {
+    const n = Math.round(1 / x);
+    return n >= 2 && n <= SPLIT_MAX_RATIO && Math.abs(x * n - 1) <= SPLIT_TOLERANCE ? n : null;
+  }
+  const n = Math.round(x);
+  return n >= 2 && n <= SPLIT_MAX_RATIO && Math.abs(x / n - 1) <= SPLIT_TOLERANCE ? 1 / n : null;
+}
+
+/** v1.1.81: "3-for-1" / "1-for-10 reverse" — a split ratio (new shares per old share) in words. */
+function splitRatioLabel(ratio) {
+  return ratio >= 1 ? +ratio.toFixed(4) + '-for-1' : '1-for-' + +(1 / ratio).toFixed(4) + ' reverse';
+}
+
+/** v1.1.81: the ledger's Split rows by "account|TICKER": [{ day, ratio }]. Pure. */
+function ledgerSplits(ledgerValues) {
+  const out = {};
+  ledgerValues.slice(1).forEach(r => {
+    if (!r[LG.DATE] || r[LG.TYPE] !== 'Split' || !(invNumber(r[LG.QTY]) > 0)) return;
+    const k = String(r[LG.ACCOUNT]).trim() + '|' + String(r[LG.TICKER] || '').toUpperCase().trim();
+    (out[k] = out[k] || []).push({ day: normalizeDateForCompare(r[LG.DATE]), ratio: invNumber(r[LG.QTY]) });
+  });
+  return out;
+}
+
+/** v1.1.81: the product of the splits dated within SPLIT_LEDGER_WINDOW_DAYS of `day`, or null when there are none. Pure. */
+function splitRatioNear(splits, day) {
+  const near = (splits || []).filter(s => Math.abs(daysBetween(s.day, day)) <= SPLIT_LEDGER_WINDOW_DAYS);
+  return near.length ? near.reduce((p, s) => p * s.ratio, 1) : null;
+}
+
+/**
+ * v1.1.81: a stock's day change on the day of its split. GOOGLEFINANCE's "changepct" compares the first split price with
+ * the close before the split (SOXX's 3-for-1: −67.71% for a −3.1% day). With a Split row near that day the change is
+ * put back in the new shares ((1 + change) × ratio − 1); without one, a change like 1/n is a possible split: not a
+ * real move, so it counts nowhere until the Split row says so. Returns { change } or { possible: ratio }. Pure.
+ */
+function splitDayChange(change, splitRatio) {
+  if (splitRatio && splitRatio !== 1) {
+    const adjusted = (1 + change) * splitRatio - 1;
+    if (Math.abs(adjusted) < Math.abs(change) && Math.abs(adjusted) <= 0.25) return { change: adjusted };
+    return { change: change };
+  }
+  const possible = splitRatioFromChange(change);
+  return possible ? { possible: possible } : { change: change };
+}
+
 /**
  * What the daily email shows: today's total vs the previous recorded day, the gain in
  * between without deposits, and the positions whose price moved most. Pure.
@@ -9516,8 +9792,19 @@ function investmentsDailyBrief(historyValues, ledgerValues, opts) {
     change: null, changePct: null, deposits: 0, movers: [], added: [], returns: opts.returns || null,
     // v1.1.56: positions that had no live price at the update (recorded without a price)
     stale: rows.filter(r => r.day === today && r.account !== HISTORY_TOTAL && r.ticker && r.ticker !== 'CASH' && !(r.price > 0) && r.value > 0).length };
-  // v1.1.56: the market's own change of the last session — so a Monday shows Friday's moves instead of nothing
-  const session = rows.filter(r => r.day === today && r.dayChange !== null && isFinite(r.dayChange))
+  // v1.1.81: splits — a Split row puts the split day's change back in the new shares; a change like 1/n without one is
+  // a possible split, left out of the change and the moves and named in the email
+  const splits = ledgerSplits(ledgerValues);
+  const splitNear = r => isCryptoPair(r.ticker) ? null : splitRatioNear(splits[r.account + '|' + r.ticker], today);
+  brief.possibleSplits = [];
+  rows.filter(r => r.day === today && r.dayChange !== null && isFinite(r.dayChange) && !isCryptoPair(r.ticker)).forEach(r => {
+    const s = splitDayChange(r.dayChange, splitNear(r));
+    if (s.possible) { brief.possibleSplits.push({ account: r.account, ticker: r.ticker, ratio: s.possible, change: r.dayChange }); r.dayChange = null; r.possibleSplit = true; }
+    else r.dayChange = s.change;
+  });
+  // v1.1.56: the market's own change of the last session — so a Monday shows Friday's moves instead of nothing.
+  // v1.1.81: only positions with a price this time (SOXX, held at its last known price after its split, was listed at −67.71%)
+  const session = rows.filter(r => r.day === today && r.dayChange !== null && isFinite(r.dayChange) && r.price > 0)
     .map(r => ({ ticker: r.ticker, account: r.account, change: r.dayChange, session: true }));
   if (prev) {
     // v1.1.37: compared account by account. An account added to the tracker since the previous day (a fund's first
@@ -9543,15 +9830,21 @@ function investmentsDailyBrief(historyValues, ledgerValues, opts) {
     const latest = {};
     rows.filter(r => r.day === today).forEach(r => { latest[r.account + '|' + r.ticker] = r; });
     const balanceAccounts = {};
+    const prevPrice = {};   // v1.1.81: in today's shares — a split since the day before divides it
     let change = 0;
     rows.filter(r => r.day === prev && common.indexOf(r.account) !== -1).forEach(r => {
       if (!r.ticker) { balanceAccounts[r.account] = true; return; }
       const n = latest[r.account + '|' + r.ticker];
-      if (!n || !(n.price > 0)) return;   // cash has no price
+      // v1.1.81: the Split row reached Holdings between the two snapshots when the quantity grew by its ratio
+      const f = n ? splitNear(r) : null;
+      const split = f && r.qty > 0 && Math.abs(n.qty / (r.qty * f) - 1) < 1e-4 ? f : 1;
+      const qty = r.qty * split, price = r.price / split;
+      if (r.price > 0) prevPrice[r.account + '|' + r.ticker] = price;
+      if (!n || !(n.price > 0) || n.possibleSplit) return;   // cash has no price; a possible split counts nowhere
       if (!isCryptoPair(r.ticker) && n.dayChange !== null && isFinite(n.dayChange)) {
-        if (n.price !== r.price) change += r.qty * (n.price - n.price / (1 + n.dayChange));
+        if (n.price !== price) change += qty * (n.price - n.price / (1 + n.dayChange));
       } else if (r.price > 0) {
-        change += r.qty * (n.price - r.price);
+        change += qty * (n.price - price);
       }
     });
     rows.filter(r => !r.ticker && r.account !== HISTORY_TOTAL && balanceAccounts[r.account] && (r.day === today || r.day === prev))
@@ -9570,11 +9863,9 @@ function investmentsDailyBrief(historyValues, ledgerValues, opts) {
     const after = common.reduce((t, a) => t + now[a], 0), before = after - change - brief.deposits;
     brief.change = change;
     brief.changePct = before > 0 ? change / before : null;
-    const prevPrice = {};
-    rows.filter(r => r.day === prev && r.price > 0).forEach(r => { prevPrice[r.account + '|' + r.ticker] = r.price; });
     const bySession = {};
     session.forEach(m => { bySession[m.account + '|' + m.ticker] = true; });
-    const byPrice = rows.filter(r => r.day === today && r.price > 0 && prevPrice[r.account + '|' + r.ticker] > 0 && !bySession[r.account + '|' + r.ticker])
+    const byPrice = rows.filter(r => r.day === today && r.price > 0 && prevPrice[r.account + '|' + r.ticker] > 0 && !bySession[r.account + '|' + r.ticker] && !r.possibleSplit)
       .map(r => ({ ticker: r.ticker, account: r.account, change: r.price / prevPrice[r.account + '|' + r.ticker] - 1 }));
     // v1.1.75: a stock's session is a move of this day only if its price moved since the snapshot before, as in the
     // change above. Reported: the email of Sunday the 25th ("23 → 24 Oct", a Saturday) listed Friday's session moves
@@ -10174,11 +10465,12 @@ function waitForLivePrices(sheet, firstRow, count, opts) {
     pending = now;
   }
   if (pending) Logger.log('Holdings: ' + pending + ' position(s) without a live price after ' + Math.round((clock() - started) / 1000) + ' s');
+  if (opts.out) opts.out.sources = sources;   // v1.1.81: the Price source texts (a possible split is said there)
   return sources.map(isLive);
 }
 
-/** The latest price the history has for each account|ticker, from days before `beforeKey`. */
-function latestHistoryPrices(historyValues, beforeKey) {
+/** The latest price the history has for each account|ticker, from days before `beforeKey` ({ day, price } with withDay). */
+function latestHistoryPrices(historyValues, beforeKey, withDay) {
   const best = {};
   historyValues.slice(1).forEach(r => {
     if (!r[0] || !(invNumber(r[4]) > 0)) return;
@@ -10186,8 +10478,42 @@ function latestHistoryPrices(historyValues, beforeKey) {
     if (day >= beforeKey) return;
     if (!best[key] || best[key].day < day) best[key] = { day: day, price: invNumber(r[4]) };
   });
+  if (withDay) return best;
   const out = {};
   Object.keys(best).forEach(k => { out[k] = best[k].price; });
+  return out;
+}
+
+/**
+ * v1.1.81: the history's latest prices in today's shares — divided by the ratio of each split the position took on or after
+ * that price's day (a snapshot holds the close of the day before, so the ex-date's snapshot is still in old shares).
+ * A position without a live price is valued at that price × today's quantity (holdingsValueRows):
+ * after a 3-for-1 split, the old price × the new quantity tripled its value. Pure.
+ */
+function splitAdjustedPrices(latestWithDay, positions) {
+  const splits = {};
+  (positions || []).forEach(p => { if (p.splits && p.splits.length) splits[p.account + '|' + p.ticker] = p.splits; });
+  const out = {};
+  Object.keys(latestWithDay).forEach(k => {
+    const b = latestWithDay[k];
+    out[k] = (splits[k] || []).filter(s => s.day >= b.day).reduce((price, s) => price / s.ratio, b.price);
+  });
+  return out;
+}
+
+/**
+ * v1.1.81: a warning for each position whose live price was set aside as about 1/n of its last known one (the Price
+ * source says "possible … split") — until its Split row is in the ledger it stays at its old price. Pure.
+ */
+function splitHintWarnings(positions, sources) {
+  const out = [];
+  (positions || []).forEach((p, i) => {
+    const m = /^last known — possible (\S+) (reverse )?split$/.exec(String((sources || [])[i] || ''));
+    if (!m) return;
+    const ratio = m[2] ? String(+(1 / Number(m[1].replace(/^1-for-/, ''))).toFixed(6)) : m[1].replace(/-for-1$/, '');
+    out.push(p.account + ' ' + p.ticker + ': its price looks like a ' + m[1] + (m[2] ? ' reverse' : '') + ' split — add a Split row to ' +
+      'the Investment Ledger (Quantity ' + ratio + ', dated the split day); until then it stays at its last known price');
+  });
   return out;
 }
 
@@ -11033,6 +11359,17 @@ function describeFlexError(r) {
   return 'IBKR' + (r.code ? ' error ' + r.code : '') + ': ' + (hint || r.message || 'unknown error');
 }
 
+/**
+ * v1.1.81: a network error in words, without its URL. Apps Script quotes the whole address ("DNS error: https://…?t=…&q=…"):
+ * the token was masked, but the rest of the URL still reached the log. Now only the host is kept.
+ */
+function ibkrErrorText(error) {
+  return String(error && error.message || error).replace(/https?:\/\/([^\/\s?#]+)\S*/g, '$1').replace(/t=[^&\s]+/g, 't=…');
+}
+
+/** v1.1.81: the host of an address (for the log). */
+function ibkrHost(url) { const m = /^https?:\/\/([^\/?#]+)/.exec(String(url || '')); return m ? m[1] : ''; }
+
 function ibkrFlexGet(url) {
   // muteHttpExceptions: an HTTP error comes back as a response, read below — never as an exception carrying the URL (token)
   const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
@@ -11083,7 +11420,7 @@ function requestIbkrReport() {
     else Logger.log('IBKR: report requested; it is collected in the investments step');
     return !sent.error;
   } catch (error) {
-    Logger.log('IBKR: could not request the report — ' + String(error && error.message || error).replace(/t=[^&\s]+/g, 't=…'));
+    Logger.log('IBKR: could not request the report — ' + ibkrErrorText(error));
     return false;
   }
 }
@@ -11115,7 +11452,20 @@ function fetchIbkrFlexStatement(connection, opts) {
           waited = true;
           Utilities.sleep(waits[attempt - 1]);
         }
-        const text = ibkrFlexGet(ref.base + '?t=' + t + '&q=' + encodeURIComponent(ref.reference) + '&v=3');
+        const collect = () => ibkrFlexGet(ref.base + '?t=' + t + '&q=' + encodeURIComponent(ref.reference) + '&v=3');
+        let text;
+        try {
+          text = collect();
+        } catch (error) {
+          // v1.1.81: IBKR names the server to collect from (seen: gdcdyn.…); when Google can't reach it ("DNS error",
+          // Nov 5), the report is collected from the address the request went to
+          const main = IBKR_FLEX_BASE + 'GetStatement';
+          if (ref.base === main) throw error;
+          Logger.log('IBKR: ' + ibkrHost(ref.base) + ' could not be reached (' + ibkrErrorText(error) + ') — collecting from ' + ibkrHost(main));
+          ref = Object.assign({}, ref, { base: main });
+          props.setProperty(IBKR_PENDING_PROPERTY, JSON.stringify(ref));
+          text = collect();
+        }
         const r = parseFlexServiceResponse(text);
         if (r.kind === 'statement') { props.deleteProperty(IBKR_PENDING_PROPERTY); return { ok: true, xml: text }; }
         if (r.kind === 'wait') { last = r; Logger.log('IBKR: report not ready yet (' + r.code + '), waiting'); continue; }
@@ -11133,7 +11483,7 @@ function fetchIbkrFlexStatement(connection, opts) {
     }
     return { ok: false, error: 'IBKR did not keep the report it was asked for — try again.' };
   } catch (error) {
-    return { ok: false, error: 'Could not reach IBKR: ' + String(error && error.message || error).replace(/t=[^&\s]+/g, 't=…') };
+    return { ok: false, error: 'Could not reach IBKR: ' + ibkrErrorText(error) };
   }
 }
 

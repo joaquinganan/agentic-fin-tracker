@@ -1,0 +1,61 @@
+Tus Finanzas
+Estado de Tarjeta de Crédito
+Octubre 2026
+Información general Información de pago
+Balance al corte: 5,653.50
+NOMBRE EJEMPLO
+Pago mínimo: 250.00
+Nº de Tarjeta: 4000 **** **** 0000
+Fecha de Corte: 11/OCT/2026
+Moneda: RD$ Pesos dominicanos
+Paga antes del:
+Supercashback Visa 06/NOV/2026
+Calle Ejemplo No. 1
+Sector Ejemplo Distrito Nacional
+Resumen de tu cuenta
+RD$ RD$
+Balance anterior: 5,000.00 Límite de crédito: 20,000.00
+Consumos/Débitos: 6,111.00 Monto Disponible: 14,346.50
+Pagos/Créditos: 5,457.50 Saldo Prom. Capital M. Actual: 3,000.00
+Comisiones: 0.00 Saldo Prom. Capital M. Anterior: 4,000.00
+Intereses del corte: 0.00 Tasa de interés anual: 60%
+Cuotas vencidas: 0.00
+Cashback acreditado al corte: RD$157.50
+Cashback acumulado al año: RD$1,000.00
+Conoce tu Score Crediticio
+Nota: El score mostrado es calculado por Transunion y es solo informativo.
+Banesco Banco Múltiple, S.A. / RNC: 0-00-000000 / Santo Domingo, Rep. Dom.
+www.banesco.com.do
+
+Tus consumos y beneficios del mes
+c c c
+Categoría Monto Consumido Cashback
+• Supermercado y RD$ 1,250.00 RD$ 62.50
+Licorerías
+Serv. Públicos RD$ 1,900.00
+• RD$ 95.00
+Total de Cashback al corte RD$157.50
+Detalle de tus transacciones
+NOMBRE EJEMPLO
+Moneda: RD$ Pesos Dominicanos
+Fecha Transacción Fecha Aplicación No. de Referencia Descripción de Movimientos Débito Crédito
+03/09/2026 04/09/2026 200101 Supermercado Ejemplo Centro RD$1,250.00
+05/09/2026 06/09/2026 200102 Farmacia Ejemplo RD$480.50
+05/09/2026 06/09/2026 200103 Farmacia Ejemplo RD$480.50
+10/09/2026 12/09/2026 200104 Edeeste-Ejemplo RD$1,900.00
+12/09/2026 12/09/2026 200105 Abono A Su Cuenta RD$(5,000.00)
+15/09/2026 16/09/2026 200106 Tienda Ejemplo Devolucion RD$(300.00)
+Banesco Banco Múltiple, S.A. / RNC: 0-00-000000 / Santo Domingo, Rep. Dom.
+www.banesco.com.do
+Detalle de tus transacciones
+NOMBRE EJEMPLO
+Moneda: RD$ Pesos Dominicanos
+Fecha Transacción Fecha Aplicación No. de Referencia Descripción de Movimientos Débito Crédito
+20/09/2026 21/09/2026 200107 Gasolinera Ejemplo Norte RD$2,000.00
+11/10/2026 11/10/2026 9700000001 Cashback Supermercado Y RD$(62.50)
+Licor
+11/10/2026 11/10/2026 9700000002 Cashback Servicios Publicos RD$(95.00)
+Total transacciones en RD$ Pesos Dominicanos RD$6,111.00 RD$5,457.50
+* Las transacciones en moneda extranjera son procesadas a la tasa de venta de ventanilla del día.
+Banesco Banco Múltiple, S.A. / RNC: 0-00-000000 / Santo Domingo, Rep. Dom.
+www.banesco.com.do

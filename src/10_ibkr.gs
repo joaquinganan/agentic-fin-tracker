@@ -116,6 +116,17 @@ function describeFlexError(r) {
   return 'IBKR' + (r.code ? ' error ' + r.code : '') + ': ' + (hint || r.message || 'unknown error');
 }
 
+/**
+ * v1.1.81: a network error in words, without its URL. Apps Script quotes the whole address ("DNS error: https://…?t=…&q=…"):
+ * the token was masked, but the rest of the URL still reached the log. Now only the host is kept.
+ */
+function ibkrErrorText(error) {
+  return String(error && error.message || error).replace(/https?:\/\/([^\/\s?#]+)\S*/g, '$1').replace(/t=[^&\s]+/g, 't=…');
+}
+
+/** v1.1.81: the host of an address (for the log). */
+function ibkrHost(url) { const m = /^https?:\/\/([^\/?#]+)/.exec(String(url || '')); return m ? m[1] : ''; }
+
 function ibkrFlexGet(url) {
   // muteHttpExceptions: an HTTP error comes back as a response, read below — never as an exception carrying the URL (token)
   const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
@@ -166,7 +177,7 @@ function requestIbkrReport() {
     else Logger.log('IBKR: report requested; it is collected in the investments step');
     return !sent.error;
   } catch (error) {
-    Logger.log('IBKR: could not request the report — ' + String(error && error.message || error).replace(/t=[^&\s]+/g, 't=…'));
+    Logger.log('IBKR: could not request the report — ' + ibkrErrorText(error));
     return false;
   }
 }
@@ -198,7 +209,20 @@ function fetchIbkrFlexStatement(connection, opts) {
           waited = true;
           Utilities.sleep(waits[attempt - 1]);
         }
-        const text = ibkrFlexGet(ref.base + '?t=' + t + '&q=' + encodeURIComponent(ref.reference) + '&v=3');
+        const collect = () => ibkrFlexGet(ref.base + '?t=' + t + '&q=' + encodeURIComponent(ref.reference) + '&v=3');
+        let text;
+        try {
+          text = collect();
+        } catch (error) {
+          // v1.1.81: IBKR names the server to collect from (seen: gdcdyn.…); when Google can't reach it ("DNS error",
+          // Nov 5), the report is collected from the address the request went to
+          const main = IBKR_FLEX_BASE + 'GetStatement';
+          if (ref.base === main) throw error;
+          Logger.log('IBKR: ' + ibkrHost(ref.base) + ' could not be reached (' + ibkrErrorText(error) + ') — collecting from ' + ibkrHost(main));
+          ref = Object.assign({}, ref, { base: main });
+          props.setProperty(IBKR_PENDING_PROPERTY, JSON.stringify(ref));
+          text = collect();
+        }
         const r = parseFlexServiceResponse(text);
         if (r.kind === 'statement') { props.deleteProperty(IBKR_PENDING_PROPERTY); return { ok: true, xml: text }; }
         if (r.kind === 'wait') { last = r; Logger.log('IBKR: report not ready yet (' + r.code + '), waiting'); continue; }
@@ -216,7 +240,7 @@ function fetchIbkrFlexStatement(connection, opts) {
     }
     return { ok: false, error: 'IBKR did not keep the report it was asked for — try again.' };
   } catch (error) {
-    return { ok: false, error: 'Could not reach IBKR: ' + String(error && error.message || error).replace(/t=[^&\s]+/g, 't=…') };
+    return { ok: false, error: 'Could not reach IBKR: ' + ibkrErrorText(error) };
   }
 }
 

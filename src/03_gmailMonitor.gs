@@ -75,7 +75,7 @@ const BANK_PATTERNS = {
     searchQuery: 'from:notificaciones@bancolafise.com OR from:digital@notificaciones.lafise.com OR from:PagosAlInstanteMT103@lafise.com' +
       ' OR from:bancanet@notificaciones.lafise.com OR from:notificacioneslafisedo@lafise.com.do' +
       ' OR (from:info@lafise.com.do subject:"Estado de Cuenta de Tarjeta")',   // v1.1.79: the card statement only (info@ also advertises)
-    extractors: { consumo: extractLAFISEAnyConsumo, transfer: extractLAFISEAnyTransfer, incoming: extractLAFISEIncomingTransactions,
+    extractors: { consumo: extractLAFISEAnyConsumo, transfer: extractLAFISEAnyTransfer, incoming: extractLAFISEAnyIncoming,
       cardPayment: extractLAFISECardPaymentTransactions },
     // v1.1.79: the credit card statement (a PDF): purchases without an alert, the card payment, cashback, refunds
     statement: { subject: /Estado de Cuenta de Tarjeta BANCO LAFISE/i, parse: parseLAFISECardStatement },
@@ -93,6 +93,8 @@ const BANK_PATTERNS = {
     extractors: { consumo: extractBANESCOConsumoTransactions, transfer: extractBANESCOTransferTransactions,
       incoming: extractBANESCOIncomingTransactions },   // v1.1.62: "Notificación de Transferencia Recibida"
     statement: { subject: /ESTADO DE CUENTA DE AHORROS/i, parse: parseBanescoSavingsStatement },
+    // v1.1.85: the credit card statement ("Estado de Cuenta Tarjeta Banesco", same sender) — a second statement of the bank
+    cardStatement: { subject: /Estado de Cuenta (?:de )?Tarjeta\b/i, parse: parseBanescoCardStatement },
     keywords: ['BANESCO', 'BANESCO RD'],
     merchantPattern: /realizada en el\s+([^\n]+?)\s+por\s/i
   },
@@ -311,7 +313,8 @@ const TYPE_SUBJECT_KEYWORDS = {
   // Transfer keywords — without this, a received transfer would be read as one sent.
   'Incoming': ['TRANSFERENCIA ENTRANTE', 'PAGO AL INSTANTE RECIBIDO',   // v1.1.61: Scotiabank
     'NOTIFICACIÓN DE TRANSFERENCIA RECIBIDA', 'NOTIFICACION DE TRANSFERENCIA RECIBIDA',   // v1.1.62: BANESCO
-    '- TRANSFERENCIA RECIBIDA'],   // v1.1.80: BANESCO's new template, "Hola <name> - Transferencia recibida" (no sample yet)
+    '- TRANSFERENCIA RECIBIDA',   // v1.1.80: BANESCO's new template, "Hola <name> - Transferencia recibida" (no sample yet)
+    '¡NUEVO DEPÓSITO!', '¡NUEVO DEPOSITO!'],   // v1.1.86: LAFISE app, "<Nombre>, ¡Nuevo depósito! 💰"
   'Transfer': [
     '¡TRANSFERENCIA EXITOSA!',              // LAFISE
     'NOTIFICACIÓN DE TRANSFERENCIA REALIZADA', 'NOTIFICACION DE TRANSFERENCIA REALIZADA', // BANESCO
@@ -344,6 +347,7 @@ const TYPE_SUBJECT_KEYWORDS = {
     'BHD NOTIFICACIÓN DE TRANSACCIONES', 'BHD NOTIFICACION DE TRANSACCIONES', // BHD
     'NOTIFICACIÓN DE CONSUMO', 'NOTIFICACION DE CONSUMO',                   // POPULAR
     'DETALLE DE TRANSACCION TARJETA', 'DETALLE DE TRANSACCIÓN TARJETA',     // LAFISE, second card template (v1.1.61)
+    'VOUCHER DIGITAL POR CONSUMO',                                          // LAFISE, third card template (v1.1.83)
     'RETIRO CON CÓDIGO CASH', 'RETIRO CON CODIGO CASH',                     // QIK (v1.1.61)
   ]
 };
@@ -714,8 +718,9 @@ function parseEmailMessage(message, rawCustomRules, stats) {
     }
 
     // v1.1.51: a bank statement (PDF): the incoming transfers the bank didn't notify
-    if (bankPattern.statement && bankPattern.statement.subject.test(subject)) {
-      return parseStatementEmail(message, bank, bankPattern.statement, rawCustomRules, stats);
+    const statement = bankStatementFor(bankPattern, subject);   // v1.1.85: a bank can have two (BANESCO: savings and card)
+    if (statement) {
+      return parseStatementEmail(message, bank, statement, rawCustomRules, stats);
     }
 
     // v1.1.62: emails a bank sends that are not a movement of their own (a confirmation of one already notified, a
@@ -737,7 +742,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
       // bank's own extractor finds a real transaction (an amount), the email is read; otherwise it's filtered.
       const bankType = bankTransactionType(bankPattern, subject, plainText);   // v1.1.61: the bank's own reading first
       const real = bankPattern.extractors && Object.keys(bankPattern.extractors).length &&
-        extractTransactionItems(bank, bankType, plainText).some(x => x && x.amount > 0);
+        extractTransactionItems(bank, bankType, plainText).some(x => x && (x.amount > 0 || x.unknown));   // v1.1.83: unknown → Unrecognized
       if (!real) {
         stats.nonTransactional++;
         Logger.log("Skipped non-transactional email: " + subject);
@@ -759,6 +764,14 @@ function parseEmailMessage(message, rawCustomRules, stats) {
     items.forEach(it => { it.merchant = fixStatusAsMerchant(it.merchant, subject, plainText); });   // v1.1.34
     const declinedRows = items.filter(it => it.declined).length;
     items = items.filter(it => !it.declined);
+    // v1.1.83: an extractor that recognizes its template but not what it says (a type not seen yet) never guesses
+    const unknown = items.find(it => it.unknown);
+    if (unknown) {
+      stats.amountNotFound++;
+      const snippet = plainText.substring(0, 700).replace(/\s+/g, ' ').trim();
+      Logger.log("Not read (" + unknown.unknown + ") | " + bank + " | " + subject);
+      return { items: [], status: 'failed', bank: bank, reason: unknown.unknown, snippet: snippet };
+    }
     if (items.length === 0 && declinedRows > 0) {
       stats.declined++;
       Logger.log("Skipped declined transaction (row-level status): " + subject);
@@ -1525,6 +1538,32 @@ function extractLAFISEIncomingTransactions(text) {
     own: !!(sender && holder && sameHolder(sender, holder)), context: 'incoming transfer' }];
 }
 
+/**
+ * v1.1.86: LAFISE app deposit ("<Nombre>, ¡Nuevo depósito! 💰", digital@notificaciones.lafise.com), HTML only like
+ * "¡Transferencia exitosa!". Real sample (values changed):
+ *   Acabas de recibir / DOP 1,000.00 / a tu cuenta LAFISE <n>. El envío fue de parte de <Sender> y el motivo fue
+ *   '<motivo>'. … De paso te dejamos tu número de referencia: <n>
+ * Before this it fell to the generic reader and was saved as a purchase with the merchant "tu cuenta 😃 Hola …".
+ * The sender is only a first name, so it is never taken as your own account (a Custom Rule does that).
+ */
+function extractLAFISEDepositTransactions(text) {
+  const flat = flatText(text);
+  const m = flat.match(/Acabas de recibir\s*(DOP|USD|RD\$|US\$)\s*([\d,]+(?:\.\d{1,2})?)\s*(?:a tu cuenta|$|\.)/i);
+  if (!m) return [];
+  const sender = ((flat.match(/El env[ií]o fue de parte de\s+(.+?)\s+y el motivo fue\b/i) || [])[1] || '').trim();
+  const motive = ((flat.match(/y el motivo fue\s+['‘’"“”]?(.*?)['‘’"“”]?\.?\s*(?:Ver m[aá]s|De paso|Si no reconoces|$)/i) || [])[1] || '').trim();
+  const ref = (flat.match(/n[úu]mero de referencia:?\s*(\d{4,})/i) || [])[1] || '';
+  const merchant = ((sender || 'LAFISE deposit') + (motive ? ' (' + motive + ')' : '')).substring(0, 80);
+  return [{ amount: Number(m[2].replace(/,/g, '')), currency: /USD|US\$/i.test(m[1]) ? 'USD' : 'DOP', merchant: merchant,
+    own: false, ref: ref ? 'IN:' + ref : '', context: 'deposit received' }];
+}
+
+/** LAFISE money received: Pagos al Instante (PagosAlInstanteMT103@), or the app's "¡Nuevo depósito!" (v1.1.86). */
+function extractLAFISEAnyIncoming(text) {
+  const instant = extractLAFISEIncomingTransactions(text);
+  return instant.length ? instant : extractLAFISEDepositTransactions(text);
+}
+
 /** A statement PDF (an attachment's blob) as text — read by the tracker itself (09_pdfText.gs), no Drive API.
  *  Apps Script gives the bytes signed (-128…127). */
 function statementPdfText(blob) {
@@ -1712,11 +1751,13 @@ function parseQIKCardStatement(text) {
 /** A card statement's rows (each with its kind: purchase, payment, cashback, refund) → the entries saved: every
  *  purchase (Transaction), the card payment (Card Payment), the cashback (Cashback) and a refund as a negative
  *  Transaction. The reference: the cut, the day, the kind (and the currency when it's not pesos, v1.1.79), the amount. */
-function cardStatementEntries(cut, rows, cashbackName) {
+function cardStatementEntries(cut, rows, cashbackName, keepNames) {
   const seen = {};
   return rows.map(r => {
     const type = r.kind === 'payment' ? 'Card Payment' : r.kind === 'cashback' ? 'Cashback' : 'Transaction';
-    const merchant = r.kind === 'payment' ? r.description : r.kind === 'cashback' ? cashbackName : cleanCardStatementMerchant(r.description);
+    // v1.1.85: keepNames — a statement without the region and country after the merchant (BANESCO): nothing to cut
+    const merchant = r.kind === 'payment' ? r.description : r.kind === 'cashback' ? cashbackName :
+      keepNames ? r.description : cleanCardStatementMerchant(r.description);
     const sign = r.kind === 'refund' ? -1 : 1;
     const key = r.day + ':' + { purchase: 'P', payment: 'Y', cashback: 'C', refund: 'R' }[r.kind] + (r.currency === 'DOP' ? '' : r.currency) +
       ':' + Math.round(r.amount * 100);
@@ -1792,6 +1833,75 @@ function parseLAFISECardStatement(text) {
   return out;
 }
 
+/**
+ * v1.1.85: BANESCO credit card statement ("Tus Finanzas — Estado de Tarjeta de Crédito", text of its PDF) →
+ * { cut, rows, entries, problems }, the same entries as QIK's and LAFISE's. Each row is
+ * "dd/mm/yyyy dd/mm/yyyy <referencia> <descripción> RD$<monto>", a credit in parentheses ("RD$(1,234.56)"); a description
+ * can go on to the next line ("Cashback Supermercado Y" / "Licor"). The section ends with "Total transacciones en RD$ …
+ * RD$<débitos> RD$<créditos>". The rows must add up to that line, to the summary ("Consumos/Débitos", "Pagos/Créditos")
+ * and to the balance chain (anterior + débitos − créditos = al corte), or nothing is taken. Credits: "Abono A Su Cuenta"
+ * (or "Pago …") is the card payment, "Cashback …" the cashback, any other a refund. Only one sample (pesos, no fees or
+ * interest): a row in dollars, or fees or interest in the summary, sends the statement to Unrecognized. Pure.
+ */
+const BANESCO_CARD_ROW_RE = /^(\d{2})\/(\d{2})\/(\d{4}) \d{2}\/\d{2}\/\d{4} (?:\d{3,} )?(.+?) (RD|US)\$\s?(\()?([\d,]+\.\d{2})\)?$/;
+const BANESCO_CARD_TOTAL_RE = /^Total transacciones en\b.*?\$\s?\(?([\d,]+\.\d{2})\)? (?:RD|US)?\$\s?\(?([\d,]+\.\d{2})\)?$/i;
+// a line that goes on with the description before it: a few words, no amount, not a heading or footer
+const BANESCO_CARD_CONTINUATION_RE = /^(?!Total\b|Banesco\b|www\.|Fecha\b|Moneda\b|Detalle\b|Tus\b|Estado\b|P[áa]gina\b)[^\d$*:]{1,30}$/i;
+function parseBanescoCardStatement(text) {
+  const lines = String(text || '').replace(/ /g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim());
+  const flat = lines.join(' ');
+  const out = { holder: '', currency: 'DOP', cut: '', rows: [], incoming: [], entries: [], problems: [] };
+  const num = s => Number(String(s).replace(/,/g, ''));
+  const field = label => { const m = flat.match(new RegExp(label + ':\\s*(?:RD\\$\\s?)?([\\d,]+\\.\\d{2})', 'i')); return m ? num(m[1]) : null; };
+  const cut = flat.match(/Fecha de Corte:\s*(\d{1,2})\/([a-z]{3})[a-z]*\/(\d{4})/i);
+  if (cut && SPANISH_MONTHS[cut[2].toLowerCase()]) {
+    out.cut = cut[3] + '-' + String(SPANISH_MONTHS[cut[2].toLowerCase()]).padStart(2, '0') + '-' + cut[1].padStart(2, '0');
+  }
+  let total = null, last = null;
+  lines.forEach(line => {
+    let m = line.match(BANESCO_CARD_TOTAL_RE);
+    if (m) { total = { debits: num(m[1]), credits: num(m[2]) }; last = null; return; }
+    m = line.match(BANESCO_CARD_ROW_RE);
+    if (m) {
+      const credit = !!m[6], description = m[4].trim();
+      last = { day: m[3] + '-' + m[2] + '-' + m[1], description: description, amount: num(m[7]), currency: m[5].toUpperCase() === 'US' ? 'USD' : 'DOP',
+        direction: credit ? 'credit' : 'debit' };
+      out.rows.push(last);
+      return;
+    }
+    if (last && line && BANESCO_CARD_CONTINUATION_RE.test(line)) last.description += ' ' + line;
+    last = null;   // only the line right after a row goes on with it
+  });
+  out.rows.forEach(r => {
+    r.kind = r.direction === 'debit' ? 'purchase' : /^Abono A Su Cuenta\b|^Pago\b/i.test(r.description) ? 'payment' :
+      /^Cashback\b/i.test(r.description) ? 'cashback' : 'refund';
+  });
+  const previous = field('Balance anterior'), closing = field('Balance al corte'), purchases = field('Consumos\\/D[ée]bitos'),
+    payments = field('Pagos\\/Cr[ée]ditos'), fees = field('Comisiones'), interest = field('Intereses del corte');
+  if (!out.cut) out.problems.push('the statement\'s cut date was not found');
+  if ([previous, closing, purchases, payments].some(x => x === null)) out.problems.push('the summary (balances, debits, credits) was not found');
+  if (!total) out.problems.push('the "Total transacciones" line was not found');
+  if (!out.rows.length) out.problems.push('no transactions found');
+  if (out.rows.some(r => r.currency !== 'DOP')) out.problems.push('a row in another currency (only RD$ statements are known)');
+  if (fees || interest) out.problems.push('fees or interest in the summary (not seen yet: how they are listed is not known)');
+  if (out.problems.length) return out;
+  const near = (a, b) => Math.abs(a - b) < 0.01;
+  const debits = +out.rows.filter(r => r.direction === 'debit').reduce((s, r) => s + r.amount, 0).toFixed(2);
+  const credits = +out.rows.filter(r => r.direction === 'credit').reduce((s, r) => s + r.amount, 0).toFixed(2);
+  [['the total line', total], ['the summary', { debits: purchases, credits: payments }]].forEach(([what, t]) => {
+    if (!near(debits, t.debits) || !near(credits, t.credits)) {
+      out.problems.push('rows add up to ' + debits.toFixed(2) + ' in debits and ' + credits.toFixed(2) + ' in credits, ' +
+        what + ' says ' + t.debits.toFixed(2) + ' and ' + t.credits.toFixed(2));
+    }
+  });
+  if (!near(previous + debits - credits, closing)) {
+    out.problems.push('the rows go from ' + previous.toFixed(2) + ' to ' + (previous + debits - credits).toFixed(2) + ', the statement says ' + closing.toFixed(2));
+  }
+  if (out.problems.length) return out;
+  out.entries = cardStatementEntries(out.cut, out.rows, 'BANESCO cashback (statement)', true);
+  return out;
+}
+
 /** A statement email: its PDF's incoming transfers as Incoming items (one per row, deduplicated per statement row).
  *  v1.1.72: or, when the reader gives `entries` (a card statement), each entry as the item it says. */
 function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
@@ -1861,7 +1971,12 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
 /** v1.1.55: a bank statement email (one this tracker reads: its bank has a statement reader and the subject matches). */
 function isStatementEmail(message) {
   const subject = message.getSubject() || '';
-  return Object.keys(BANK_PATTERNS).some(b => BANK_PATTERNS[b].statement && BANK_PATTERNS[b].statement.subject.test(subject));
+  return Object.keys(BANK_PATTERNS).some(b => !!bankStatementFor(BANK_PATTERNS[b], subject));
+}
+
+/** v1.1.85: the statement reader a bank's email subject calls for — its `statement` or its `cardStatement` — or null. */
+function bankStatementFor(bankPattern, subject) {
+  return [bankPattern.statement, bankPattern.cardStatement].find(s => s && s.subject.test(subject || '')) || null;
 }
 
 /* ======================================================================
@@ -1976,10 +2091,34 @@ function extractSCOTIABANKConsumoTransactions(text) {
  * data). Same approach as above: each reads the text flattened to single spaces.
  * ====================================================================== */
 
-/** LAFISE card purchases: the original template ("Comercio/Ciudad/País:"), or the second one below. */
+/** LAFISE card purchases: the original template ("Comercio/Ciudad/País:"), or the two below. */
 function extractLAFISEAnyConsumo(text) {
   const first = extractLAFISETransactions(text);
-  return first.length ? first : extractLAFISECardDetailTransactions(text);
+  if (first.length) return first;
+  const voucher = extractLAFISEVoucherTransactions(text);
+  return voucher.length ? voucher : extractLAFISECardDetailTransactions(text);
+}
+
+/**
+ * v1.1.83: LAFISE "Voucher Digital por Consumo" (notificaciones@bancolafise.com, Nov 2026). Its plain-text part is empty:
+ * it is read from the HTML (v1.1.66), one field per line —
+ *   Comercio: <merchant and city> Ciudad y Pais: <city> Fecha: dd/mm/yyyy hh:mm:ss Marca: Tarjeta: **** 1234
+ *   Autorización: … Referencia: <number> Tipo de Transacción: Compra Monto: DOP 2,345.67 (or a whole "DOP 875", v1.1.84)
+ * Before, no extractor knew it and the generic guess took "cia: <reference> Tipo de Transacción: Compra" as the merchant.
+ * Only "Compra" has been seen: another type (a refund, a reversal) is not guessed — the email goes to Unrecognized.
+ */
+function extractLAFISEVoucherTransactions(text) {
+  const flat = flatText(text);
+  // v1.1.84: the amount can come without decimals ("DOP 875"); v1.1.83 required ".dd" and the generic guess took over
+  const m = flat.match(/Comercio:\s*(.+?)\s*Ciudad y Pa[ií]s:.*?Monto:\s*(RD\$|US\$|DOP|USD|EUR)\s*(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)(?![\d.,]*\d)/i);
+  if (!m) return [];
+  const kind = ((m[0].match(/Tipo de Transacci[óo]n:\s*(.*?)\s*Monto:/i) || [])[1] || '').trim();
+  if (kind && !/^(Compra|Consumo)$/i.test(kind)) {
+    return [{ unknown: 'LAFISE voucher of type "' + kind.substring(0, 30) + '" (only "Compra" is read so far)', amount: 0 }];
+  }
+  const ref = (m[0].match(/Referencia:\s*(\d{6,})/i) || [])[1] || '';
+  return [{ amount: moneyNumber(m[3]), currency: moneyCurrency(m[2]), merchant: m[1].trim().substring(0, 50),
+    ref: ref ? 'CARD:' + ref : '', context: 'card purchase (voucher)' }];
 }
 
 /**

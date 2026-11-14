@@ -2,6 +2,106 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.86 (Nov 14, 2026) — LAFISE "¡Nuevo depósito!" read as money received
+- **Asked:** is LAFISE's app deposit email ("<Nombre>, ¡Nuevo depósito! 💰", from digital@notificaciones.lafise.com,
+  already searched) read? Read through the whole parser with the real email: **wrongly**. No LAFISE extractor knew the
+  template and LAFISE is not a strict bank, so the generic guess saved it as a **purchase** (spending) with the merchant
+  "tu cuenta 😃 Hola <name>, Acabas de recibir DOP". The amount was right.
+- **Read now:** the subject ("¡NUEVO DEPÓSITO!") makes it Incoming, and the LAFISE incoming reader tries the Pagos al
+  Instante template first and then this one (`extractLAFISEDepositTransactions`): the amount after "Acabas de recibir",
+  the sender and the motive ("<Sender> (<motive>)" as the merchant) and the reference (`LAFISE:IN:<n>`). Like
+  "¡Transferencia exitosa!", the plain-text part is empty and the HTML has no `<b>`, so Gmail adds no `*…*` marks.
+- **The sender is a first name only**, so a deposit is never taken as your own money by itself: a Custom Rule does that.
+- **Rows already saved as a purchase:** Recategorize reads the type from the subject, so the next run turns them into
+  Incoming (negative, no category). The merchant stays as it was saved; to get the sender, delete the row and run
+  *Monitor by Date Range* on its date.
+
+### v1.1.85 (Nov 13, 2026) — read the BANESCO credit card statement (PDF)
+- **Asked:** is the BANESCO card statement ("Estado de Cuenta Tarjeta Banesco", from estadodecuenta@, already searched)
+  read and compared with the alerts? Read through the whole parser with the real email: **no**. BANESCO only had the
+  savings statement's reader (subject "ESTADO DE CUENTA DE AHORROS"), so this email went on as an ordinary one, and its
+  "ESTADO DE CUENTA" made it a non-transactional email: filtered, silently.
+- **Read now:** a bank can have a second statement (`cardStatement`, next to `statement`; `bankStatementFor`). The PDF
+  is not encrypted. Each row is "transaction date, posting date, reference, description, RD$amount", a credit in
+  parentheses; a description can go on to the next line ("Cashback Supermercado Y" / "Licor"). The same entries as QIK's
+  and LAFISE's (v1.1.72): purchases, the card payment ("Abono A Su Cuenta", Exclude), the cashback rows and any refund.
+  A purchase already saved from its alert is not saved again (±3 days). The merchant is kept as written: BANESCO does
+  not glue a region and country to it, and the QIK/LAFISE cleaning would cut a name ending in "…dom".
+- **Checked three ways or nothing is taken:** the "Total transacciones" line, the summary (Consumos/Débitos,
+  Pagos/Créditos) and the balance chain (previous + debits − credits = closing). The real statement matched all three.
+  Only one sample (pesos, no fees or interest): a dollar row, or fees or interest in the summary, send it to Unrecognized.
+- **The card payment once:** a savings statement's debit "Pago Tdc" (`:STMT:OUT:`, v1.1.80) now counts as the notice of
+  a card payment when pairing a card statement's rows. Before, both were statement rows and never paired, so a payment
+  from the BANESCO savings account to the BANESCO card would have been saved twice.
+- **Tests:** the harness's `Utilities.parseDate` returned a Node `Date`, so `since instanceof Date` failed in
+  `reconcileRideReceipts` and a date-range run fell back to "35 days before today". A v1.1.67 test with October dates
+  began failing on Nov 13. It now returns a Date of the script's realm, as Apps Script does. The code was right.
+
+### v1.1.84 (Nov 12, 2026) — LAFISE voucher with a whole amount ("DOP 875")
+- **Reported:** three "Voucher Digital por Consumo" emails, grouped by Gmail in one thread, not read correctly. Read
+  through the whole parser with the real emails: the two in dollars ("USD 12.49", for example) read fine with v1.1.83
+  (the thread plays no part: every message of a thread is read); the third came as "Monto: DOP 875", without decimals.
+  The v1.1.83 extractor required two decimals, so it missed it and the generic guess saved "cia: <reference> Tipo de
+  Transacción: Compra Mont" as the merchant again.
+- **Fixed:** the voucher amount takes whole numbers, with or without thousands separators, and one or two decimals.
+  Rows already saved with the wrong merchant are not re-read on their own (the email counts as saved): delete them in
+  Transactions and run *Monitor by Date Range* on their dates.
+
+### v1.1.83 (Nov 11, 2026) — LAFISE's new purchase email, "Voucher Digital por Consumo"
+- **Reported:** LAFISE now sends card purchases in a third template, "Voucher Digital por Consumo" (from
+  notificaciones@bancolafise.com, already searched). Read through the whole parser with the real email: the amount was
+  right, but no LAFISE extractor knew its fields ("Comercio:" and "Ciudad y Pais:" on separate lines, the date before the
+  amount), so the generic guess took the merchant from the text after an "en" — "cia: <reference> Tipo de Transacción:
+  Compra Mont" — and the row was Unclassified.
+- **Read now:** its own extractor takes the Comercio line (merchant and city, as the first template), the amount with
+  its currency (DOP, USD, with or without thousands separators) and the Referencia as the row's reference. Its plain-text
+  part is empty, so it is read from the HTML (v1.1.66). The subject pins it as a purchase.
+- **Only "Compra" has been seen.** Another "Tipo de Transacción" (a refund, a reversal) is not guessed: the email goes to
+  Unrecognized with the type in the reason. For that, an extractor can now return an item marked `unknown`; the whole email
+  is then reported, never guessed, also when its footer reads like a security notice.
+
+### v1.1.82 (Nov 6, 2026) — Holdings: positions ordered by Weight
+- **Asked for:** the positions table ordered by Weight; it was ordered by cost basis, so a position that had grown or fallen
+  a lot stayed out of place. The order needs the market values, which only exist once GOOGLEFINANCE has loaded: the table is
+  built as before and, if the order differs, its rows are written again, largest first, with the values already read
+  (no second wait for prices). Formats are per column, so they stay put. Cash stays below the positions, with its own
+  Weight. Portfolio History's rows follow the same order. The order is set at each refresh; between refreshes the table does
+  not move with the live prices.
+
+### v1.1.81 (Nov 5, 2026) — Stock splits: a Split row in the Investment Ledger, and a possible split is no longer a −67% move
+- **Reported:** after SOXX's 3-for-1 split, the daily email listed SOXX at **−67.71%** among the biggest moves. The broker
+  (HAPI) had not updated the shares yet, and it does not email splits. What happened, from the real Portfolio History:
+  GOOGLEFINANCE's `changepct` on the first split session compares the new price with the close **before** the split
+  (−67.71% for a −3.1% day); the live price (about 1/3 of the last known one) failed the 50% sanity check, so the position
+  stayed at its last known price (no price recorded, value unchanged) — the day's change and the total were right
+  except for SOXX's real −3%, but the list of moves took the session change of a position without a price.
+- **Split, a new ledger type** (typed by hand): Quantity = new shares per old share (3 for 3-for-1, 0.1 for a 1-for-10
+  reverse split), dated the ex-date. The shares are multiplied, the cost kept; the last known price is divided (or the
+  live price would keep failing the sanity check); a Split on the same day as a buy applies first; a Snapshot after it
+  already has the new shares. A position without a live price is valued at the history's price divided by the splits
+  since (the old price × the new shares would have tripled it).
+- **A possible split is said, not counted:** Holdings' price source says "last known — possible 3-for-1 split" (or
+  "1-for-n reverse split") instead of "check symbol" when the live price is within 10% of 1/n of the last known one, and
+  the run summary asks for the Split row. In the daily email, a day change like 1/n without a Split row within 7 days
+  counts nowhere (not in the change, not in the moves) and is named with what to type; with the row, the split day's
+  change is put back in the new shares ((1 + change) × ratio − 1) and the day before's quantity and price are compared in
+  the new shares.
+- **A position without a price this time is no longer a "biggest move"** (it already counted nowhere in the change).
+- **IBKR: the collection server, and URLs in the log.** Reported the same day: "⚠️ Could not reach IBKR: DNS error:
+  https://gdcdyn.interactivebrokers.com/…/GetStatement?t=…&q=…&v=3". IBKR's answer to a request names the server to collect
+  the report from (here gdcdyn), and Google's servers could not resolve it. Now, when that server can't be reached, the
+  report is collected from the address the request went to (ndcdyn), and the stored request remembers it. Apps Script
+  quotes the whole URL in a network error: the token was masked, but the rest of the address reached the log — now only
+  the host does.
+- **A run after the close no longer erases a session from the email.** Reported Nov 6: the email said −US$85.32 (−0.32%)
+  and listed only ETHUSD, SHIBUSD and VWRA, on a session when the US stocks in the portfolio fell about US$540 (−2.28% in all,
+  from the Day change column). A run after the close of the 5th had replaced that day's 6 AM snapshot, so the 6 AM snapshot
+  of the 6th had the same prices, and an unchanged price reads as "no session" (the rule for weekends, v1.1.75). VWRA only
+  counted because London had opened. Now a later run of the same day keeps each stock's price and day change from the first
+  run; quantities, cash, balances and crypto follow the last run, and TOTAL adds up what is written. The new row stands when
+  the first had no price, or a split came between the runs. A first run of the day after the close still has the old
+  problem, and the Nov 5 snapshot already saved is not corrected.
+
 ### v1.1.80 (Nov 4, 2026) — Interactive Brokers (Flex Web Service) into the Investment Ledger; BANESCO's new transfer emails and statement debits; ✂️ Split Transaction
 - **Asked for:** tracking a new Interactive Brokers account (first deposit on Nov 2). IBKR's emails can't be the source:
   its "Deposit Activity Update" hides the amount ("A USD ****** Direct ACH Transfer deposit … was made available"). IBKR

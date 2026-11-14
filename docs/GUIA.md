@@ -183,6 +183,13 @@ repiten. "ABONO A SU CUENTA" es el pago a la tarjeta; "Reembolso en efectivo - D
 Administrativos de Crédito" (un cashback que el banco da a mano) son *Cashback*; "Purchase Returns" es un reembolso. Cada
 moneda debe cuadrar con su total y con el resumen de arriba del estado.
 
+**BANESCO, tarjeta de crédito** (desde v1.1.85): el estado "Estado de Cuenta Tarjeta Banesco" (el PDF de *Tus Finanzas*)
+funciona igual que el de QIK. "Abono A Su Cuenta" es el pago a la tarjeta y no se repite si ya está guardado por su aviso
+o como débito ("Pago Tdc") del estado de cuenta de ahorros; las filas "Cashback …" son *Cashback*. Las filas deben cuadrar
+con la línea "Total transacciones", con el resumen (Consumos/Débitos y Pagos/Créditos) y con el balance anterior y el
+balance al corte. Por ahora solo se conoce el estado en pesos sin comisiones ni intereses: uno en dólares, o con
+comisiones o intereses, aparece en Unrecognized sin tomar nada.
+
 ## 7. Inversiones
 
 ### HAPI: primeros pasos

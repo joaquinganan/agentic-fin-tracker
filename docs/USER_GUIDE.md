@@ -341,6 +341,13 @@ card payment; "Reembolso en efectivo - DESCUENTO CASHBACK …" and "Fondos Admin
 bank grants by hand) are *Cashback*; "Purchase Returns" is a refund. Each currency must add up to its total and to the
 summary at the top of the statement.
 
+BANESCO credit card (v1.1.85): the "Estado de Cuenta Tarjeta Banesco" statement (the *Tus Finanzas* PDF) works like
+QIK's. "Abono A Su Cuenta" is the card payment, not saved again when it is already saved from its notice or as a debit
+("Pago Tdc") of the savings statement; the "Cashback …" rows are *Cashback*. The rows must add up to the "Total
+transacciones" line, to the summary (Consumos/Débitos and Pagos/Créditos) and to the previous and closing balances. Only
+the pesos statement without fees or interest has been seen: one in dollars, or with fees or interest, shows in
+Unrecognized and nothing is taken.
+
 A category typed in Incoming Transfers or Bank Transfers applies at once (the Dashboard doesn't wait for the next
 update); each transfer counts in the month of its date. A transfer the tracker didn't see can be typed in an empty row
 of Incoming Transfers (received) or Bank Transfers (sent) — date (yyyy-mm-dd), bank (optional), from, category, amount (positive; DOP if no currency) — and

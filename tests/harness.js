@@ -50,7 +50,10 @@ function load(options) {
       parseDate(str, tz, fmt) {
         const m = String(str).match(/^(\d{4})-(\d{2})-(\d{2})$/);
         if (!m) throw new Error('Unparseable date: ' + str);
-        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        // v1.1.85: a Date of the script's realm, as in Apps Script — `since instanceof Date` (reconcileRideReceipts) was
+        // false with a Node Date, so a date-range run fell back to "35 days before today" and v167 began failing on Nov 13
+        const ScriptDate = vm.runInContext('Date', ctx);
+        return new ScriptDate(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
       }
     },
     SpreadsheetApp: { getActiveSpreadsheet: () => spreadsheet }

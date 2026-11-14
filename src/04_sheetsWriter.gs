@@ -569,7 +569,8 @@ function cardPairKey(bank, type, amount) { return String(bank) + '|' + type + '|
 function cardPairEntry(date, currency, amount, merchant, ref) {
   const cut = /:STMT:(\d{4})(\d{2})(\d{2}):/.exec(String(ref || ''));
   return { day: dayNumber(date), currency: currency || 'DOP', cents: Math.round(Math.abs(Number(amount)) * 100),
-    word: normalizedWords(merchant).find(w => w.length >= 3) || '', statement: isStatementRef(ref),
+    // v1.1.85: a savings statement's debit ("Pago Tdc", :STMT:OUT:) is the notice of a card payment, not a card statement's row
+    word: normalizedWords(merchant).find(w => w.length >= 3) || '', statement: isStatementRef(ref) && !isStatementOutRef(ref),
     cut: cut ? Date.UTC(Number(cut[1]), Number(cut[2]) - 1, Number(cut[3])) / 86400000 : NaN, paired: false };
 }
 function addCardEntry(index, key, entry) {

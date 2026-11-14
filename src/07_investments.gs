@@ -33,7 +33,9 @@ const INVESTMENT_ACCOUNTS_SHEET = 'Investment Accounts';
 const LEDGER_HEADERS = ['Date', 'Account', 'Type', 'Ticker', 'Quantity', 'Price', 'Amount', 'Fee', 'Currency', 'Source', 'Notes', 'Id'];
 const LG = { DATE: 0, ACCOUNT: 1, TYPE: 2, TICKER: 3, QTY: 4, PRICE: 5, AMOUNT: 6, FEE: 7, CURRENCY: 8, SOURCE: 9, NOTES: 10, ID: 11 };
 // v1.1.42: Notice — a broker said a deposit happened but not how much (HAPI's "Deposit Completed"); it moves nothing
-const LEDGER_TYPES = ['Buy', 'Sell', 'Dividend', 'Deposit', 'Withdrawal', 'Fee', 'Snapshot', 'Valuation', 'Notice'];
+// v1.1.81: Split — a stock split, typed by hand (brokers don't email them): Quantity = new shares per old share (3 for a
+// 3-for-1 split, 0.1 for a 1-for-10 reverse split), dated the first day the stock trades split (the ex-date)
+const LEDGER_TYPES = ['Buy', 'Sell', 'Dividend', 'Deposit', 'Withdrawal', 'Fee', 'Snapshot', 'Valuation', 'Notice', 'Split'];
 const ACCOUNTS_HEADERS = ['Account', 'Kind', 'Deposit keyword', 'Notes'];
 const DEFAULT_INVESTMENT_ACCOUNTS = [
   ['HAPI', 'Broker', 'OUROSR', "Orders and dividends come from HAPI's emails; deposits from bank transfers whose " +
@@ -171,6 +173,11 @@ function valueCryptoAtMidnight(historyValues, prices, countDay) {
 const USD_PRICE_FORMAT = '[<0.01]"US$"0.00000000;"US$"#,##0.00';
 // A live price this far from the last known one is treated as a wrong symbol (e.g. a ticker Google maps to another security)
 const PRICE_SANITY = 0.5;
+// v1.1.81: stock splits. A price (or a day's change) within 12% of 1/n of the one before, n a whole number from 2 to
+// SPLIT_MAX_RATIO, is read as a possible n-for-1 split; a Split row in the ledger this many days around confirms it.
+const SPLIT_TOLERANCE = 0.1;
+const SPLIT_MAX_RATIO = 50;
+const SPLIT_LEDGER_WINDOW_DAYS = 7;
 
 const invNumber = value => {
   if (typeof value === 'number') return value;
@@ -382,7 +389,8 @@ function computeHoldings(values, opts) {
   const undated = values.slice(1).filter(r => !r[LG.DATE] && String(r[LG.ACCOUNT]).trim() && r[LG.TYPE]).length;
   const rows = values.slice(1).filter(r => r[LG.DATE] && String(r[LG.ACCOUNT]).trim() && LEDGER_TYPES.indexOf(r[LG.TYPE]) !== -1)
     .map(r => ({ r: r, key: normalizeDateForCompare(r[LG.DATE]) }))
-    .sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+    // v1.1.81: on the same day a Split goes first — a buy on the ex-date is already in split shares and prices
+    .sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : (b.r[LG.TYPE] === 'Split') - (a.r[LG.TYPE] === 'Split'));
   const snapshotDay = {};
   rows.filter(x => x.r[LG.TYPE] === 'Snapshot').forEach(x => {
     const a = String(x.r[LG.ACCOUNT]).trim();
@@ -397,7 +405,7 @@ function computeHoldings(values, opts) {
   const warnings = [];
   if (undated) warnings.push(undated + ' Investment Ledger row(s) have no date and are not counted — add their date');
   const pos = (a, t) => positions[a + '|' + t] ||
-    (positions[a + '|' + t] = { account: a, ticker: t, qty: 0, cost: 0, realized: 0, dividends: 0, lastPrice: 0, lastPriceDay: '' });
+    (positions[a + '|' + t] = { account: a, ticker: t, qty: 0, cost: 0, realized: 0, dividends: 0, lastPrice: 0, lastPriceDay: '', splits: [] });
 
   rows.forEach(({ r, key }) => {
     const a = String(r[LG.ACCOUNT]).trim(), type = r[LG.TYPE], t = String(r[LG.TICKER] || '').toUpperCase().trim();
@@ -428,6 +436,18 @@ function computeHoldings(values, opts) {
       if (key !== snap) return;                  // only the account's latest snapshot is the base
       if (t === 'CASH') cash[a] = (cash[a] || 0) + amount;
       else { const x = pos(a, t); x.qty += q; x.cost += amount; }
+      return;
+    }
+    if (type === 'Split') {
+      // v1.1.81: more shares, same cost. A last known price from before the split is in old shares: divided too, or
+      // the live price would fail the sanity check against it (and the position would stay at its old price)
+      if (!t || !(q > 0)) { warnings.push(a + ' ' + (t || '(no ticker)') + ': split on ' + key + ' without a ratio — put new shares per old share in Quantity (3 for 3-for-1)'); return; }
+      const x = positions[a + '|' + t];
+      if (x && x.lastPrice > 0 && x.lastPriceDay < key) x.lastPrice /= q;   // its day stays: the sanity check's age is the trade's
+      if (snap && key <= snap) return;           // the snapshot already has the split shares
+      if (!x || x.qty <= 1e-9) { warnings.push(a + ' ' + t + ': split on ' + key + ' with no position'); return; }
+      x.qty *= q;
+      x.splits.push({ day: key, ratio: q });
       return;
     }
     if (snap && key <= snap) return;             // already inside the snapshot
@@ -513,10 +533,42 @@ function holdingPriceFormulas(ticker, lastPrice, opts) {
     return { price: '=IFERROR(' + live + ',' + last + ')', source: '=IF(ISERROR(' + live + '),"last known","live")' };
   }
   const off = 'ABS(' + live + '/' + last + '-1)>' + PRICE_SANITY;
+  // v1.1.81: a live price close to 1/n (or n×) of the last known one is most likely a split, not a wrong symbol —
+  // said in the source, so the run can ask for the Split row (see splitHintWarnings)
+  const down = last + '/' + live, up = live + '/' + last, tol = formulaNumber(SPLIT_TOLERANCE);
+  const why = 'IF(ABS(' + down + '/ROUND(' + down + ')-1)<=' + tol + ',"last known — possible "&ROUND(' + down + ')&"-for-1 split",' +
+    'IF(ABS(' + up + '/ROUND(' + up + ')-1)<=' + tol + ',"last known — possible 1-for-"&ROUND(' + up + ')&" reverse split",' +
+    '"last known — check symbol"))';
   return {
     price: '=IFERROR(IF(' + off + ',' + last + ',' + live + '),' + last + ')',
-    source: '=IFERROR(IF(' + off + ',"last known — check symbol","live"),"last known")'
+    source: '=IFERROR(IF(' + off + ',' + why + ',"live"),"last known")'
   };
+}
+
+/** The rows of the positions table (B–M), in h.positions' order, and each stock's Day change formula. */
+function writeHoldingPositions(sheet, h, prices, R) {
+  const posRows = h.positions.length ? h.positions.map((p, i) => {
+    const r = R.posFirst + i, f = holdingPriceFormulas(p.ticker, p.lastPrice, { lastPriceDay: p.lastPriceDay,
+      today: prices.today, fetched: (prices.fetched || {})[p.ticker], fetchedAt: prices.fetchedAt });
+    return [p.account, p.ticker, p.qty, '=F' + r + '/D' + r, p.cost, f.price, '=D' + r + '*G' + r, '=H' + r + '-F' + r,
+      '=IF(F' + r + '>0,I' + r + '/F' + r + ',"")', '=IF($H$' + R.posTotal + '>0,H' + r + '/$H$' + R.posTotal + ',"")', p.dividends, f.source];
+  }) : [['No positions yet — add a Snapshot to the Investment Ledger', '', '', '', '', '', '', '', '', '', '', '']];
+  sheet.getRange(R.posFirst, 2, posRows.length, posRows[0].length).setValues(posRows);
+  // v1.1.56: each stock's change in the last session, in a hidden helper column — the "biggest moves" of the daily report
+  h.positions.forEach((p, i) => {   // crypto has no session: left empty (its move comes from the history's prices)
+    const cell = sheet.getRange(R.posFirst + i, DAY_CHANGE_COL);
+    if (isCryptoPair(p.ticker)) cell.clearContent();
+    else cell.setFormula('=IFERROR(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","changepct")/100,"")');
+  });
+}
+
+/**
+ * v1.1.82: the positions' indexes, largest market value first (Weight is market value ÷ the total, so the same order).
+ * Ties keep their place; a value that isn't a number goes last. Pure.
+ */
+function positionOrderByValue(marketValues) {
+  const value = i => { const v = Number(marketValues[i]); return isFinite(v) ? v : -1; };
+  return marketValues.map((_, i) => i).sort((a, b) => value(b) - value(a) || a - b);
 }
 
 /**
@@ -591,21 +643,9 @@ function buildHoldingsSheet(h, prices) {
   section(R.posHead, 2, 13, '📊  Positions');
   const heads = ['Account', 'Ticker', 'Shares', 'Avg cost', 'Cost basis', 'Price', 'Market value', 'Unrealized P/L', 'P/L %', 'Weight', 'Dividends', 'Price source'];
   tableHead(R.posCols, 2, heads);
-  const posRows = h.positions.length ? h.positions.map((p, i) => {
-    const r = R.posFirst + i, f = holdingPriceFormulas(p.ticker, p.lastPrice, { lastPriceDay: p.lastPriceDay,
-      today: prices.today, fetched: (prices.fetched || {})[p.ticker], fetchedAt: prices.fetchedAt });
-    return [p.account, p.ticker, p.qty, '=F' + r + '/D' + r, p.cost, f.price, '=D' + r + '*G' + r, '=H' + r + '-F' + r,
-      '=IF(F' + r + '>0,I' + r + '/F' + r + ',"")', '=IF($H$' + R.posTotal + '>0,H' + r + '/$H$' + R.posTotal + ',"")', p.dividends, f.source];
-  }) : [['No positions yet — add a Snapshot to the Investment Ledger', '', '', '', '', '', '', '', '', '', '', '']];
-  sheet.getRange(R.posFirst, 2, posRows.length, heads.length).setValues(posRows);
-  // v1.1.56: each stock's change in the last session, in a hidden helper column — the "biggest moves" of the daily report
   sheet.getRange(1, DAY_CHANGE_COL, sheet.getMaxRows(), 1).clearContent();
-  if (h.positions.length) {
-    h.positions.forEach((p, i) => {   // crypto has no session: left empty (its move comes from the history's prices)
-      if (!isCryptoPair(p.ticker)) sheet.getRange(R.posFirst + i, DAY_CHANGE_COL).setFormula('=IFERROR(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","changepct")/100,"")');
-    });
-    sheet.hideColumns(DAY_CHANGE_COL);
-  }
+  writeHoldingPositions(sheet, h, prices, R);
+  if (h.positions.length) sheet.hideColumns(DAY_CHANGE_COL);
   if (nCash) {
     sheet.getRange(R.cashFirst, 2, nCash, heads.length).setValues(h.cash.map(c =>
       [c.account, 'Cash' + (c.estimated ? ' (≈)' : ''), '', '', c.amount, '', c.amount, '', '', '=IF($H$' + R.posTotal + '>0,H' +
@@ -702,7 +742,8 @@ function styleLedgerSheet(sheet) {
     .requireValueInList(LEDGER_TYPES, true).setAllowInvalid(false).build());
   const colours = { Buy: ['#E8F5E9', '#2E7D32'], Sell: ['#FDECEC', '#B91C1C'], Dividend: ['#F3E8FF', '#7E22CE'],
     Deposit: ['#EAF1FE', '#1D4ED8'], Withdrawal: ['#FFF4E5', '#B45309'], Fee: ['#F3F4F6', '#4B5563'],
-    Snapshot: ['#E0F2F1', '#00695C'], Valuation: ['#FEF9C3', '#854D0E'], Notice: ['#EEF2F7', '#475569'] };
+    Snapshot: ['#E0F2F1', '#00695C'], Valuation: ['#FEF9C3', '#854D0E'], Notice: ['#EEF2F7', '#475569'],
+    Split: ['#FCE7F3', '#9D174D'] };
   const sources = { email: ['#EAF1FE', '#1D4ED8'], bank: ['#E0F2F1', '#00695C'], manual: ['#F3F4F6', '#4B5563'] };
   const typeCol = sheet.getRange(2, LG.TYPE + 1, rows, 1), sourceCol = sheet.getRange(2, LG.SOURCE + 1, rows, 1);
   const rules = Object.keys(colours).map(t => SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(t)
@@ -800,20 +841,30 @@ function refreshHoldings() {
   const h = computeHoldings(ledger.getDataRange().getValues(), { usdRate: usdRate, year: new Date().getFullYear() });
   const now = new Date(), todayKey = normalizeDateForCompare(now);
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
-  const built = buildHoldingsSheet(h, { today: todayKey, fetched: fetched,
-    fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') });
+  const priceOpts = { today: todayKey, fetched: fetched, fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') };
+  const built = buildHoldingsSheet(h, priceOpts);
   // v1.1.32: read what GOOGLEFINANCE computed, record today's values, then the Performance block
   let marketValues = null, live = null, dayChange = null;
   if (h.positions.length) {
     SpreadsheetApp.flush();
     // v1.1.56: GOOGLEFINANCE loads after the formulas are written; read too soon, every stock fell back to its last known
     // (ledger) price — so the history kept the same prices day after day: no "biggest moves", stale daily changes
-    live = waitForLivePrices(built.sheet, built.rows.posFirst, h.positions.length);
+    const seen = {};
+    live = waitForLivePrices(built.sheet, built.rows.posFirst, h.positions.length, { out: seen });
+    splitHintWarnings(h.positions, seen.sources).forEach(w => { h.warnings.push(w); Logger.log('⚠️ ' + w); });   // v1.1.81
     marketValues = built.sheet.getRange(built.rows.posFirst, 8, h.positions.length, 1).getValues().map(r => r[0]);
     dayChange = built.sheet.getRange(built.rows.posFirst, DAY_CHANGE_COL, h.positions.length, 1).getValues().map(r => r[0]);
+    // v1.1.82: largest Weight first. The market values only exist once GOOGLEFINANCE has loaded, so the table is built first
+    // and its rows are written again if the order differs; the values read above are the ones recorded.
+    const order = positionOrderByValue(marketValues);
+    if (order.some((o, i) => o !== i)) {
+      const inOrder = list => order.map(i => list[i]);
+      h.positions = inOrder(h.positions); marketValues = inOrder(marketValues); dayChange = inOrder(dayChange); live = inOrder(live);
+      writeHoldingPositions(built.sheet, h, priceOpts, built.rows);
+    }
   }
   const valueRows = holdingsValueRows(h, marketValues, { fetched: fetched, usdRate: usdRate, live: live, dayChange: dayChange,
-    prevPrices: latestHistoryPrices(readHistory(), todayKey) });
+    prevPrices: splitAdjustedPrices(latestHistoryPrices(readHistory(), todayKey, true), h.positions) });
   recordPortfolioHistory(valueRows, todayKey);
   const current = {};
   valueRows.forEach(r => { current[r.account] = (current[r.account] || 0) + (Number(r.value) || 0); });
@@ -942,7 +993,32 @@ function holdingsValueRows(h, marketValues, opts) {
   return rows;
 }
 
-/** Writes today's rows (replacing any earlier run of the same day) and a TOTAL row. */
+/**
+ * v1.1.81: a later run of the same day keeps each stock's market data from the first run. Reported: a run after the close of
+ * the 5th replaced the 6 AM snapshot, the 6 AM snapshot of the 6th then had the same prices — which reads as "no session"
+ * (investmentsDailyBrief) — and the email counted the stocks as 0 on a day they fell. Quantities, cash, balances and crypto
+ * (no sessions) follow the last run. The new row stands when the first had no price, or a split came between the runs
+ * (the old price × the new shares would multiply the value). Pure.
+ */
+function keepFirstMarketData(valueRows, earlierRows) {
+  const first = {};
+  earlierRows.forEach(r => { first[r[1] + '|' + r[2]] = r; });
+  return valueRows.map(r => {
+    const e = first[r.account + '|' + r.ticker];
+    const price = e ? invNumber(e[4]) : 0;
+    if (!(price > 0) || !r.ticker || isCryptoPair(r.ticker)) return r;
+    const now = Number(r.price);
+    if (now > 0) {
+      const moved = now / price - 1;
+      if (Math.abs(moved) > PRICE_SANITY || splitRatioFromChange(moved) !== null) return r;
+    } else if (Number(r.qty) !== invNumber(e[3])) {
+      return r;
+    }
+    return Object.assign({}, r, { price: price, value: Number(r.qty) * price, dayChange: e[6] });
+  });
+}
+
+/** Writes today's rows (a later run of the same day replaces them, see keepFirstMarketData) and a TOTAL row. */
 function recordPortfolioHistory(valueRows, todayKey) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName(HISTORY_SHEET);
@@ -952,12 +1028,13 @@ function recordPortfolioHistory(valueRows, todayKey) {
   }
   const last = sheet.getLastRow();
   sheet.getRange(1, 1, 1, HISTORY_HEADERS.length).setValues([HISTORY_HEADERS]);   // v1.1.56: a history from before has 6 columns
-  const kept = last > 1 ? sheet.getRange(2, 1, last - 1, HISTORY_HEADERS.length).getValues()
-    .filter(r => r[0] && normalizeDateForCompare(r[0]) !== todayKey) : [];
+  const stored = last > 1 ? sheet.getRange(2, 1, last - 1, HISTORY_HEADERS.length).getValues().filter(r => r[0]) : [];
+  const kept = stored.filter(r => normalizeDateForCompare(r[0]) !== todayKey);
+  const rowsToday = keepFirstMarketData(valueRows, stored.filter(r => normalizeDateForCompare(r[0]) === todayKey));
   const parts = todayKey.split('-').map(Number);
   const day = new Date(parts[0], parts[1] - 1, parts[2], 12);
-  const total = valueRows.reduce((s, r) => s + (Number(r.value) || 0), 0);
-  const today = valueRows.map(r => [day, r.account, r.ticker, r.qty, r.price === '' ? '' : +Number(r.price).toPrecision(10), +Number(r.value).toFixed(2),
+  const total = rowsToday.reduce((s, r) => s + (Number(r.value) || 0), 0);
+  const today = rowsToday.map(r => [day, r.account, r.ticker, r.qty, r.price === '' ? '' : +Number(r.price).toPrecision(10), +Number(r.value).toFixed(2),
     r.dayChange === '' || r.dayChange === undefined ? '' : +Number(r.dayChange).toPrecision(6)])
     .concat([[day, HISTORY_TOTAL, '', '', '', +total.toFixed(2), '']]);
   const all = today.concat(kept);
@@ -1109,6 +1186,56 @@ function computeReturns(ledgerValues, currentValues, opts) {
   return { accounts: list, total: total };
 }
 
+/** v1.1.81: n when a change looks like an n-for-1 split (1/n for a 1-for-n reverse split), else null. Pure. */
+function splitRatioFromChange(change) {
+  const x = 1 + Number(change);
+  if (change === '' || change === null || !isFinite(x) || x <= 0) return null;
+  if (x < 1) {
+    const n = Math.round(1 / x);
+    return n >= 2 && n <= SPLIT_MAX_RATIO && Math.abs(x * n - 1) <= SPLIT_TOLERANCE ? n : null;
+  }
+  const n = Math.round(x);
+  return n >= 2 && n <= SPLIT_MAX_RATIO && Math.abs(x / n - 1) <= SPLIT_TOLERANCE ? 1 / n : null;
+}
+
+/** v1.1.81: "3-for-1" / "1-for-10 reverse" — a split ratio (new shares per old share) in words. */
+function splitRatioLabel(ratio) {
+  return ratio >= 1 ? +ratio.toFixed(4) + '-for-1' : '1-for-' + +(1 / ratio).toFixed(4) + ' reverse';
+}
+
+/** v1.1.81: the ledger's Split rows by "account|TICKER": [{ day, ratio }]. Pure. */
+function ledgerSplits(ledgerValues) {
+  const out = {};
+  ledgerValues.slice(1).forEach(r => {
+    if (!r[LG.DATE] || r[LG.TYPE] !== 'Split' || !(invNumber(r[LG.QTY]) > 0)) return;
+    const k = String(r[LG.ACCOUNT]).trim() + '|' + String(r[LG.TICKER] || '').toUpperCase().trim();
+    (out[k] = out[k] || []).push({ day: normalizeDateForCompare(r[LG.DATE]), ratio: invNumber(r[LG.QTY]) });
+  });
+  return out;
+}
+
+/** v1.1.81: the product of the splits dated within SPLIT_LEDGER_WINDOW_DAYS of `day`, or null when there are none. Pure. */
+function splitRatioNear(splits, day) {
+  const near = (splits || []).filter(s => Math.abs(daysBetween(s.day, day)) <= SPLIT_LEDGER_WINDOW_DAYS);
+  return near.length ? near.reduce((p, s) => p * s.ratio, 1) : null;
+}
+
+/**
+ * v1.1.81: a stock's day change on the day of its split. GOOGLEFINANCE's "changepct" compares the first split price with
+ * the close before the split (SOXX's 3-for-1: −67.71% for a −3.1% day). With a Split row near that day the change is
+ * put back in the new shares ((1 + change) × ratio − 1); without one, a change like 1/n is a possible split: not a
+ * real move, so it counts nowhere until the Split row says so. Returns { change } or { possible: ratio }. Pure.
+ */
+function splitDayChange(change, splitRatio) {
+  if (splitRatio && splitRatio !== 1) {
+    const adjusted = (1 + change) * splitRatio - 1;
+    if (Math.abs(adjusted) < Math.abs(change) && Math.abs(adjusted) <= 0.25) return { change: adjusted };
+    return { change: change };
+  }
+  const possible = splitRatioFromChange(change);
+  return possible ? { possible: possible } : { change: change };
+}
+
 /**
  * What the daily email shows: today's total vs the previous recorded day, the gain in
  * between without deposits, and the positions whose price moved most. Pure.
@@ -1131,8 +1258,19 @@ function investmentsDailyBrief(historyValues, ledgerValues, opts) {
     change: null, changePct: null, deposits: 0, movers: [], added: [], returns: opts.returns || null,
     // v1.1.56: positions that had no live price at the update (recorded without a price)
     stale: rows.filter(r => r.day === today && r.account !== HISTORY_TOTAL && r.ticker && r.ticker !== 'CASH' && !(r.price > 0) && r.value > 0).length };
-  // v1.1.56: the market's own change of the last session — so a Monday shows Friday's moves instead of nothing
-  const session = rows.filter(r => r.day === today && r.dayChange !== null && isFinite(r.dayChange))
+  // v1.1.81: splits — a Split row puts the split day's change back in the new shares; a change like 1/n without one is
+  // a possible split, left out of the change and the moves and named in the email
+  const splits = ledgerSplits(ledgerValues);
+  const splitNear = r => isCryptoPair(r.ticker) ? null : splitRatioNear(splits[r.account + '|' + r.ticker], today);
+  brief.possibleSplits = [];
+  rows.filter(r => r.day === today && r.dayChange !== null && isFinite(r.dayChange) && !isCryptoPair(r.ticker)).forEach(r => {
+    const s = splitDayChange(r.dayChange, splitNear(r));
+    if (s.possible) { brief.possibleSplits.push({ account: r.account, ticker: r.ticker, ratio: s.possible, change: r.dayChange }); r.dayChange = null; r.possibleSplit = true; }
+    else r.dayChange = s.change;
+  });
+  // v1.1.56: the market's own change of the last session — so a Monday shows Friday's moves instead of nothing.
+  // v1.1.81: only positions with a price this time (SOXX, held at its last known price after its split, was listed at −67.71%)
+  const session = rows.filter(r => r.day === today && r.dayChange !== null && isFinite(r.dayChange) && r.price > 0)
     .map(r => ({ ticker: r.ticker, account: r.account, change: r.dayChange, session: true }));
   if (prev) {
     // v1.1.37: compared account by account. An account added to the tracker since the previous day (a fund's first
@@ -1158,15 +1296,21 @@ function investmentsDailyBrief(historyValues, ledgerValues, opts) {
     const latest = {};
     rows.filter(r => r.day === today).forEach(r => { latest[r.account + '|' + r.ticker] = r; });
     const balanceAccounts = {};
+    const prevPrice = {};   // v1.1.81: in today's shares — a split since the day before divides it
     let change = 0;
     rows.filter(r => r.day === prev && common.indexOf(r.account) !== -1).forEach(r => {
       if (!r.ticker) { balanceAccounts[r.account] = true; return; }
       const n = latest[r.account + '|' + r.ticker];
-      if (!n || !(n.price > 0)) return;   // cash has no price
+      // v1.1.81: the Split row reached Holdings between the two snapshots when the quantity grew by its ratio
+      const f = n ? splitNear(r) : null;
+      const split = f && r.qty > 0 && Math.abs(n.qty / (r.qty * f) - 1) < 1e-4 ? f : 1;
+      const qty = r.qty * split, price = r.price / split;
+      if (r.price > 0) prevPrice[r.account + '|' + r.ticker] = price;
+      if (!n || !(n.price > 0) || n.possibleSplit) return;   // cash has no price; a possible split counts nowhere
       if (!isCryptoPair(r.ticker) && n.dayChange !== null && isFinite(n.dayChange)) {
-        if (n.price !== r.price) change += r.qty * (n.price - n.price / (1 + n.dayChange));
+        if (n.price !== price) change += qty * (n.price - n.price / (1 + n.dayChange));
       } else if (r.price > 0) {
-        change += r.qty * (n.price - r.price);
+        change += qty * (n.price - price);
       }
     });
     rows.filter(r => !r.ticker && r.account !== HISTORY_TOTAL && balanceAccounts[r.account] && (r.day === today || r.day === prev))
@@ -1185,11 +1329,9 @@ function investmentsDailyBrief(historyValues, ledgerValues, opts) {
     const after = common.reduce((t, a) => t + now[a], 0), before = after - change - brief.deposits;
     brief.change = change;
     brief.changePct = before > 0 ? change / before : null;
-    const prevPrice = {};
-    rows.filter(r => r.day === prev && r.price > 0).forEach(r => { prevPrice[r.account + '|' + r.ticker] = r.price; });
     const bySession = {};
     session.forEach(m => { bySession[m.account + '|' + m.ticker] = true; });
-    const byPrice = rows.filter(r => r.day === today && r.price > 0 && prevPrice[r.account + '|' + r.ticker] > 0 && !bySession[r.account + '|' + r.ticker])
+    const byPrice = rows.filter(r => r.day === today && r.price > 0 && prevPrice[r.account + '|' + r.ticker] > 0 && !bySession[r.account + '|' + r.ticker] && !r.possibleSplit)
       .map(r => ({ ticker: r.ticker, account: r.account, change: r.price / prevPrice[r.account + '|' + r.ticker] - 1 }));
     // v1.1.75: a stock's session is a move of this day only if its price moved since the snapshot before, as in the
     // change above. Reported: the email of Sunday the 25th ("23 → 24 Oct", a Saturday) listed Friday's session moves
@@ -1789,11 +1931,12 @@ function waitForLivePrices(sheet, firstRow, count, opts) {
     pending = now;
   }
   if (pending) Logger.log('Holdings: ' + pending + ' position(s) without a live price after ' + Math.round((clock() - started) / 1000) + ' s');
+  if (opts.out) opts.out.sources = sources;   // v1.1.81: the Price source texts (a possible split is said there)
   return sources.map(isLive);
 }
 
-/** The latest price the history has for each account|ticker, from days before `beforeKey`. */
-function latestHistoryPrices(historyValues, beforeKey) {
+/** The latest price the history has for each account|ticker, from days before `beforeKey` ({ day, price } with withDay). */
+function latestHistoryPrices(historyValues, beforeKey, withDay) {
   const best = {};
   historyValues.slice(1).forEach(r => {
     if (!r[0] || !(invNumber(r[4]) > 0)) return;
@@ -1801,7 +1944,41 @@ function latestHistoryPrices(historyValues, beforeKey) {
     if (day >= beforeKey) return;
     if (!best[key] || best[key].day < day) best[key] = { day: day, price: invNumber(r[4]) };
   });
+  if (withDay) return best;
   const out = {};
   Object.keys(best).forEach(k => { out[k] = best[k].price; });
+  return out;
+}
+
+/**
+ * v1.1.81: the history's latest prices in today's shares — divided by the ratio of each split the position took on or after
+ * that price's day (a snapshot holds the close of the day before, so the ex-date's snapshot is still in old shares).
+ * A position without a live price is valued at that price × today's quantity (holdingsValueRows):
+ * after a 3-for-1 split, the old price × the new quantity tripled its value. Pure.
+ */
+function splitAdjustedPrices(latestWithDay, positions) {
+  const splits = {};
+  (positions || []).forEach(p => { if (p.splits && p.splits.length) splits[p.account + '|' + p.ticker] = p.splits; });
+  const out = {};
+  Object.keys(latestWithDay).forEach(k => {
+    const b = latestWithDay[k];
+    out[k] = (splits[k] || []).filter(s => s.day >= b.day).reduce((price, s) => price / s.ratio, b.price);
+  });
+  return out;
+}
+
+/**
+ * v1.1.81: a warning for each position whose live price was set aside as about 1/n of its last known one (the Price
+ * source says "possible … split") — until its Split row is in the ledger it stays at its old price. Pure.
+ */
+function splitHintWarnings(positions, sources) {
+  const out = [];
+  (positions || []).forEach((p, i) => {
+    const m = /^last known — possible (\S+) (reverse )?split$/.exec(String((sources || [])[i] || ''));
+    if (!m) return;
+    const ratio = m[2] ? String(+(1 / Number(m[1].replace(/^1-for-/, ''))).toFixed(6)) : m[1].replace(/-for-1$/, '');
+    out.push(p.account + ' ' + p.ticker + ': its price looks like a ' + m[1] + (m[2] ? ' reverse' : '') + ' split — add a Split row to ' +
+      'the Investment Ledger (Quantity ' + ratio + ', dated the split day); until then it stays at its last known price');
+  });
   return out;
 }

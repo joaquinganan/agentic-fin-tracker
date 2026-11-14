@@ -697,8 +697,17 @@ function buildDailySummaryEmail(s, opts) {
     } else if (iv.stocksClosed) {
       inner += '<div style="font-size:12px;color:' + EK.muted + ';margin-top:8px">Stocks unchanged (no market session).</div>';
     }
+    // v1.1.81: a change like 1/n with no Split row in the ledger — left out of the change and the moves, and said
+    const splitLines = (iv.possibleSplits || []).map(p => p.ticker + ' (' + p.account + '): ' + summarySignedPctFine(p.change) +
+      ' looks like a ' + splitRatioLabel(p.ratio) + ' split, not a market move — left out of the change. Add a Split row to the ' +
+      'Investment Ledger (Quantity ' + +p.ratio.toFixed(6) + ', dated the split day).');
+    if (splitLines.length) {
+      inner += '<div style="font-size:12px;color:' + ekTone('warn').fg + ';background:' + ekTone('warn').bg +
+        ';border-radius:8px;padding:9px 12px;margin-top:8px">' + splitLines.map(summaryEscape).join('<br>') + '</div>';
+    }
     rows.push(ekSection('Investments', inner));
     T.push('', 'Investments: ' + summaryUsd(iv.total) + (iv.change !== null ? ' (' + summarySignedUsd(iv.change) + ', ' + since + ')' : ''));
+    splitLines.forEach(l => T.push('  ⚠️ ' + l));
   }
 
   // ---- data health (always)

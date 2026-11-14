@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.80** (4 de noviembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.86** (14 de noviembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -23,12 +23,12 @@
 Un sistema en **Google Apps Script** pegado a una hoja de Google Sheets. Lee las alertas bancarias de Gmail (bancos
 dominicanos), registra cada consumo y transferencia en la hoja **Transactions**, categoriza, arma un **Dashboard**, y
 envía un resumen diario y otro mensual por correo. También lleva inversiones (órdenes y dividendos de HAPI desde sus
-correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco, QIK y LAFISE) y tiene un panel **📘 Start here** que
+correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK y LAFISE) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.80)
+## 2. Estado actual (v1.1.86)
 
-- **433 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **474 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -55,8 +55,8 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 
 | Banco | Qué lee | Remitente |
 |---|---|---|
-| LAFISE | Consumos (dos plantillas), pagos de tarjeta, transferencias enviadas (app —"¡Transferencia exitosa!", solo HTML; "entre tus cuentas", Exclude— y "Aviso de transferencia en banco local" de la banca en línea: los fallidos se descartan; a una cuenta propia, Exclude), transferencias entrantes (Pagos al Instante), **estado de cuenta de la tarjeta en PDF** (dólares y pesos; lo ya guardado por su alerta no se repite, como en QIK; v1.1.79) | bancolafise.com, digital@ y bancanet@notificaciones.lafise.com, notificacioneslafisedo@lafise.com.do, PagosAlInstanteMT103@lafise.com, info@lafise.com.do (solo el estado de cuenta) |
-| BANESCO | Consumos, transferencias enviadas y recibidas (el correo no nombra al remitente, solo su banco), **estado de cuenta de ahorros en PDF** (todos los créditos y, desde v1.1.80, todos los débitos —el impuesto de 0.15 % en una fila por mes—; uno ya avisado por correo o escrito en Bank Transfers / Incoming Transfers no se guarda otra vez, v1.1.66/v1.1.80; formato de sept. 2026 con `RD$` en cada monto, v1.1.68); plantilla nueva de transferencias desde `canalesdigitales@` ("Hola <nombre> - Transferencia enviada", la moneda después del monto, v1.1.80) | notificaciones@banesco.com.do, estadodecuenta@banesco.com.do, canalesdigitales@banesco.com.do (solo asuntos con "transferencia") |
+| LAFISE | Consumos (tres plantillas; la tercera, "Voucher Digital por Consumo", solo HTML, v1.1.83), pagos de tarjeta, transferencias enviadas (app —"¡Transferencia exitosa!", solo HTML; "entre tus cuentas", Exclude— y "Aviso de transferencia en banco local" de la banca en línea: los fallidos se descartan; a una cuenta propia, Exclude), transferencias entrantes (Pagos al Instante, y "¡Nuevo depósito!" de la app —solo HTML; quién envía es solo un nombre, nunca se toma como propio—, v1.1.86), **estado de cuenta de la tarjeta en PDF** (dólares y pesos; lo ya guardado por su alerta no se repite, como en QIK; v1.1.79) | bancolafise.com, digital@ y bancanet@notificaciones.lafise.com, notificacioneslafisedo@lafise.com.do, PagosAlInstanteMT103@lafise.com, info@lafise.com.do (solo el estado de cuenta) |
+| BANESCO | Consumos, transferencias enviadas y recibidas (el correo no nombra al remitente, solo su banco), **estado de cuenta de ahorros en PDF** (todos los créditos y, desde v1.1.80, todos los débitos —el impuesto de 0.15 % en una fila por mes—; uno ya avisado por correo o escrito en Bank Transfers / Incoming Transfers no se guarda otra vez, v1.1.66/v1.1.80; formato de sept. 2026 con `RD$` en cada monto, v1.1.68), **estado de cuenta de la tarjeta en PDF** ("Estado de Cuenta Tarjeta Banesco", `cardStatement`; lo ya guardado por su alerta no se repite, como en QIK; v1.1.85); plantilla nueva de transferencias desde `canalesdigitales@` ("Hola <nombre> - Transferencia enviada", la moneda después del monto, v1.1.80) | notificaciones@banesco.com.do, estadodecuenta@banesco.com.do, canalesdigitales@banesco.com.do (solo asuntos con "transferencia") |
 | BHD | Consumos (tabla con varias filas; "Denegada- …" se filtra como rechazada, v1.1.69), transferencias | bhd.com.do |
 | POPULAR | Consumos (el comercio puede caer en la línea siguiente a la fecha: el texto se corta a ~76 columnas; v1.1.71), Código Cash | popularenlinea.com |
 | BDI | Consumos (tabla, solo filas APROBADA), transferencias interbancarias enviadas ("[Salida]") y recibidas ("Recibida"), pago de tarjeta desde la cuenta (también el comprobante "BDI Online", en columnas, v1.1.69), transferencia a otra cuenta BDI ("BDI Digital: Comprobante de Transacción", a menudo un cambio de moneda; v1.1.70) | bdi.com.do |
@@ -193,6 +193,9 @@ git push
   hoja. Una vez, filas pegadas desde Excel quedaron sin fecha en una corrida que además murió por tiempo, y **no se
   pudo reproducir**. Quedó una verificación posterior al guardado que corrige la fecha y deja en el registro la línea
   "⚠️ … please report this line". Si aparece, investigar con esa evidencia.
+- **Fechas en el harness de pruebas:** el script corre en otro *realm* de V8; un `Date` creado en Node no pasa
+  `instanceof Date` dentro del script. Los stubs que devuelven fechas deben crearlas con el `Date` del contexto (v1.1.85:
+  `Utilities.parseDate` no lo hacía y una prueba de v1.1.67 empezó a fallar sola al pasar 35 días).
 - **Pruebas en Windows:** desde v1.1.66, `.gitattributes` fija LF en todo el repo, como en CI. Antes, con
   `core.autocrlf=true`, el checkout quedaba en CRLF y fallaban pruebas que buscan `\n` en un fixture y `bundle:check`.
   Un checkout anterior a ese cambio sigue en CRLF hasta renovarlo (`git rm -r --cached -q .` y `git reset --hard`, con
@@ -240,12 +243,26 @@ git push
 - **PDF protegidos con contraseña** (algunos bancos usan la cédula): hoy se detectan y aparecen en Unrecognized como
   *password-protected*. La cédula se guardaría en las propiedades privadas del script, **nunca** en la hoja, los
   registros ni el repo.
+- **Estado de cuenta de la tarjeta BANESCO (v1.1.85):** una sola muestra (SuperCashback Visa, en pesos, sin comisiones
+  ni intereses). Un banco puede tener dos estados: `statement` (ahorros) y `cardStatement` (tarjeta); `bankStatementFor`
+  elige por el asunto. Se exige que cuadren la línea "Total transacciones", el resumen y la cadena de balances. Una fila en
+  US$, o comisiones o intereses distintos de 0 en el resumen, mandan el estado a Unrecognized: con esa muestra, ver cómo
+  se listan y en qué total cuentan. El pago "Abono A Su Cuenta" se empareja con el débito "Pago Tdc" del estado de ahorros
+  (`:STMT:OUT:` cuenta como aviso en `cardPairEntry`); un pago hecho desde **otro** banco puede quedar dos veces en
+  "💳 Credit card payments" (como en QIK), sin tocar el gasto. No se sabe si Banesco avisa el cashback por correo.
 - **Estado de cuenta de la tarjeta LAFISE (v1.1.79):** una sola muestra (Mastercard Clásica). En pesos, el balance
   anterior (0.00) no cierra con el balance al corte, aunque las filas cuadran con los dos totales (la línea "Total
   transacciones" y el resumen de arriba). Por eso no se exige la cadena de balances; con otro estado se puede revisar
   si el "0.00" era un saldo a favor. "Fondos Administrativos de Crédito" fue un cashback que el banco dio a mano; si
   aparece con otro sentido, cambiarlo en `parseLAFISECardStatement`. Falta ver un estado de la Visa Gold (se supone el
   mismo formato) y un pago a la tarjeta en pesos (hoy se reconoce "ABONO A SU CUENTA" o "PAGO…").
+- **LAFISE "Voucher Digital por Consumo" (v1.1.83):** muestras solo de "Compra" (en DOP y en USD, la parte de texto
+  vacía); el monto puede venir sin decimales ("DOP 875", v1.1.84). Gmail agrupa estos correos en un hilo (mismo asunto):
+  no importa, se lee cada mensaje. Otro tipo (devolución, reverso) va a Unrecognized con el tipo en el motivo (un extractor puede devolver
+  un elemento `unknown`): con su `.eml`, decidir cómo leerlo. No se sabe si LAFISE manda también la alerta vieja de la
+  misma compra; si se ven dos filas iguales, compararlas (la del voucher lleva `LAFISE:CARD:<referencia>`). Los
+  vouchers guardados con el comercio falso antes de v1.1.84 no se releen solos: borrar la fila y correr *Monitor by Date
+  Range* en su fecha.
 - **BANESCO, plantilla nueva de transferencias (v1.1.80):** desde `canalesdigitales@banesco.com.do`, asunto "Hola <nombre> -
   Transferencia enviada" y "Monto: 12,345.67DOP" (moneda después). Hay muestra solo de la **enviada** a un tercero. La
   **recibida** ("- Transferencia recibida") se lee con el lector de la vieja y el asunto la marca como ingreso; falta su
@@ -266,6 +283,11 @@ git push
   v1.1.62) y la misma en el estado de cuenta se guardaban ambas. Desde v1.1.66 se emparejan (banco, moneda, monto, ±5
   días, `STATEMENT_MATCH_DAYS`), pero los pares ya guardados no se borran: buscar en Incoming Transfers filas iguales
   de BANESCO ("Transferencia recibida desde …" y la del estado de cuenta) y borrar la del estado en Transactions.
+- **LAFISE "¡Nuevo depósito!" (v1.1.86):** una sola muestra (DOP, de un tercero por QR). Quién envía viene solo con
+  el primer nombre, así que nunca se toma como propio (una Custom Rule lo vuelve Exclude). Falta ver si LAFISE manda
+  también este correo al pasar dinero **entre cuentas propias** (junto con "¡Transferencia exitosa!"): si se ven las dos
+  filas, ver si la referencia coincide (hoy la del depósito es `LAFISE:IN:<n>`, la de la transferencia `LAFISE:<n>`) y
+  emparejarlas. Las filas guardadas antes como compra las corrige Recategorize (tipo y signo; el comercio no).
 - **LAFISE "¡Transferencia exitosa!" a un tercero:** solo hay muestra entre cuentas propias. Con un `.eml` a otra
   persona, ver si nombra al beneficiario (hoy se guarda como "LAFISE Transfer (ref: …)").
 - **Confirmar en Apps Script real** que `getPlainBody()` devuelve vacío para la transferencia de la app de LAFISE (la
@@ -345,7 +367,7 @@ git push
   el tracker (una corrida a media tarde reemplazó la foto del día y el correo dio pérdida en un día de ganancia clara) ni los
   depósitos. Límites: una acción comprada ese día suma 0 su primer día; si la foto más reciente es de media sesión (un
   *Send Daily Summary Now* después de correr a mano en horario de bolsa), muestra la sesión en curso; un resumen
-  programado antes de la corrida de las 6 AM usa la foto del día anterior. Por confirmar en Apps Script real que
+  programado antes de la corrida de las 6 AM usa la foto del día anterior. Desde v1.1.81, una corrida posterior del mismo día conserva el precio y el *Day change* de las acciones de la primera foto (`keepFirstMarketData`) y actualiza cantidades, efectivo, saldos y cripto: una corrida después del cierre del 5 borró esa sesión del correo del 6 (−US$85 en vez de ~−US$625). Límite: si la **primera** corrida del día es después del cierre, la foto siguiente tiene los mismos precios y esa sesión cuenta 0 (se arreglaría guardando `tradetime`). **Por revisar:** la foto del 4 nov. traía *Day change* 0 en todas las acciones de EE. UU.; si fue de una corrida de las 6 AM, `changepct` no siempre da la sesión anterior a esa hora y ese día cuenta 0 aunque el precio cambie. Por confirmar en Apps Script real que
   `UrlFetchApp` recibe las velas (en Node sí) y que *Day change* (`changepct`) a las 6 AM es el de la sesión anterior
   (lo indican los datos reales: TSLA da el mismo cierre del 20 desde la foto del 21 y la del 22).
 - **Corrida de las 6 AM cortada a los 6 minutos (v1.1.76):** el 26 de oct. guardar 3 filas tardó 105 s y recategorize
@@ -361,7 +383,18 @@ git push
   corrida (`widthsResetByStyle`: Investment Ledger, Portfolio History, Investment Accounts) reciben los anchos ajustados
   sin leer nada; una prueba compara esa lista con lo que hacen los estilos. Un ancho puesto a mano se respeta. Resultado
   real (4 nov.): column widths 55 s → 7 s; recategorize a mano ~31 s (la corrida de las 6 AM gastó 167 s ese día). Lección:
-  en Apps Script, contar llamadas a Sheets antes de suponer qué es lento.
+  en Apps Script, contar llamadas a Sheets antes de suponer qué es lento. Corrida de las 6 AM del 5 nov.: **2 min 19 s**
+  en total (recategorize 53 s, column widths 9 s, nada dejado para la siguiente).
+- **Splits de acciones (v1.1.81):** HAPI no avisa los splits por correo y tarda en actualizar las acciones. El primer día
+  después de un split, el `changepct` de GOOGLEFINANCE compara con el cierre de antes (SOXX 3 por 1, nov. 2026: −67.71 %
+  por un día de −3.1 %), y el precio en vivo (~1/3) no pasa la verificación de 50 %: la posición queda a su último
+  precio. Se registra con una fila **Split** en el Investment Ledger (Quantity = acciones nuevas por cada vieja, fecha =
+  ex-date, el primer día que cotiza dividida). Sin la fila, Holdings dice "possible n-for-1 split" en Price source, el
+  resumen de la corrida pide la fila y el correo diario deja la acción fuera del cambio y de la lista. Cuando HAPI
+  actualice, una foto de posiciones (Snapshot) posterior ya trae las acciones nuevas y la fila Split anterior no se
+  aplica dos veces. **Por confirmar en Apps Script real:** que la fórmula de Price source muestre "possible 3-for-1
+  split" y que, con la fila, SOXX pase a *live*. IBKR reporta los splits como *Corporate Actions*, que todavía no se leen
+  (la comparación con Open Positions avisaría la diferencia de acciones).
 - **Cashback por categorías** (topes, mínimos, días): el catálogo solo guarda el cashback base y una nota.
 - **Varias tarjetas por banco (v1.1.78):** el Wizard acepta hasta 4 por banco (`MAX_CARDS_PER_BANK`), pero las compras
   no se separan por tarjeta: Transactions no guarda cuál se usó. Los correos sí lo dicen (LAFISE nombra el producto y
@@ -402,6 +435,10 @@ git push
   `costBasisMoney`). **Por confirmar:** el tipo exacto de los dividendos y su retención, una venta, y cuánto tarda IBKR
   en preparar el reporte en la corrida de las 6 AM (si el resumen dice "⏳" a diario, pedirlo antes). Falta: avisar antes de que venza el token (IBKR no da la fecha por la API; habría que pedirla en
   Connect IBKR).
+  **5 nov.:** una corrida a mano falló con "DNS error" en `gdcdyn.interactivebrokers.com`, el servidor que IBKR nombró para
+  recoger el reporte (los servidores de Google no lo resolvieron; el DNS del navegador del usuario no influye). Desde
+  v1.1.81, si ese servidor no responde, se recoge en `ndcdyn` (la dirección de la petición), y los errores de red solo
+  nombran el host (antes la URL completa, con el token tapado, llegaba al registro).
 
 - **Consumos de QIK que no aparecían:** resuelto en v1.1.62 (las negritas). **Consumos de Scotiabank (v1.1.61):** el correo real se lee bien en memoria; la hipótesis es que el
   banco está sin marcar en la configuración. Desde v1.1.61 el resumen nombra los bancos sin marcar que tienen correos y

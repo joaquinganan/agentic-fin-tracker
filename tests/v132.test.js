@@ -80,7 +80,9 @@ test('history: one set of rows per day — a second run the same day replaces it
   const rows = mock.ss.getSheetByName('Portfolio History')._rows(6);
   assert.equal(rows.length, 6, '3 rows per day, 2 days');
   const totals = rows.filter(r => r[1] === 'TOTAL').map(r => [h.ctx.normalizeDateForCompare(r[0]), r[5]]);
-  assert.deepEqual(h.plain(totals), [['2026-09-26', 630], ['2026-09-25', 610]], 'newest first, latest run of the day kept');
+  // v1.1.81, on purpose: a later run replaces the rows but keeps a stock's first price of the day (620 here until then).
+  // Reported: a run after the close replaced the 6 AM price and the email lost the next session; see v181.test.js.
+  assert.deepEqual(h.plain(totals), [['2026-09-26', 610], ['2026-09-25', 610]], 'newest first, one set of rows per day');
 });
 
 test('daily brief: change since the previous day without deposits, biggest movers', () => {
