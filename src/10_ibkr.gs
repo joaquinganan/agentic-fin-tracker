@@ -525,7 +525,47 @@ function validateIbkrConnection(input, hasSavedToken) {
   const token = String(input.token || '').trim();
   if (!token && !hasSavedToken) return 'Paste the token from IBKR (Flex Web Service Configuration).';
   if (token && !/^[A-Za-z0-9]{10,64}$/.test(token)) return 'The token is the code IBKR shows in Flex Web Service Configuration (letters and digits only).';
+  const expires = String(input.expires || '').trim();   // v1.1.89
+  if (expires && !isIbkrDateKey(expires)) return 'The expiry date is the day IBKR shows for the token, as yyyy-mm-dd (or leave it empty).';
   return null;
+}
+
+/**
+ * v1.1.89 (asked): a warning before the token expires. IBKR's API doesn't say when a token expires (it only answers
+ * error 1012 once it has), so the date IBKR shows next to the token is typed in 🔗 Connect IBKR and kept in the script
+ * properties. From IBKR_TOKEN_WARN_DAYS before it, the run summary, the daily email and 📘 Start here say so.
+ */
+const IBKR_TOKEN_EXPIRES_PROPERTY = 'IBKR_FLEX_TOKEN_EXPIRES';
+const IBKR_TOKEN_WARN_DAYS = 14;
+function isIbkrDateKey(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+}
+/** → null, or { tone: 'warn'|'error', title, text } when the token expires within IBKR_TOKEN_WARN_DAYS or has. Pure, ASCII. */
+function ibkrTokenNotice(expiresKey, todayKey) {
+  if (!isIbkrDateKey(expiresKey) || !isIbkrDateKey(todayKey)) return null;
+  const days = daysBetween(todayKey, expiresKey);
+  if (days > IBKR_TOKEN_WARN_DAYS) return null;
+  const renew = 'generate a new one in IBKR (Performance & Reports > Flex Queries > Flex Web Service Configuration) and save it, ' +
+    'with its new expiry date, in Connect IBKR (Tracker menu).';
+  if (days < 0) {
+    return { tone: 'error', title: 'Interactive Brokers: the token expired on ' + expiresKey,
+      text: "IBKR's token expired on " + expiresKey + ': its report is not read until you ' + renew };
+  }
+  const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : 'in ' + days + ' days';
+  return { tone: 'warn', title: 'Interactive Brokers: the token expires ' + when,
+    text: "IBKR's token expires " + when + ' (' + expiresKey + '): ' + renew };
+}
+/** The saved expiry date ('' if none). */
+function ibkrTokenExpires() {
+  try { return String(PropertiesService.getScriptProperties().getProperty(IBKR_TOKEN_EXPIRES_PROPERTY) || ''); } catch (error) { return ''; }
+}
+/** The notice for today, or null (IBKR not connected, no date saved, or far off). */
+function ibkrTokenWarning(now) {
+  if (!isIbkrConnected()) return null;
+  return ibkrTokenNotice(ibkrTokenExpires(), normalizeDateForCompare(now || new Date()));
 }
 
 /** Menu "🔗 Connect IBKR": the Query ID and the token. The token is never sent back to the window. */
@@ -554,6 +594,10 @@ function openIbkrDialog() {
   <input id="token" type="password" autocomplete="off" placeholder="${c.token ? 'A token is saved — leave empty to keep it' : 'Paste the token'}">
   <div class="hint">Same page › Flex Web Service Configuration. It is kept in the script properties, never in a sheet.
     It expires on the date IBKR shows: then generate a new one and save it here.</div>
+  <label for="expires">Token expires on (optional)</label>
+  <input id="expires" type="date" value="${esc(ibkrTokenExpires())}">
+  <div class="hint">The date IBKR shows next to the token. ${IBKR_TOKEN_WARN_DAYS} days before it, the daily email, the update
+    summary and Start here remind you to renew it. With a new token, change it too.</div>
   <button id="save" onclick="save()">Save and test</button>
   ${c.token ? '<button class="secondary" id="remove" onclick="removeIt()">Disconnect IBKR (delete the saved token)</button>' : ''}
   <div id="status"></div>
@@ -561,8 +605,9 @@ function openIbkrDialog() {
   function el(id) { return document.getElementById(id); }
   function fail(m) { el('status').className = 'error'; el('status').textContent = m; el('save').disabled = false; }
   function save() {
-    const e = { queryId: el('queryId').value.trim(), token: el('token').value.trim() };
+    const e = { queryId: el('queryId').value.trim(), token: el('token').value.trim(), expires: el('expires').value.trim() };
     if (!/^[0-9]{4,12}$/.test(e.queryId)) return fail('The Query ID is digits only.');
+    if (e.expires && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(e.expires)) return fail('Pick the expiry date in the calendar, or leave it empty.');
     el('save').disabled = true;
     el('status').className = 'info';
     el('status').textContent = 'Saving and asking IBKR for the report (up to 2 minutes) — the result pops up in the sheet. This window will close.';
@@ -574,7 +619,7 @@ function openIbkrDialog() {
     google.script.run.withFailureHandler(function(err) { fail('Error: ' + err); }).removeIbkrConnection();
     setTimeout(function() { google.script.host.close(); }, 800);
   }
-</script></body></html>`).setWidth(460).setHeight(c.token ? 520 : 470);
+</script></body></html>`).setWidth(460).setHeight(c.token ? 620 : 570);
   SpreadsheetApp.getUi().showModalDialog(html, '🔗 Connect IBKR');
 }
 
@@ -587,14 +632,20 @@ function saveIbkrConnection(input) {
   const connection = { queryId: String(input.queryId).trim(), token: String(input.token || '').trim() || saved.token };
   props.setProperty(IBKR_QUERY_PROPERTY, connection.queryId);
   props.setProperty(IBKR_TOKEN_PROPERTY, connection.token);
+  // v1.1.89: the window shows the saved date, so an empty field means none
+  const expires = String(input.expires || '').trim();
+  if (expires) props.setProperty(IBKR_TOKEN_EXPIRES_PROPERTY, expires);
+  else props.deleteProperty(IBKR_TOKEN_EXPIRES_PROPERTY);
+  const expiryLine = '\n\n' + (expires ? '📅 Token expires on ' + expires + ': you are reminded ' + IBKR_TOKEN_WARN_DAYS + ' days before.'
+    : '📅 No expiry date saved: add the one IBKR shows for the token to be reminded before it expires.');
   Logger.log('IBKR: connection saved (query ' + connection.queryId + ')');
   safeToast('Asking IBKR for the report...', '🔗 IBKR', -1);
   const result = fetchIbkrFlexStatement(connection, {
     onWait: () => safeToast('Waiting for IBKR to prepare the report (up to 2 minutes)...', '🔗 IBKR', -1) });
   safeToast('Done.', '🔗 IBKR', 3);
   if (!result.ok) {
-    safeAlert(result.pending ? '⏳ IBKR connection saved: the token and the Query ID work.\n\n' + result.error
-      : '⚠️ IBKR connection saved, but the test failed.\n\n' + result.error);
+    safeAlert((result.pending ? '⏳ IBKR connection saved: the token and the Query ID work.\n\n' + result.error
+      : '⚠️ IBKR connection saved, but the test failed.\n\n' + result.error) + expiryLine);
     return false;
   }
   const s = summarizeFlexStatement(result.xml);
@@ -605,7 +656,8 @@ function saveIbkrConnection(input) {
     '· ' + s.openPositions + ' open position(s)\n' +
     '· ' + s.cashReport + ' cash balance row(s)' +
     (s.statements !== 1 ? '\n\n⚠️ The report has ' + s.statements + ' statements — the query should cover one account.'
-      : '\n\nThey go to the Investment Ledger with the next update (6 AM), or now with 📊 Tracker › 📈 Refresh Investments.'));
+      : '\n\nThey go to the Investment Ledger with the next update (6 AM), or now with 📊 Tracker › 📈 Refresh Investments.') +
+    expiryLine);
   return true;
 }
 
@@ -614,6 +666,7 @@ function removeIbkrConnection() {
   props.deleteProperty(IBKR_TOKEN_PROPERTY);
   props.deleteProperty(IBKR_QUERY_PROPERTY);
   props.deleteProperty(IBKR_PENDING_PROPERTY);
+  props.deleteProperty(IBKR_TOKEN_EXPIRES_PROPERTY);   // v1.1.89
   safeAlert('🔌 IBKR disconnected: the token and the Query ID were deleted from the script.\n' +
     'What was already read stays in the Investment Ledger. To revoke the token itself, do it in IBKR.');
   return true;

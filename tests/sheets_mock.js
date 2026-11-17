@@ -246,7 +246,9 @@ class FakeSheet {
     if (type !== 'SHEET') throw new Error('Mock: only SpreadsheetApp.ProtectionType.SHEET is modelled');
     return this.protection && !this.protection.removed ? [this.protection] : [];
   }
-  setTabColor() { return this; }
+  // v1.1.88: the color is kept (Sheets gives it back as written) and every write is counted in ss.tabColorWrites
+  setTabColor(color) { this.tabColor = color; this.ss.tabColorWrites = (this.ss.tabColorWrites || 0) + 1; return this; }
+  getTabColor() { return this.tabColor || null; }
   hideColumns(c, n) { for (let i = 0; i < (n || 1); i++) this.hidden.push(c + i); }   // like Sheets: (column, numColumns)
   /** Test helper: rows 2..lastRow as arrays of `numCols` values. */
   _rows(numCols) {

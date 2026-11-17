@@ -226,6 +226,7 @@ function computeDailySummary(values, opts) {
   s.lastRun = opts.lastRun || null;
   s.now = opts.now || today;
   s.investments = opts.investments || null;   // v1.1.32
+  s.ibkrToken = opts.ibkrToken || null;       // v1.1.89: IBKR's token about to expire, or expired
   s.recommendations = summaryRecommendations(s);
   s.tips = summaryCardTips(s.items, opts.cards || []);
   return s;
@@ -710,6 +711,14 @@ function buildDailySummaryEmail(s, opts) {
     splitLines.forEach(l => T.push('  ⚠️ ' + l));
   }
 
+  // ---- v1.1.89: IBKR's token (always, whatever sections are on: once it expires, investments stop updating)
+  if (s.ibkrToken) {
+    const tone = ekTone(s.ibkrToken.tone === 'error' ? 'bad' : 'warn');
+    rows.push('<tr><td style="padding:20px 28px 0"><div style="font-size:12px;color:' + tone.fg + ';background:' + tone.bg +
+      ';border-radius:8px;padding:9px 12px">' + summaryEscape(s.ibkrToken.text) + '</div></td></tr>');
+    T.push('', s.ibkrToken.text);
+  }
+
   // ---- data health (always)
   const health = summaryDataHealth(s.lastRun, s.now || new Date());
   rows.push('<tr><td style="padding:20px 28px 0"><div style="font-size:12px;color:' + ekTone(health.tone).fg + ';background:' +
@@ -801,7 +810,8 @@ function deliverDailySummary(now) {
   try { investments = investmentsReportData('daily', { rates: rates }); } catch (error) { Logger.log('Investments brief: ' + error); }
   const summary = computeDailySummary(values, {
     today: now || new Date(), rates: rates, netIncomeDop: computeNetIncomeDop(config, rates), cards: readDashboardCards(ss),
-    lastRun: readLastRun(), now: now || new Date(), investments: investments
+    lastRun: readLastRun(), now: now || new Date(), investments: investments,
+    ibkrToken: ibkrTokenWarning(now || new Date())   // v1.1.89
   });
   const mail = buildDailySummaryEmail(summary, {
     sections: config.notifySections, sheetName: ss.getName(), links: summaryLinks(ss)

@@ -223,8 +223,8 @@ y lo puedes revocar en IBKR cuando quieras.
 1. En IBKR, **Performance & Reports › Flex Queries**, crea una **Activity Flex Query** en formato **XML**, período
    *Last 30 Calendar Days*, con las secciones *Account Information* (solo Account ID y Currency), *Cash Transactions*,
    *Open Positions*, *Trades* y *Cash Report*. Anota el número que aparece junto a la consulta (**Query ID**).
-2. En la misma página, **Flex Web Service Configuration**: actívalo y genera el **token**. Anota cuándo vence.
-3. En la hoja, **📊 Tracker › 🔗 Connect IBKR**: pega el Query ID y el token, y *Save and test*. El tracker le pide el
+2. En la misma página, **Flex Web Service Configuration**: actívalo y genera el **token**. Fíjate en la fecha en que vence.
+3. En la hoja, **📊 Tracker › 🔗 Connect IBKR**: pega el Query ID, el token y la fecha en que vence (*Token expires on*, opcional), y *Save and test*. El tracker le pide el
    reporte a IBKR y te dice qué trae (movimientos, operaciones, posiciones). El token se guarda en las propiedades del
    script, nunca en una hoja.
 
@@ -245,7 +245,9 @@ dos veces. Para leerlo en el momento: **📈 Refresh Investments**.
   Investments* en unos minutos). **📘 Start here** muestra cuándo se leyó por última vez y si falló.
 
 IBKR arma el reporte con el cierre de cada día hábil, durante la noche: un movimiento aparece **al día siguiente**.
-Cuando el token venza, genera otro en IBKR y guárdalo con la misma ventana (deja el Query ID como está).
+Con la fecha guardada, 14 días antes del vencimiento el correo diario, el resumen de la actualización y 📘 Start here
+te avisan. Entonces genera otro token en IBKR y guárdalo con la misma ventana, con su nueva fecha (deja el Query ID
+como está).
 
 ### Fondos y pensión
 

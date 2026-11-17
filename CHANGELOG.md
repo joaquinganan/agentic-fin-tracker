@@ -2,6 +2,49 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.89 (Nov 17, 2026) — a reminder before IBKR's token expires
+- **Asked:** warn before the Flex Web Service token expires. Until now the first sign was a failed read (IBKR error
+  1012) after it had expired, and the investments stopped updating from that day.
+- IBKR's API does not say when a token expires, so **🔗 Connect IBKR has an optional date field**, "Token expires on":
+  the date IBKR shows next to the token. It is kept in the script properties (`IBKR_FLEX_TOKEN_EXPIRES`), shown again
+  when the window opens, cleared when the field is emptied, checked (a date that doesn't exist is refused), and deleted
+  with Disconnect IBKR. The confirmation says which date is saved, or that none is.
+- **From 14 days before** (`IBKR_TOKEN_WARN_DAYS`): the daily email shows a notice (whatever sections are on; red once
+  expired), the update summary lists it with the investments warnings (and the log), and 📘 Start here shows it with a
+  Connect IBKR button. With IBKR connected and no date saved, Start here suggests adding it (optional).
+- The guides (GUIA, USER_GUIDE) say to type the date in Connect IBKR. CLAUDE.md trimmed (~50 KB → ~29 KB): its open
+  items now say only what is missing and what would settle it; their history is here.
+- `lapTimer` (the `⏱ <step> › <part>` lines) moved from `07_investments.gs` to `01_main.gs`, with the other run helpers:
+  investments, its styles and sheet order use it. No change in behavior.
+
+### v1.1.88 (Nov 17, 2026) — tab colors written only when they changed; sheet order timed
+- **From the log of the 6 AM run of Nov 17 (v1.1.87, ~1 min 55 s in all):** "sheet order" took 6 s with the tabs
+  already in order. It wrote the tab color of every sheet again on every run (one Sheets call per tab, ~20 with the
+  Raw_ sheets). Now each tab's color is read and written only when it differs (compared without case; a color that
+  can't be read is written, as before). A color you change by hand on a tracker tab is still set back, as before.
+- **Sheet order logs its parts** (`⏱ sheet order › order check` or `move tabs`, and `tab colors (<n> written)`): part
+  of the 6 s may be the sheet finishing the recalculation of what recategorize and Unrecognized wrote just before; the
+  next real log will say. Protect (8 s in the same log) is unchanged: its time is the protections themselves (four
+  sheets, and they are what keeps an edit during a run from being lost).
+
+### v1.1.87 (Nov 16, 2026) — a faster 6 AM run: statements read once, investments timed, recategorize not started late
+- **Reported:** the 6 AM run of Nov 16 hit Apps Script's 6-minute limit ("Exceeded maximum execution time") inside
+  recategorize. Its log: reading ~40 s, save 54 s with **0 new rows**, investments 182 s (70 s on Nov 4), and
+  recategorize started at ~5 minutes.
+- **Statements were read again on every daily run.** The daily window starts on the 1st of the month, and since v1.1.55
+  statements are never skipped (a newer version may take more rows from them). By mid-month the run re-read three PDFs
+  (LAFISE card, BANESCO card, BANESCO savings) and checked their 114 rows against Transactions, every day, for nothing.
+  Now a statement read by this version goes to the read log (only when it was read and none of its rows failed to save),
+  and the daily run skips it. A new statement is another email: it is read when it arrives. After an update it is read
+  once more, and *Monitor by Date Range* always reads it again (to bring back a row deleted by hand).
+- **Investments logs the time of each part** (`⏱ investments › broker emails / bank deposits / IBKR report / ledger save /
+  IBKR check / holdings and crypto prices / holdings table / flush / live prices / order by weight / portfolio history /
+  performance / deposit notices / styles`), like recategorize since v1.1.80. The log of Nov 16 could not say where its
+  ~165 s after the broker emails went; the next real log will, before anything is changed there.
+- **Recategorize is not started with less than 2 minutes left** (`STEP_NEEDS_MS`, `RUN_LIMIT_MS`): it is left for the
+  next run (`⏭` in the summary and the log), instead of being cut off at 6 minutes with nothing after it run and no
+  summary. It took 53–167 s in real runs.
+
 ### v1.1.86 (Nov 14, 2026) — LAFISE "¡Nuevo depósito!" read as money received
 - **Asked:** is LAFISE's app deposit email ("<Nombre>, ¡Nuevo depósito! 💰", from digital@notificaciones.lafise.com,
   already searched) read? Read through the whole parser with the real email: **wrongly**. No LAFISE extractor knew the

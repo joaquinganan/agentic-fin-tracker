@@ -105,6 +105,7 @@ const RAW_BANK_TAB_COLOR = "#999999";
  * calling this. Also applies tab colors.
  */
 function ensureSheetOrder() {
+  const timeLap = lapTimer('sheet order');   // v1.1.88
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const previousActive = ss.getActiveSheet();
   // v1.1.38: moving a tab means activating it, which can show a hidden one — remember which were hidden and hide them
@@ -120,16 +121,23 @@ function ensureSheetOrder() {
       pos++;
     });
     hidden.forEach(s => { if (!s.isSheetHidden()) s.hideSheet(); });
-  }
+    timeLap('move tabs');
+  } else timeLap('order check');
 
+  // v1.1.88: a color is written only when the tab doesn't have it (the 6 AM run of Nov 17 spent 6 s here writing every
+  // tab's color again, with the tabs already in order). A color that can't be read is written, as before.
+  let written = 0;
   ss.getSheets().forEach(sheet => {
     const name = sheet.getName();
-    if (TAB_COLORS[name]) {
-      sheet.setTabColor(TAB_COLORS[name]);
-    } else if (name.startsWith("Raw_")) {
-      sheet.setTabColor(RAW_BANK_TAB_COLOR);
-    }
+    const color = TAB_COLORS[name] || (name.startsWith("Raw_") ? RAW_BANK_TAB_COLOR : null);
+    if (!color) return;
+    let current = '';
+    try { current = String(sheet.getTabColor() || ''); } catch (error) { current = ''; }
+    if (current.toUpperCase() === color.toUpperCase()) return;
+    sheet.setTabColor(color);
+    written++;
   });
+  timeLap('tab colors (' + written + ' written)');
 
   if (previousActive && !previousActive.isSheetHidden()) ss.setActiveSheet(previousActive);
 }
@@ -2194,6 +2202,13 @@ function readLogSheet(create) {
 /** Gmail ids not to read again: saved transactions, and emails read by this version without saving anything. */
 function alreadyReadIds() {
   const ids = savedMessageIds();
+  readLogIds().forEach(id => ids.add(id));
+  return ids;
+}
+
+/** v1.1.87: ids in the read log for this version (after an update, everything is read once more). */
+function readLogIds() {
+  const ids = new Set();
   const sheet = readLogSheet(false);
   if (sheet && sheet.getLastRow() > 1) {
     sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues().forEach(r => {

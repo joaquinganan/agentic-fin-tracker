@@ -792,19 +792,24 @@ function styleAccountsSheet(sheet) {
 /** The investments part of a run: broker emails → ledger, bank deposits → ledger, Holdings rebuilt. */
 function runInvestmentsStep(range, opts) {
   opts = opts || {};
+  const timeLap = lapTimer('investments');
   const ledgerSheet = getOrCreateLedgerSheet();
   const ledgerValues = ledgerSheet.getDataRange().getValues();
   const ledgerIds = new Set(ledgerValues.slice(1).map(r => String(r[LG.ID] || '')).filter(Boolean));
   const capture = range ? captureBrokerEmails(range, ledgerIds)
     : { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
+  timeLap('broker emails');
   const accounts = readInvestmentAccounts();
   const tx = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
   const deposits = tx ? brokerDepositsFromTransactions(tx.getDataRange().getValues(), accounts) : [];
+  timeLap('bank deposits');
   // v1.1.80: Interactive Brokers, from its Flex report (only when connected)
   const ibkr = readIbkrForLedger(ledgerValues, { waits: opts.ibkrWaits, onWait: opts.onIbkrWait });
   const ibkrFresh = ibkr ? ibkr.events.filter(e => !ledgerIds.has(e.id)).length : 0;
+  if (ibkr) timeLap('IBKR report');
   const saved = saveInvestmentEvents(capture.events.concat(deposits, ibkr ? ibkr.events : []));
   if (capture.threads.length) markEmailsAsProcessed(capture.threads, capture.failedThreadIds);
+  timeLap('ledger save');
   let ibkrWarnings = [];
   if (ibkr) {
     if (ibkr.ok) {
@@ -814,9 +819,12 @@ function runInvestmentsStep(range, opts) {
       const period = ibkrPeriodWarning(ibkr.report);   // v1.1.80
       if (period) { ibkrWarnings.push(period); Logger.log('⚠️ ' + period); }
     } else if (!ibkr.pending) ibkrWarnings = [ibkr.error];
+    const token = ibkrTokenWarning(new Date());   // v1.1.89: the token about to expire (or expired)
+    if (token) { ibkrWarnings.push(token.text); Logger.log('⚠️ ' + token.text); }
     recordIbkrRead(ibkr, ibkrFresh);
+    timeLap('IBKR check');
   }
-  const holdings = refreshHoldings();
+  const holdings = refreshHoldings(timeLap);
   return { parsed: capture.parsed, skipped: capture.skipped, unparsed: capture.unparsed, deposits: deposits.length,
     saved: saved.saved, duplicates: saved.duplicates, positions: holdings.positions.length, warnings: ibkrWarnings.concat(holdings.warnings),
     unrecognized: capture.unrecognized.concat(ibkr ? ibkr.unrecognized : []), readIds: capture.readIds.concat(ibkr ? ibkr.readIds : []),
@@ -834,7 +842,8 @@ function ensureInvestmentAccount(name, kind, notes) {
 }
 
 /** Rebuilds Holdings from the ledger. */
-function refreshHoldings() {
+function refreshHoldings(timeLap) {
+  timeLap = timeLap || (() => {});   // v1.1.87: the run's timings
   const ledger = getOrCreateLedgerSheet();
   let usdRate = 0;
   try { usdRate = readDashboardRates(SpreadsheetApp.getActiveSpreadsheet()).USD; } catch (error) { usdRate = 0; }
@@ -842,15 +851,19 @@ function refreshHoldings() {
   const now = new Date(), todayKey = normalizeDateForCompare(now);
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
   const priceOpts = { today: todayKey, fetched: fetched, fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') };
+  timeLap('holdings and crypto prices');
   const built = buildHoldingsSheet(h, priceOpts);
+  timeLap('holdings table');
   // v1.1.32: read what GOOGLEFINANCE computed, record today's values, then the Performance block
   let marketValues = null, live = null, dayChange = null;
   if (h.positions.length) {
     SpreadsheetApp.flush();
+    timeLap('flush');
     // v1.1.56: GOOGLEFINANCE loads after the formulas are written; read too soon, every stock fell back to its last known
     // (ledger) price — so the history kept the same prices day after day: no "biggest moves", stale daily changes
     const seen = {};
     live = waitForLivePrices(built.sheet, built.rows.posFirst, h.positions.length, { out: seen });
+    timeLap('live prices');
     splitHintWarnings(h.positions, seen.sources).forEach(w => { h.warnings.push(w); Logger.log('⚠️ ' + w); });   // v1.1.81
     marketValues = built.sheet.getRange(built.rows.posFirst, 8, h.positions.length, 1).getValues().map(r => r[0]);
     dayChange = built.sheet.getRange(built.rows.posFirst, DAY_CHANGE_COL, h.positions.length, 1).getValues().map(r => r[0]);
@@ -862,10 +875,12 @@ function refreshHoldings() {
       h.positions = inOrder(h.positions); marketValues = inOrder(marketValues); dayChange = inOrder(dayChange); live = inOrder(live);
       writeHoldingPositions(built.sheet, h, priceOpts, built.rows);
     }
+    timeLap('order by weight');
   }
   const valueRows = holdingsValueRows(h, marketValues, { fetched: fetched, usdRate: usdRate, live: live, dayChange: dayChange,
     prevPrices: splitAdjustedPrices(latestHistoryPrices(readHistory(), todayKey, true), h.positions) });
   recordPortfolioHistory(valueRows, todayKey);
+  timeLap('portfolio history');
   const current = {};
   valueRows.forEach(r => { current[r.account] = (current[r.account] || 0) + (Number(r.value) || 0); });
   h.returns = computeReturns(ledger.getDataRange().getValues(), current, { usdRate: usdRate, today: todayKey });
@@ -873,6 +888,7 @@ function refreshHoldings() {
   valueRows.forEach(r => { byAccount[r.account] = (byAccount[r.account] || 0) + (Number(r.value) || 0); });
   writePerformanceBlock(built.sheet, built.rows.notesEnd + 3, h.returns, readHistory(),
     Object.keys(byAccount).map(a => ({ account: a, value: byAccount[a] })), { row: built.rows.kpiValue, col: built.rows.kpiReturnCol });
+  timeLap('performance');
   // v1.1.42: every deposit notice without a recorded deposit goes to Unrecognized; recorded ones drop off it
   const notices = checkDepositNotices(ledger.getDataRange().getValues());
   if (notices.missing.length || notices.matchedIds.length) {
@@ -881,6 +897,7 @@ function refreshHoldings() {
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
     if (sheet) styleUnrecognizedSheet(sheet);
   }
+  timeLap('deposit notices');
   return h;
 }
 

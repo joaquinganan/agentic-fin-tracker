@@ -243,8 +243,8 @@ revoke it in IBKR at any time.
 1. In IBKR, **Performance & Reports › Flex Queries**: create an **Activity Flex Query**, format **XML**, period *Last 30
    Calendar Days*, with the sections *Account Information* (Account ID and Currency only), *Cash Transactions*, *Open
    Positions*, *Trades* and *Cash Report*. Note the number shown next to the query (**Query ID**).
-2. Same page, **Flex Web Service Configuration**: turn it on and generate the **token**. Note when it expires.
-3. In the sheet, **📊 Tracker › 🔗 Connect IBKR**: paste the Query ID and the token, then *Save and test*. The tracker asks
+2. Same page, **Flex Web Service Configuration**: turn it on and generate the **token**. Note the date it expires.
+3. In the sheet, **📊 Tracker › 🔗 Connect IBKR**: paste the Query ID, the token and the date it expires (*Token expires on*, optional), then *Save and test*. The tracker asks
    IBKR for the report and tells you what it holds (movements, trades, positions). The token is kept in the script
    properties, never in a sheet.
 
@@ -264,8 +264,9 @@ right away: **📈 Refresh Investments**.
 - If IBKR is still preparing the report, the update waits 30 s at most: the next one collects it (or *Refresh
   Investments* a few minutes later). **📘 Start here** shows when it was last read and whether that failed.
 
-IBKR builds the report from each business day's close, overnight: a movement shows up **the next day**. When the token
-expires, generate a new one in IBKR and save it in the same window (leave the Query ID as it is).
+IBKR builds the report from each business day's close, overnight: a movement shows up **the next day**. With the date saved, the daily
+email, the update summary and 📘 Start here remind you 14 days before the token expires. Then generate a new one in IBKR
+and save it in the same window, with its new date (leave the Query ID as it is).
 
 ## Unrecognized emails
 

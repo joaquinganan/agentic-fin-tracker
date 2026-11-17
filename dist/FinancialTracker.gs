@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.86 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.89 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.86"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.89"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -114,8 +114,21 @@ const RUN_READ_BUDGET_MS = 3.5 * 60 * 1000;
 const RUN_STEPS_DEADLINE_MS = 5 * 60 * 1000;
 // steps a stopped run leaves to the run that completes the range (the data is re-sorted, recategorized and refreshed there)
 const DEFERRABLE_STEPS = ['sort', 'recategorize', 'investments'];
+// v1.1.87: Apps Script's limit, and the time a step needs at least — it isn't started with less left (it would be cut off)
+const RUN_LIMIT_MS = 6 * 60 * 1000;
+const STEP_NEEDS_MS = { recategorize: 2 * 60 * 1000 };
 let RUN_STARTED_AT = 0;
 let runClock = () => Date.now();   // replaceable in tests
+
+/**
+ * v1.1.87: logs the time of each part of a step ("⏱ investments › live prices: 14 s"), like recategorize's. The 6 AM run
+ * of Nov 16 spent 182 s in investments (70 s on Nov 4) and its log could not say where. v1.1.89: here, with the other
+ * run helpers (investments, the run's styles and sheet order use it).
+ */
+function lapTimer(prefix) {
+  let lap = Date.now();
+  return name => { Logger.log('⏱ ' + prefix + ' › ' + name + ': ' + Math.round((Date.now() - lap) / 1000) + ' s'); lap = Date.now(); };
+}
 
 function withRunLock(fn, opts) {
   const lock = LockService.getScriptLock();
@@ -1065,7 +1078,8 @@ function safeToast(message, title, timeout) {
  *  - threads that failed to parse stay unread (M4);
  *  - the summary reports every filter/failure counter (E7).
  */
-function runGmailMonitorCore(search, config) {
+function runGmailMonitorCore(search, config, opts) {
+  opts = opts || {};
   const threads = search.threads || [];
   Logger.log("Found " + threads.length + " threads to process");
   safeToast("Parsing " + threads.length + " email thread(s)... this can take a minute for a large batch.",
@@ -1087,7 +1101,8 @@ function runGmailMonitorCore(search, config) {
   try {
     // v1.1.36: emails already saved are not read again, and reading stops in time (see RUN_READ_BUDGET_MS)
     const extraction = extractTransactionsFromThreads(threads, rawCustomRules, search.range, {
-      skipIds: alreadyReadIds(), deadline: (RUN_STARTED_AT || runClock()) + RUN_READ_BUDGET_MS, clock: runClock });
+      skipIds: alreadyReadIds(), deadline: (RUN_STARTED_AT || runClock()) + RUN_READ_BUDGET_MS, clock: runClock,
+      statementsRead: opts.skipReadStatements ? readLogIds() : null });   // v1.1.87: only the daily run
     transactions = extraction.transactions;
     stats = extraction.stats;
     stopped = extraction.stopped;
@@ -1099,7 +1114,8 @@ function runGmailMonitorCore(search, config) {
       { query: search.query, deadline: (RUN_STARTED_AT || runClock()) + RUN_STEPS_DEADLINE_MS, clock: runClock }));
     // v1.1.43: statements, promotions, declined… aren't read again. v1.1.49: ONLY those — saved emails are recognized by
     // Transactions itself, so a row you delete is read again (logging them too meant it never came back)
-    timed('read log', () => logReadEmails(stats.filteredIds));
+    // v1.1.87: and statements read with every row saved or already there (a row that failed to save: read again)
+    timed('read log', () => logReadEmails(stats.filteredIds.concat(results.failed ? [] : stats.statementIds)));
   } catch (error) {
     errors.push("parse/save — " + error);
     Logger.log("❌ Error during parse/save: " + error);
@@ -1117,7 +1133,9 @@ function runGmailMonitorCore(search, config) {
         safeToast("Updating investments...", "📊 Financial Tracker", -1);
         // v1.1.80: IBKR's report was requested as the run started; here it waits a little more at most
         investments = runInvestmentsStep(search.range, { ibkrWaits: IBKR_RUN_WAITS_MS });
+        const timeLap = lapTimer('investments');
         styleInvestmentSheets();   // v1.1.43: only these — the full styling runs with recategorize
+        timeLap('styles');   // v1.1.87
       }],
       ["recategorize", () => {
         safeToast("Recategorizing...", "📊 Financial Tracker", -1);
@@ -1147,7 +1165,17 @@ function runGmailMonitorCore(search, config) {
       if (stopped && DEFERRABLE_STEPS.indexOf(name) !== -1) { deferred.push(name); return; }
       // v1.1.80: "open Dashboard" only selects a sheet (instant) — left for later it made the summary of a complete
       // run say "run it again" (reported: the 6 AM run of Nov 4 ended at 5 min 7 s with every sheet up to date)
-      if (name !== 'open Dashboard' && runClock() - (RUN_STARTED_AT || runClock()) > RUN_STEPS_DEADLINE_MS) { deferred.push(name); return; }
+      const elapsed = runClock() - (RUN_STARTED_AT || runClock());
+      if (name !== 'open Dashboard' && elapsed > RUN_STEPS_DEADLINE_MS) { deferred.push(name); return; }
+      // v1.1.87: a step that needs more time than is left is not started (the 6 AM run of Nov 16 started recategorize at
+      // ~5 min and Apps Script cut it off at 6: nothing after it ran, and the summary was never shown)
+      const needs = STEP_NEEDS_MS[name] || 0;
+      if (needs && elapsed > RUN_LIMIT_MS - needs) {
+        Logger.log('⏭ ' + name + ' left for the next run: ' + Math.round((RUN_LIMIT_MS - elapsed) / 1000) + ' s left, it needs about ' +
+          Math.round(needs / 1000) + ' s');
+        deferred.push(name);
+        return;
+      }
       inProgress.step = name;
       recordLastRun(inProgress);
       const started = Date.now();
@@ -1278,7 +1306,7 @@ function runGmailMonitor() {
       safeToast("Searching Gmail...", "📊 Financial Tracker", -1);
       const win = computeDailyWindow(new Date());
       const search = searchTransactionEmailsByDateRange(win.startStr, win.endStr, config.banksToTrack);
-      runGmailMonitorCore(search, config);
+      runGmailMonitorCore(search, config, { skipReadStatements: true });   // v1.1.87
     } catch (error) {
       Logger.log("❌ Error in Gmail Monitor: " + error);
       safeAlert("❌ Error: " + error.toString());
@@ -2844,7 +2872,8 @@ function newParseStats() {
     nonTransactional: 0, declined: 0, amountNotFound: 0, parseErrors: 0, placeholders: 0, reversals: 0,
     unrecognized: [], readIds: [],  // v1.1.35: emails for the Unrecognized sheet, and emails read cleanly
     alreadySaved: 0,                 // v1.1.36: skipped without reading — already in Transactions
-    filteredIds: []                  // v1.1.49: read, nothing to save (statements, promotions…) — for the read log
+    filteredIds: [],                 // v1.1.49: read, nothing to save (statements, promotions…) — for the read log
+    statementIds: []                 // v1.1.87: statements read with their rows — for the read log (the daily run skips them)
   };
 }
 
@@ -2888,9 +2917,18 @@ function extractTransactionsFromThreads(threads, rawCustomRules, range, opts) {
         if (d < range.start || d >= range.endExclusive) { stats.outOfRange++; continue; }
       }
       stats.messagesSeen++;
-      // v1.1.55: statements are read again — each row is recognized by its reference, and a newer version may take more rows
-      if (skipIds.has(message.getId()) && !isStatementEmail(message)) { stats.alreadySaved++; continue; }
+      // v1.1.55: statements are read again — each row is recognized by its reference, and a newer version may take more rows.
+      // v1.1.87: but not on every daily run: the window starts on the 1st, so by mid-month the run re-read three PDFs
+      // and checked 114 rows already saved, for nothing (~90 s of the 6 AM run of Nov 16, cut off at 6 minutes). The
+      // daily run skips a statement this version already read (opts.statementsRead, from the read log); a new
+      // statement is another email, read when it arrives; after an update, or by date range, it is read again.
+      const statement = isStatementEmail(message);
+      if (statement ? !!(opts.statementsRead && opts.statementsRead.has(message.getId())) : skipIds.has(message.getId())) {
+        stats.alreadySaved++;
+        continue;
+      }
       const result = parseEmailMessage(message, rawCustomRules, stats);
+      if (statement && result.status === 'ok') stats.statementIds.push(message.getId());
       if (result.status === 'failed') failedThreadIds.add(thread.getId());
       transactions.push(...result.items);
       // v1.1.35: what the Unrecognized sheet lists — not saved, or saved with an unreadable merchant
@@ -4934,6 +4972,7 @@ const RAW_BANK_TAB_COLOR = "#999999";
  * calling this. Also applies tab colors.
  */
 function ensureSheetOrder() {
+  const timeLap = lapTimer('sheet order');   // v1.1.88
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const previousActive = ss.getActiveSheet();
   // v1.1.38: moving a tab means activating it, which can show a hidden one — remember which were hidden and hide them
@@ -4949,16 +4988,23 @@ function ensureSheetOrder() {
       pos++;
     });
     hidden.forEach(s => { if (!s.isSheetHidden()) s.hideSheet(); });
-  }
+    timeLap('move tabs');
+  } else timeLap('order check');
 
+  // v1.1.88: a color is written only when the tab doesn't have it (the 6 AM run of Nov 17 spent 6 s here writing every
+  // tab's color again, with the tabs already in order). A color that can't be read is written, as before.
+  let written = 0;
   ss.getSheets().forEach(sheet => {
     const name = sheet.getName();
-    if (TAB_COLORS[name]) {
-      sheet.setTabColor(TAB_COLORS[name]);
-    } else if (name.startsWith("Raw_")) {
-      sheet.setTabColor(RAW_BANK_TAB_COLOR);
-    }
+    const color = TAB_COLORS[name] || (name.startsWith("Raw_") ? RAW_BANK_TAB_COLOR : null);
+    if (!color) return;
+    let current = '';
+    try { current = String(sheet.getTabColor() || ''); } catch (error) { current = ''; }
+    if (current.toUpperCase() === color.toUpperCase()) return;
+    sheet.setTabColor(color);
+    written++;
   });
+  timeLap('tab colors (' + written + ' written)');
 
   if (previousActive && !previousActive.isSheetHidden()) ss.setActiveSheet(previousActive);
 }
@@ -7023,6 +7069,13 @@ function readLogSheet(create) {
 /** Gmail ids not to read again: saved transactions, and emails read by this version without saving anything. */
 function alreadyReadIds() {
   const ids = savedMessageIds();
+  readLogIds().forEach(id => ids.add(id));
+  return ids;
+}
+
+/** v1.1.87: ids in the read log for this version (after an update, everything is read once more). */
+function readLogIds() {
+  const ids = new Set();
   const sheet = readLogSheet(false);
   if (sheet && sheet.getLastRow() > 1) {
     sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues().forEach(r => {
@@ -7500,6 +7553,7 @@ function computeDailySummary(values, opts) {
   s.lastRun = opts.lastRun || null;
   s.now = opts.now || today;
   s.investments = opts.investments || null;   // v1.1.32
+  s.ibkrToken = opts.ibkrToken || null;       // v1.1.89: IBKR's token about to expire, or expired
   s.recommendations = summaryRecommendations(s);
   s.tips = summaryCardTips(s.items, opts.cards || []);
   return s;
@@ -7984,6 +8038,14 @@ function buildDailySummaryEmail(s, opts) {
     splitLines.forEach(l => T.push('  ⚠️ ' + l));
   }
 
+  // ---- v1.1.89: IBKR's token (always, whatever sections are on: once it expires, investments stop updating)
+  if (s.ibkrToken) {
+    const tone = ekTone(s.ibkrToken.tone === 'error' ? 'bad' : 'warn');
+    rows.push('<tr><td style="padding:20px 28px 0"><div style="font-size:12px;color:' + tone.fg + ';background:' + tone.bg +
+      ';border-radius:8px;padding:9px 12px">' + summaryEscape(s.ibkrToken.text) + '</div></td></tr>');
+    T.push('', s.ibkrToken.text);
+  }
+
   // ---- data health (always)
   const health = summaryDataHealth(s.lastRun, s.now || new Date());
   rows.push('<tr><td style="padding:20px 28px 0"><div style="font-size:12px;color:' + ekTone(health.tone).fg + ';background:' +
@@ -8075,7 +8137,8 @@ function deliverDailySummary(now) {
   try { investments = investmentsReportData('daily', { rates: rates }); } catch (error) { Logger.log('Investments brief: ' + error); }
   const summary = computeDailySummary(values, {
     today: now || new Date(), rates: rates, netIncomeDop: computeNetIncomeDop(config, rates), cards: readDashboardCards(ss),
-    lastRun: readLastRun(), now: now || new Date(), investments: investments
+    lastRun: readLastRun(), now: now || new Date(), investments: investments,
+    ibkrToken: ibkrTokenWarning(now || new Date())   // v1.1.89
   });
   const mail = buildDailySummaryEmail(summary, {
     sections: config.notifySections, sheetName: ss.getName(), links: summaryLinks(ss)
@@ -9326,19 +9389,24 @@ function styleAccountsSheet(sheet) {
 /** The investments part of a run: broker emails → ledger, bank deposits → ledger, Holdings rebuilt. */
 function runInvestmentsStep(range, opts) {
   opts = opts || {};
+  const timeLap = lapTimer('investments');
   const ledgerSheet = getOrCreateLedgerSheet();
   const ledgerValues = ledgerSheet.getDataRange().getValues();
   const ledgerIds = new Set(ledgerValues.slice(1).map(r => String(r[LG.ID] || '')).filter(Boolean));
   const capture = range ? captureBrokerEmails(range, ledgerIds)
     : { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
+  timeLap('broker emails');
   const accounts = readInvestmentAccounts();
   const tx = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
   const deposits = tx ? brokerDepositsFromTransactions(tx.getDataRange().getValues(), accounts) : [];
+  timeLap('bank deposits');
   // v1.1.80: Interactive Brokers, from its Flex report (only when connected)
   const ibkr = readIbkrForLedger(ledgerValues, { waits: opts.ibkrWaits, onWait: opts.onIbkrWait });
   const ibkrFresh = ibkr ? ibkr.events.filter(e => !ledgerIds.has(e.id)).length : 0;
+  if (ibkr) timeLap('IBKR report');
   const saved = saveInvestmentEvents(capture.events.concat(deposits, ibkr ? ibkr.events : []));
   if (capture.threads.length) markEmailsAsProcessed(capture.threads, capture.failedThreadIds);
+  timeLap('ledger save');
   let ibkrWarnings = [];
   if (ibkr) {
     if (ibkr.ok) {
@@ -9348,9 +9416,12 @@ function runInvestmentsStep(range, opts) {
       const period = ibkrPeriodWarning(ibkr.report);   // v1.1.80
       if (period) { ibkrWarnings.push(period); Logger.log('⚠️ ' + period); }
     } else if (!ibkr.pending) ibkrWarnings = [ibkr.error];
+    const token = ibkrTokenWarning(new Date());   // v1.1.89: the token about to expire (or expired)
+    if (token) { ibkrWarnings.push(token.text); Logger.log('⚠️ ' + token.text); }
     recordIbkrRead(ibkr, ibkrFresh);
+    timeLap('IBKR check');
   }
-  const holdings = refreshHoldings();
+  const holdings = refreshHoldings(timeLap);
   return { parsed: capture.parsed, skipped: capture.skipped, unparsed: capture.unparsed, deposits: deposits.length,
     saved: saved.saved, duplicates: saved.duplicates, positions: holdings.positions.length, warnings: ibkrWarnings.concat(holdings.warnings),
     unrecognized: capture.unrecognized.concat(ibkr ? ibkr.unrecognized : []), readIds: capture.readIds.concat(ibkr ? ibkr.readIds : []),
@@ -9368,7 +9439,8 @@ function ensureInvestmentAccount(name, kind, notes) {
 }
 
 /** Rebuilds Holdings from the ledger. */
-function refreshHoldings() {
+function refreshHoldings(timeLap) {
+  timeLap = timeLap || (() => {});   // v1.1.87: the run's timings
   const ledger = getOrCreateLedgerSheet();
   let usdRate = 0;
   try { usdRate = readDashboardRates(SpreadsheetApp.getActiveSpreadsheet()).USD; } catch (error) { usdRate = 0; }
@@ -9376,15 +9448,19 @@ function refreshHoldings() {
   const now = new Date(), todayKey = normalizeDateForCompare(now);
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
   const priceOpts = { today: todayKey, fetched: fetched, fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') };
+  timeLap('holdings and crypto prices');
   const built = buildHoldingsSheet(h, priceOpts);
+  timeLap('holdings table');
   // v1.1.32: read what GOOGLEFINANCE computed, record today's values, then the Performance block
   let marketValues = null, live = null, dayChange = null;
   if (h.positions.length) {
     SpreadsheetApp.flush();
+    timeLap('flush');
     // v1.1.56: GOOGLEFINANCE loads after the formulas are written; read too soon, every stock fell back to its last known
     // (ledger) price — so the history kept the same prices day after day: no "biggest moves", stale daily changes
     const seen = {};
     live = waitForLivePrices(built.sheet, built.rows.posFirst, h.positions.length, { out: seen });
+    timeLap('live prices');
     splitHintWarnings(h.positions, seen.sources).forEach(w => { h.warnings.push(w); Logger.log('⚠️ ' + w); });   // v1.1.81
     marketValues = built.sheet.getRange(built.rows.posFirst, 8, h.positions.length, 1).getValues().map(r => r[0]);
     dayChange = built.sheet.getRange(built.rows.posFirst, DAY_CHANGE_COL, h.positions.length, 1).getValues().map(r => r[0]);
@@ -9396,10 +9472,12 @@ function refreshHoldings() {
       h.positions = inOrder(h.positions); marketValues = inOrder(marketValues); dayChange = inOrder(dayChange); live = inOrder(live);
       writeHoldingPositions(built.sheet, h, priceOpts, built.rows);
     }
+    timeLap('order by weight');
   }
   const valueRows = holdingsValueRows(h, marketValues, { fetched: fetched, usdRate: usdRate, live: live, dayChange: dayChange,
     prevPrices: splitAdjustedPrices(latestHistoryPrices(readHistory(), todayKey, true), h.positions) });
   recordPortfolioHistory(valueRows, todayKey);
+  timeLap('portfolio history');
   const current = {};
   valueRows.forEach(r => { current[r.account] = (current[r.account] || 0) + (Number(r.value) || 0); });
   h.returns = computeReturns(ledger.getDataRange().getValues(), current, { usdRate: usdRate, today: todayKey });
@@ -9407,6 +9485,7 @@ function refreshHoldings() {
   valueRows.forEach(r => { byAccount[r.account] = (byAccount[r.account] || 0) + (Number(r.value) || 0); });
   writePerformanceBlock(built.sheet, built.rows.notesEnd + 3, h.returns, readHistory(),
     Object.keys(byAccount).map(a => ({ account: a, value: byAccount[a] })), { row: built.rows.kpiValue, col: built.rows.kpiReturnCol });
+  timeLap('performance');
   // v1.1.42: every deposit notice without a recorded deposit goes to Unrecognized; recorded ones drop off it
   const notices = checkDepositNotices(ledger.getDataRange().getValues());
   if (notices.missing.length || notices.matchedIds.length) {
@@ -9415,6 +9494,7 @@ function refreshHoldings() {
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
     if (sheet) styleUnrecognizedSheet(sheet);
   }
+  timeLap('deposit notices');
   return h;
 }
 
@@ -10709,6 +10789,15 @@ function startHereStatus(now) {
         'Its report up to ' + (last.to || when) + ' is in the Investment Ledger (' + last.rows + ' new row(s) in that read' +
         (last.unread ? '; ' + last.unread + ' not read, see Unrecognized' : '') + ').');
     }
+    // v1.1.89: the token's expiry date, typed in Connect IBKR (IBKR's API doesn't give it)
+    const token = ibkrTokenWarning(now);
+    if (token) {
+      add('Investments (optional)', 'ibkrToken', token.title, token.tone, token.text, { label: 'Connect IBKR', fn: 'openIbkrDialog' });
+    } else if (!ibkrTokenExpires()) {
+      add('Investments (optional)', 'ibkrToken', 'Interactive Brokers: add the token\'s expiry date', 'optional',
+        'IBKR does not say when its token expires. Type the date IBKR shows next to the token in Connect IBKR, and you are ' +
+        'reminded ' + IBKR_TOKEN_WARN_DAYS + ' days before.', { label: 'Connect IBKR', fn: 'openIbkrDialog' });
+    }
   }
   const ledger = ss.getSheetByName(INVESTMENT_LEDGER_SHEET);
   const values = ledger ? ledger.getDataRange().getValues() : [];
@@ -11768,7 +11857,47 @@ function validateIbkrConnection(input, hasSavedToken) {
   const token = String(input.token || '').trim();
   if (!token && !hasSavedToken) return 'Paste the token from IBKR (Flex Web Service Configuration).';
   if (token && !/^[A-Za-z0-9]{10,64}$/.test(token)) return 'The token is the code IBKR shows in Flex Web Service Configuration (letters and digits only).';
+  const expires = String(input.expires || '').trim();   // v1.1.89
+  if (expires && !isIbkrDateKey(expires)) return 'The expiry date is the day IBKR shows for the token, as yyyy-mm-dd (or leave it empty).';
   return null;
+}
+
+/**
+ * v1.1.89 (asked): a warning before the token expires. IBKR's API doesn't say when a token expires (it only answers
+ * error 1012 once it has), so the date IBKR shows next to the token is typed in 🔗 Connect IBKR and kept in the script
+ * properties. From IBKR_TOKEN_WARN_DAYS before it, the run summary, the daily email and 📘 Start here say so.
+ */
+const IBKR_TOKEN_EXPIRES_PROPERTY = 'IBKR_FLEX_TOKEN_EXPIRES';
+const IBKR_TOKEN_WARN_DAYS = 14;
+function isIbkrDateKey(s) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || ''));
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
+}
+/** → null, or { tone: 'warn'|'error', title, text } when the token expires within IBKR_TOKEN_WARN_DAYS or has. Pure, ASCII. */
+function ibkrTokenNotice(expiresKey, todayKey) {
+  if (!isIbkrDateKey(expiresKey) || !isIbkrDateKey(todayKey)) return null;
+  const days = daysBetween(todayKey, expiresKey);
+  if (days > IBKR_TOKEN_WARN_DAYS) return null;
+  const renew = 'generate a new one in IBKR (Performance & Reports > Flex Queries > Flex Web Service Configuration) and save it, ' +
+    'with its new expiry date, in Connect IBKR (Tracker menu).';
+  if (days < 0) {
+    return { tone: 'error', title: 'Interactive Brokers: the token expired on ' + expiresKey,
+      text: "IBKR's token expired on " + expiresKey + ': its report is not read until you ' + renew };
+  }
+  const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : 'in ' + days + ' days';
+  return { tone: 'warn', title: 'Interactive Brokers: the token expires ' + when,
+    text: "IBKR's token expires " + when + ' (' + expiresKey + '): ' + renew };
+}
+/** The saved expiry date ('' if none). */
+function ibkrTokenExpires() {
+  try { return String(PropertiesService.getScriptProperties().getProperty(IBKR_TOKEN_EXPIRES_PROPERTY) || ''); } catch (error) { return ''; }
+}
+/** The notice for today, or null (IBKR not connected, no date saved, or far off). */
+function ibkrTokenWarning(now) {
+  if (!isIbkrConnected()) return null;
+  return ibkrTokenNotice(ibkrTokenExpires(), normalizeDateForCompare(now || new Date()));
 }
 
 /** Menu "🔗 Connect IBKR": the Query ID and the token. The token is never sent back to the window. */
@@ -11797,6 +11926,10 @@ function openIbkrDialog() {
   <input id="token" type="password" autocomplete="off" placeholder="${c.token ? 'A token is saved — leave empty to keep it' : 'Paste the token'}">
   <div class="hint">Same page › Flex Web Service Configuration. It is kept in the script properties, never in a sheet.
     It expires on the date IBKR shows: then generate a new one and save it here.</div>
+  <label for="expires">Token expires on (optional)</label>
+  <input id="expires" type="date" value="${esc(ibkrTokenExpires())}">
+  <div class="hint">The date IBKR shows next to the token. ${IBKR_TOKEN_WARN_DAYS} days before it, the daily email, the update
+    summary and Start here remind you to renew it. With a new token, change it too.</div>
   <button id="save" onclick="save()">Save and test</button>
   ${c.token ? '<button class="secondary" id="remove" onclick="removeIt()">Disconnect IBKR (delete the saved token)</button>' : ''}
   <div id="status"></div>
@@ -11804,8 +11937,9 @@ function openIbkrDialog() {
   function el(id) { return document.getElementById(id); }
   function fail(m) { el('status').className = 'error'; el('status').textContent = m; el('save').disabled = false; }
   function save() {
-    const e = { queryId: el('queryId').value.trim(), token: el('token').value.trim() };
+    const e = { queryId: el('queryId').value.trim(), token: el('token').value.trim(), expires: el('expires').value.trim() };
     if (!/^[0-9]{4,12}$/.test(e.queryId)) return fail('The Query ID is digits only.');
+    if (e.expires && !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(e.expires)) return fail('Pick the expiry date in the calendar, or leave it empty.');
     el('save').disabled = true;
     el('status').className = 'info';
     el('status').textContent = 'Saving and asking IBKR for the report (up to 2 minutes) — the result pops up in the sheet. This window will close.';
@@ -11817,7 +11951,7 @@ function openIbkrDialog() {
     google.script.run.withFailureHandler(function(err) { fail('Error: ' + err); }).removeIbkrConnection();
     setTimeout(function() { google.script.host.close(); }, 800);
   }
-</script></body></html>`).setWidth(460).setHeight(c.token ? 520 : 470);
+</script></body></html>`).setWidth(460).setHeight(c.token ? 620 : 570);
   SpreadsheetApp.getUi().showModalDialog(html, '🔗 Connect IBKR');
 }
 
@@ -11830,14 +11964,20 @@ function saveIbkrConnection(input) {
   const connection = { queryId: String(input.queryId).trim(), token: String(input.token || '').trim() || saved.token };
   props.setProperty(IBKR_QUERY_PROPERTY, connection.queryId);
   props.setProperty(IBKR_TOKEN_PROPERTY, connection.token);
+  // v1.1.89: the window shows the saved date, so an empty field means none
+  const expires = String(input.expires || '').trim();
+  if (expires) props.setProperty(IBKR_TOKEN_EXPIRES_PROPERTY, expires);
+  else props.deleteProperty(IBKR_TOKEN_EXPIRES_PROPERTY);
+  const expiryLine = '\n\n' + (expires ? '📅 Token expires on ' + expires + ': you are reminded ' + IBKR_TOKEN_WARN_DAYS + ' days before.'
+    : '📅 No expiry date saved: add the one IBKR shows for the token to be reminded before it expires.');
   Logger.log('IBKR: connection saved (query ' + connection.queryId + ')');
   safeToast('Asking IBKR for the report...', '🔗 IBKR', -1);
   const result = fetchIbkrFlexStatement(connection, {
     onWait: () => safeToast('Waiting for IBKR to prepare the report (up to 2 minutes)...', '🔗 IBKR', -1) });
   safeToast('Done.', '🔗 IBKR', 3);
   if (!result.ok) {
-    safeAlert(result.pending ? '⏳ IBKR connection saved: the token and the Query ID work.\n\n' + result.error
-      : '⚠️ IBKR connection saved, but the test failed.\n\n' + result.error);
+    safeAlert((result.pending ? '⏳ IBKR connection saved: the token and the Query ID work.\n\n' + result.error
+      : '⚠️ IBKR connection saved, but the test failed.\n\n' + result.error) + expiryLine);
     return false;
   }
   const s = summarizeFlexStatement(result.xml);
@@ -11848,7 +11988,8 @@ function saveIbkrConnection(input) {
     '· ' + s.openPositions + ' open position(s)\n' +
     '· ' + s.cashReport + ' cash balance row(s)' +
     (s.statements !== 1 ? '\n\n⚠️ The report has ' + s.statements + ' statements — the query should cover one account.'
-      : '\n\nThey go to the Investment Ledger with the next update (6 AM), or now with 📊 Tracker › 📈 Refresh Investments.'));
+      : '\n\nThey go to the Investment Ledger with the next update (6 AM), or now with 📊 Tracker › 📈 Refresh Investments.') +
+    expiryLine);
   return true;
 }
 
@@ -11857,6 +11998,7 @@ function removeIbkrConnection() {
   props.deleteProperty(IBKR_TOKEN_PROPERTY);
   props.deleteProperty(IBKR_QUERY_PROPERTY);
   props.deleteProperty(IBKR_PENDING_PROPERTY);
+  props.deleteProperty(IBKR_TOKEN_EXPIRES_PROPERTY);   // v1.1.89
   safeAlert('🔌 IBKR disconnected: the token and the Query ID were deleted from the script.\n' +
     'What was already read stays in the Investment Ledger. To revoke the token itself, do it in IBKR.');
   return true;

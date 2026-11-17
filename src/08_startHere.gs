@@ -186,6 +186,15 @@ function startHereStatus(now) {
         'Its report up to ' + (last.to || when) + ' is in the Investment Ledger (' + last.rows + ' new row(s) in that read' +
         (last.unread ? '; ' + last.unread + ' not read, see Unrecognized' : '') + ').');
     }
+    // v1.1.89: the token's expiry date, typed in Connect IBKR (IBKR's API doesn't give it)
+    const token = ibkrTokenWarning(now);
+    if (token) {
+      add('Investments (optional)', 'ibkrToken', token.title, token.tone, token.text, { label: 'Connect IBKR', fn: 'openIbkrDialog' });
+    } else if (!ibkrTokenExpires()) {
+      add('Investments (optional)', 'ibkrToken', 'Interactive Brokers: add the token\'s expiry date', 'optional',
+        'IBKR does not say when its token expires. Type the date IBKR shows next to the token in Connect IBKR, and you are ' +
+        'reminded ' + IBKR_TOKEN_WARN_DAYS + ' days before.', { label: 'Connect IBKR', fn: 'openIbkrDialog' });
+    }
   }
   const ledger = ss.getSheetByName(INVESTMENT_LEDGER_SHEET);
   const values = ledger ? ledger.getDataRange().getValues() : [];

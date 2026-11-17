@@ -541,7 +541,8 @@ function newParseStats() {
     nonTransactional: 0, declined: 0, amountNotFound: 0, parseErrors: 0, placeholders: 0, reversals: 0,
     unrecognized: [], readIds: [],  // v1.1.35: emails for the Unrecognized sheet, and emails read cleanly
     alreadySaved: 0,                 // v1.1.36: skipped without reading — already in Transactions
-    filteredIds: []                  // v1.1.49: read, nothing to save (statements, promotions…) — for the read log
+    filteredIds: [],                 // v1.1.49: read, nothing to save (statements, promotions…) — for the read log
+    statementIds: []                 // v1.1.87: statements read with their rows — for the read log (the daily run skips them)
   };
 }
 
@@ -585,9 +586,18 @@ function extractTransactionsFromThreads(threads, rawCustomRules, range, opts) {
         if (d < range.start || d >= range.endExclusive) { stats.outOfRange++; continue; }
       }
       stats.messagesSeen++;
-      // v1.1.55: statements are read again — each row is recognized by its reference, and a newer version may take more rows
-      if (skipIds.has(message.getId()) && !isStatementEmail(message)) { stats.alreadySaved++; continue; }
+      // v1.1.55: statements are read again — each row is recognized by its reference, and a newer version may take more rows.
+      // v1.1.87: but not on every daily run: the window starts on the 1st, so by mid-month the run re-read three PDFs
+      // and checked 114 rows already saved, for nothing (~90 s of the 6 AM run of Nov 16, cut off at 6 minutes). The
+      // daily run skips a statement this version already read (opts.statementsRead, from the read log); a new
+      // statement is another email, read when it arrives; after an update, or by date range, it is read again.
+      const statement = isStatementEmail(message);
+      if (statement ? !!(opts.statementsRead && opts.statementsRead.has(message.getId())) : skipIds.has(message.getId())) {
+        stats.alreadySaved++;
+        continue;
+      }
       const result = parseEmailMessage(message, rawCustomRules, stats);
+      if (statement && result.status === 'ok') stats.statementIds.push(message.getId());
       if (result.status === 'failed') failedThreadIds.add(thread.getId());
       transactions.push(...result.items);
       // v1.1.35: what the Unrecognized sheet lists — not saved, or saved with an unreadable merchant

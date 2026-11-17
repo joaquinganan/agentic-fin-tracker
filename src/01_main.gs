@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.86"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.89"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -101,8 +101,21 @@ const RUN_READ_BUDGET_MS = 3.5 * 60 * 1000;
 const RUN_STEPS_DEADLINE_MS = 5 * 60 * 1000;
 // steps a stopped run leaves to the run that completes the range (the data is re-sorted, recategorized and refreshed there)
 const DEFERRABLE_STEPS = ['sort', 'recategorize', 'investments'];
+// v1.1.87: Apps Script's limit, and the time a step needs at least — it isn't started with less left (it would be cut off)
+const RUN_LIMIT_MS = 6 * 60 * 1000;
+const STEP_NEEDS_MS = { recategorize: 2 * 60 * 1000 };
 let RUN_STARTED_AT = 0;
 let runClock = () => Date.now();   // replaceable in tests
+
+/**
+ * v1.1.87: logs the time of each part of a step ("⏱ investments › live prices: 14 s"), like recategorize's. The 6 AM run
+ * of Nov 16 spent 182 s in investments (70 s on Nov 4) and its log could not say where. v1.1.89: here, with the other
+ * run helpers (investments, the run's styles and sheet order use it).
+ */
+function lapTimer(prefix) {
+  let lap = Date.now();
+  return name => { Logger.log('⏱ ' + prefix + ' › ' + name + ': ' + Math.round((Date.now() - lap) / 1000) + ' s'); lap = Date.now(); };
+}
 
 function withRunLock(fn, opts) {
   const lock = LockService.getScriptLock();
@@ -1052,7 +1065,8 @@ function safeToast(message, title, timeout) {
  *  - threads that failed to parse stay unread (M4);
  *  - the summary reports every filter/failure counter (E7).
  */
-function runGmailMonitorCore(search, config) {
+function runGmailMonitorCore(search, config, opts) {
+  opts = opts || {};
   const threads = search.threads || [];
   Logger.log("Found " + threads.length + " threads to process");
   safeToast("Parsing " + threads.length + " email thread(s)... this can take a minute for a large batch.",
@@ -1074,7 +1088,8 @@ function runGmailMonitorCore(search, config) {
   try {
     // v1.1.36: emails already saved are not read again, and reading stops in time (see RUN_READ_BUDGET_MS)
     const extraction = extractTransactionsFromThreads(threads, rawCustomRules, search.range, {
-      skipIds: alreadyReadIds(), deadline: (RUN_STARTED_AT || runClock()) + RUN_READ_BUDGET_MS, clock: runClock });
+      skipIds: alreadyReadIds(), deadline: (RUN_STARTED_AT || runClock()) + RUN_READ_BUDGET_MS, clock: runClock,
+      statementsRead: opts.skipReadStatements ? readLogIds() : null });   // v1.1.87: only the daily run
     transactions = extraction.transactions;
     stats = extraction.stats;
     stopped = extraction.stopped;
@@ -1086,7 +1101,8 @@ function runGmailMonitorCore(search, config) {
       { query: search.query, deadline: (RUN_STARTED_AT || runClock()) + RUN_STEPS_DEADLINE_MS, clock: runClock }));
     // v1.1.43: statements, promotions, declined… aren't read again. v1.1.49: ONLY those — saved emails are recognized by
     // Transactions itself, so a row you delete is read again (logging them too meant it never came back)
-    timed('read log', () => logReadEmails(stats.filteredIds));
+    // v1.1.87: and statements read with every row saved or already there (a row that failed to save: read again)
+    timed('read log', () => logReadEmails(stats.filteredIds.concat(results.failed ? [] : stats.statementIds)));
   } catch (error) {
     errors.push("parse/save — " + error);
     Logger.log("❌ Error during parse/save: " + error);
@@ -1104,7 +1120,9 @@ function runGmailMonitorCore(search, config) {
         safeToast("Updating investments...", "📊 Financial Tracker", -1);
         // v1.1.80: IBKR's report was requested as the run started; here it waits a little more at most
         investments = runInvestmentsStep(search.range, { ibkrWaits: IBKR_RUN_WAITS_MS });
+        const timeLap = lapTimer('investments');
         styleInvestmentSheets();   // v1.1.43: only these — the full styling runs with recategorize
+        timeLap('styles');   // v1.1.87
       }],
       ["recategorize", () => {
         safeToast("Recategorizing...", "📊 Financial Tracker", -1);
@@ -1134,7 +1152,17 @@ function runGmailMonitorCore(search, config) {
       if (stopped && DEFERRABLE_STEPS.indexOf(name) !== -1) { deferred.push(name); return; }
       // v1.1.80: "open Dashboard" only selects a sheet (instant) — left for later it made the summary of a complete
       // run say "run it again" (reported: the 6 AM run of Nov 4 ended at 5 min 7 s with every sheet up to date)
-      if (name !== 'open Dashboard' && runClock() - (RUN_STARTED_AT || runClock()) > RUN_STEPS_DEADLINE_MS) { deferred.push(name); return; }
+      const elapsed = runClock() - (RUN_STARTED_AT || runClock());
+      if (name !== 'open Dashboard' && elapsed > RUN_STEPS_DEADLINE_MS) { deferred.push(name); return; }
+      // v1.1.87: a step that needs more time than is left is not started (the 6 AM run of Nov 16 started recategorize at
+      // ~5 min and Apps Script cut it off at 6: nothing after it ran, and the summary was never shown)
+      const needs = STEP_NEEDS_MS[name] || 0;
+      if (needs && elapsed > RUN_LIMIT_MS - needs) {
+        Logger.log('⏭ ' + name + ' left for the next run: ' + Math.round((RUN_LIMIT_MS - elapsed) / 1000) + ' s left, it needs about ' +
+          Math.round(needs / 1000) + ' s');
+        deferred.push(name);
+        return;
+      }
       inProgress.step = name;
       recordLastRun(inProgress);
       const started = Date.now();
@@ -1265,7 +1293,7 @@ function runGmailMonitor() {
       safeToast("Searching Gmail...", "📊 Financial Tracker", -1);
       const win = computeDailyWindow(new Date());
       const search = searchTransactionEmailsByDateRange(win.startStr, win.endStr, config.banksToTrack);
-      runGmailMonitorCore(search, config);
+      runGmailMonitorCore(search, config, { skipReadStatements: true });   // v1.1.87
     } catch (error) {
       Logger.log("❌ Error in Gmail Monitor: " + error);
       safeAlert("❌ Error: " + error.toString());
