@@ -227,6 +227,7 @@ function computeDailySummary(values, opts) {
   s.now = opts.now || today;
   s.investments = opts.investments || null;   // v1.1.32
   s.ibkrToken = opts.ibkrToken || null;       // v1.1.89: IBKR's token about to expire, or expired
+  s.notSent = opts.notSent || null;           // v1.1.90: the previous summary wasn't sent
   s.recommendations = summaryRecommendations(s);
   s.tips = summaryCardTips(s.items, opts.cards || []);
   return s;
@@ -719,6 +720,13 @@ function buildDailySummaryEmail(s, opts) {
     T.push('', s.ibkrToken.text);
   }
 
+  // ---- v1.1.90: the previous summary wasn't sent (always, whatever sections are on)
+  if (s.notSent) {
+    rows.push('<tr><td style="padding:20px 28px 0"><div style="font-size:12px;color:' + ekTone('warn').fg + ';background:' +
+      ekTone('warn').bg + ';border-radius:8px;padding:9px 12px">' + summaryEscape(s.notSent.text) + '</div></td></tr>');
+    T.push('', s.notSent.text);
+  }
+
   // ---- data health (always)
   const health = summaryDataHealth(s.lastRun, s.now || new Date());
   rows.push('<tr><td style="padding:20px 28px 0"><div style="font-size:12px;color:' + ekTone(health.tone).fg + ';background:' +
@@ -797,29 +805,90 @@ function readLastRun() {
   }
 }
 
+/**
+ * v1.1.90: the progress of the daily summary. Reported: the 7:47 AM summary of Nov 20 was stopped at Apps Script's
+ * 6-minute limit (no email; sent by hand the same morning it took 24 s), and its log held nothing but the error — the
+ * summary logged nothing before sending. Now each step is recorded before it starts (a cut-off runs no catch) and timed
+ * in the log ("⏱ summary › investments: crypto prices: 3 s"); the next summary and 📘 Start here say when one wasn't sent.
+ */
+const SUMMARY_RUN_PROPERTY = 'FT_SUMMARY_RUN';
+function recordSummaryRun(info) {
+  try {
+    PropertiesService.getScriptProperties().setProperty(SUMMARY_RUN_PROPERTY, JSON.stringify(info));
+  } catch (error) {
+    Logger.log('Could not record the summary status: ' + error);
+  }
+}
+function readSummaryRun() {
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty(SUMMARY_RUN_PROPERTY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (error) {
+    return null;
+  }
+}
+/** {tone, title, text} when the last summary wasn't sent (it failed, or was cut off at the limit); otherwise null. Pure. */
+function summaryNotSentNotice(prev, now) {
+  if (!prev || !prev.started || prev.sent) return null;
+  const at = new Date(prev.started);
+  if (isNaN(at.getTime())) return null;
+  const minutes = (now - at) / 60000;
+  if (!prev.error && minutes < SUMMARY_RUN_LIMIT_MINUTES) return null;   // still being sent
+  const when = summaryShortDate(at) + ' at ' + summaryTime(at);
+  const why = prev.error ? 'it failed' + (prev.step ? ' during "' + prev.step + '"' : '') + ': ' + prev.error
+    : 'Apps Script stopped it at its 6-minute limit' + (prev.step ? ' during "' + prev.step + '"' : '');
+  return { tone: 'warn', title: 'The daily summary of ' + when + ' was not sent',
+    text: 'The daily summary of ' + when + ' was not sent: ' + why + '. If it happens again, send the Executions log ' +
+      '(Extensions › Apps Script › Executions): its "⏱ summary" lines say which step took the time.' };
+}
+
 /** Builds and sends the email. Returns { to, subject }. */
 function deliverDailySummary(now) {
-  refreshAutoDeductions();
-  const config = getConfig();
-  if (!config) throw new Error('Setup not completed.');
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(TRANSACTIONS_SHEET);
-  const values = sheet ? sheet.getDataRange().getValues() : [[]];
-  const rates = readDashboardRates(ss);
-  let investments = null;   // v1.1.32
-  try { investments = investmentsReportData('daily', { rates: rates }); } catch (error) { Logger.log('Investments brief: ' + error); }
-  const summary = computeDailySummary(values, {
-    today: now || new Date(), rates: rates, netIncomeDop: computeNetIncomeDop(config, rates), cards: readDashboardCards(ss),
-    lastRun: readLastRun(), now: now || new Date(), investments: investments,
-    ibkrToken: ibkrTokenWarning(now || new Date())   // v1.1.89
-  });
-  const mail = buildDailySummaryEmail(summary, {
-    sections: config.notifySections, sheetName: ss.getName(), links: summaryLinks(ss)
-  });
-  const to = config.notifyEmail || config.email;
-  GmailApp.sendEmail(to, mail.subject, mail.text, { htmlBody: mail.html, name: 'Financial Tracker' });
-  Logger.log('📬 Daily summary sent to ' + to + ' — ' + mail.subject);
-  return { to: to, subject: mail.subject };
+  const previous = readSummaryRun();   // v1.1.90: read before this one replaces it
+  const run = { started: new Date().toISOString(), step: '' };
+  const lap = lapTimer('summary');
+  const step = name => { run.step = name; recordSummaryRun(run); };
+  try {
+    step('settings');
+    refreshAutoDeductions();
+    const config = getConfig();
+    if (!config) throw new Error('Setup not completed.');
+    lap('settings');
+    step('transactions');
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(TRANSACTIONS_SHEET);
+    const values = sheet ? sheet.getDataRange().getValues() : [[]];
+    const rates = readDashboardRates(ss);
+    lap('transactions');
+    step('investments');
+    let investments = null;   // v1.1.32
+    try {
+      investments = investmentsReportData('daily', { rates: rates, step: name => { lap(run.step); step(name); } });
+    } catch (error) { Logger.log('Investments brief: ' + error); }
+    lap(run.step);
+    step('build');
+    const summary = computeDailySummary(values, {
+      today: now || new Date(), rates: rates, netIncomeDop: computeNetIncomeDop(config, rates), cards: readDashboardCards(ss),
+      lastRun: readLastRun(), now: now || new Date(), investments: investments,
+      ibkrToken: ibkrTokenWarning(now || new Date()),   // v1.1.89
+      notSent: summaryNotSentNotice(previous, now || new Date())   // v1.1.90
+    });
+    const mail = buildDailySummaryEmail(summary, {
+      sections: config.notifySections, sheetName: ss.getName(), links: summaryLinks(ss)
+    });
+    lap('build');
+    step('send');
+    const to = config.notifyEmail || config.email;
+    GmailApp.sendEmail(to, mail.subject, mail.text, { htmlBody: mail.html, name: 'Financial Tracker' });
+    lap('send');
+    recordSummaryRun({ started: run.started, sent: new Date().toISOString() });
+    Logger.log('📬 Daily summary sent to ' + to + ' — ' + mail.subject);
+    return { to: to, subject: mail.subject };
+  } catch (error) {
+    run.error = String(error && error.message || error);
+    recordSummaryRun(run);
+    throw error;
+  }
 }
 
 /** Trigger handler (daily, at the hour chosen in the Setup Wizard). */

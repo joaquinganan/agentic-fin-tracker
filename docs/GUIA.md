@@ -291,7 +291,9 @@ Tus datos, configuración y corridas programadas no se tocan.
 
 Otras opciones del menú:
 
-- **📊 Tracker › 📊 Dashboard** abre el resumen principal.
+- **📊 Tracker › 📊 Dashboard** abre el resumen principal. Arriba eliges el mes y el año: **Current month** y **Current
+  year** siguen el calendario (el 1 de enero pasa solo al año nuevo, v1.1.95); un año elegido de la lista se queda fijo
+  hasta que lo cambies.
 - **📊 Tracker › 📬 Send Daily Summary Now** y **🗓️ Send Monthly Summary Now** envían los resúmenes en el momento, para
   probarlos.
 - **📊 Tracker › 🙈 Show / Hide Settings Tabs** oculta o muestra las hojas de configuración (Investment Accounts,

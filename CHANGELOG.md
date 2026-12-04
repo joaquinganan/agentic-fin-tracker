@@ -2,6 +2,90 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.95 (Dec 3, 2026) — the Dashboard's year follows the calendar ("Current year")
+- **Found while checking what the change to 2027 needs:** the Dashboard's Year cell (F4) held the number its first build
+  wrote, and every rebuild kept it. The period is `DATE(F4, MONTH(TODAY()), 1)`, so on January 1, with Month on "Current
+  month", the Dashboard would have shown **January 2026**, and "Month by month" and the year grid would have stayed on
+  2026, until someone typed 2027.
+- **Fix:** the Year cell is now a dropdown with **Current year** (the default), the last five years and the next. Every
+  formula reads the year from a new hidden helper, E3 (named `DASH_YEAR_NUM`): the chosen year, or today's on "Current
+  year". A year typed or picked as text ("2025") works too; anything that isn't a year from 2000 to 2100 falls back to
+  the current one instead of breaking `DATE()`.
+- **Existing Dashboards:** the number in F4 was written by the first build, not chosen, so the first rebuild with this
+  version (📊 Dashboard) sets it to "Current year", as v1.1.21 started the month on "Current month". A year picked after
+  that is kept by every rebuild.
+- Tests: the evaluator that computes the Dashboard's formulas moved to `tests/dashboard_eval.js` (now with IF, AND,
+  YEAR, MONTH, MATCH, TODAY and errors that IFERROR catches) and takes the day to use as today. The v1.1.62 arithmetic
+  test now passes a fixed day: with real today it would have failed by itself on January 1 (its rows are 2026's).
+- **To do by hand:** open 📊 Tracker › 📊 Dashboard once after pasting this version.
+
+### v1.1.94 (Dec 3, 2026) — shorter note on HAPI "deposit arrived" rows
+- **Reported:** confirmed in the real sheet that the v1.1.93 row works (a deposit funded through Airtm became a
+  Deposit), but its note, "Deposit arrived (HAPI email) — a Deposit unless a bank transfer near its date already counts
+  it", spilled over the next columns of the Investment Ledger.
+- **Fix:** the note is now "Deposit arrived (HAPI email)"; the rule it described is in the code and in the v1.1.93 entry.
+  The note is also the marker `settleDepositNotices` uses to find these rows, so the v1.1.93 text is still recognized,
+  and every row that carries it is rewritten with the short note on the next refresh. A note typed by hand that only
+  starts the same way is not the marker.
+- Nothing to do by hand.
+
+### v1.1.93 (Dec 2, 2026) — HAPI's "Your deposit arrived" email is read, with its amount
+- **Reported:** Holdings warned that HAPI purchases since the start exceeded the recorded deposits. A recent deposit was
+  missing. It had been funded through Airtm (HAPI's payment partner), so there was no bank transfer to HAPI's collection
+  account for the deposit keyword to find, and HAPI's email about it was skipped as "not an order or a dividend".
+- **Cause:** HAPI replaced "Deposit Completed" (no amount, kept as a Notice since v1.1.42) with a new template, "Your
+  deposit arrived 🟢" (HTML only), which says "USD <amount> is now in your buying power". The reader only knew the old
+  subject.
+- **Fix:** the new email is read as a Notice **with its amount**. On every refresh, `settleDepositNotices` makes it the
+  Deposit unless another Deposit of the account (a bank transfer to HAPI, or one typed by hand) lies in the window used
+  for notices (7 days before to 2 after). So a deposit funded from a tracked bank is not counted twice, and one funded
+  through Airtm is counted. The decision is made again on every refresh: a row promoted before its bank transfer was read
+  goes back to a Notice. Only rows carrying the email's note are switched, never rows typed by hand. An email without an
+  amount is not guessed (it goes to Unrecognized).
+- Nothing to do by hand: the next run reads the email again (it is in the month it searches) and the warning goes.
+
+### v1.1.92 (Nov 27, 2026) — a new card's activation notice and its optional services are not transactions
+- **Reported:** after a new BDI credit card was ticked in the Setup Wizard, the 6 AM run sent two of its emails to
+  Unrecognized as "Amount not found": "your credit card is activated" and the bank's answer to a request to cancel the
+  card's optional services. Neither moves money; both quote the monthly cost of those services (RD$120.00), and BDI is a
+  strict bank, so nothing was guessed and they were left unread in Gmail.
+- **Fix:** "se encuentra activada", "ha sido activada", "tarjeta activada" and "servicios opcionales" join the
+  non-transactional words (for every bank: other banks send the same notices). As with the rest of that list, an email
+  whose bank extractor finds a real movement is still read.
+- Nothing to do by hand: the next run reads both again (they were left unread and are in the month it searches), files
+  them as filtered, and their rows leave Unrecognized.
+
+### v1.1.91 (Nov 22, 2026) — the daily summary no longer makes two Apps Script calls per row
+- **Reported:** the 7:47 AM daily summary of Nov 22 was sent, but took 270 s. The v1.1.90 timings said where:
+  `investments` 64 s, `investments: crypto prices` 0 s, `investments: brief` 151 s, `build` 51 s. So it was not
+  Coinbase. Sent by hand on Nov 20, the same summary had taken 24 s.
+- **Cause:** `normalizeDateForCompare` (the day of a date, `yyyy-MM-dd`) made two calls to Apps Script for every
+  Date: `Session.getScriptTimeZone()` and `Utilities.formatDate()`. Every pass over Transactions, Portfolio History
+  and the Investment Ledger calls it once per row. Counted in the test harness with 80 days of history (25
+  positions) and 2,500 transactions, the summary made **~23,200 calls**. Each call costs between about 1 ms and
+  10 ms depending on the morning. That is how the same work took 24 s one day and 4½ minutes (or more than 6, the
+  cut-off of Nov 20) another. The history grows every day, so it was only going to get slower.
+- **Fix:** the time zone is read once per execution, and each instant is formatted once and remembered. The rows of
+  a day in Portfolio History share one instant, and Transactions saves its dates at noon of the day. The same summary
+  now makes **~310 calls**. Dates come out the same. The 6 AM run, recategorize and everything else that compares
+  days use the same function, so they get faster too.
+
+### v1.1.90 (Nov 20, 2026) — the daily summary records and times its steps, and says when one wasn't sent
+- **Reported:** the 7:47 AM daily summary of Nov 20 ended "Timed Out" at 360 s (Apps Script's 6-minute limit) and
+  no email arrived. No other run was going on, it hadn't happened before, and sent by hand the same morning it took
+  24 s. Its log held only "Exceeded maximum execution time": the summary logged nothing before sending, so there was
+  no telling which step took the time. The cause is not known. The likely suspect is the only call outside Google,
+  Coinbase's 12:00 AM crypto prices (v1.1.74; `UrlFetchApp` takes no timeout), but a stall in Sheets or Gmail fits too.
+  Nothing in the code was changed on a guess: this version makes the next occurrence say where it happened.
+- **Each step is timed in the log** (`⏱ summary › settings`, `transactions`, `investments`, `investments: crypto
+  prices`, `investments: brief`, `build`, `send`), like the 6 AM run's.
+- **Each step is recorded before it starts** (script property `FT_SUMMARY_RUN`), because a cut-off at 6 minutes runs
+  no catch or finally. A summary that fails records its step and error. A sent one is recorded as sent.
+- **The next summary says when the previous one wasn't sent**, with the step and the reason (cut off at the limit,
+  or the error). It does so once and whatever sections are on. 📘 Start here shows the same thing on the daily email
+  step, with a **Send Daily Summary Now** button (added to the functions the sidebar may call). One that started less
+  than 6 minutes ago counts as still being sent.
+
 ### v1.1.89 (Nov 17, 2026) — a reminder before IBKR's token expires
 - **Asked:** warn before the Flex Web Service token expires. Until now the first sign was a failed read (IBKR error
   1012) after it had expired, and the investments stopped updating from that day.

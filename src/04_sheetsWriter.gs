@@ -481,9 +481,30 @@ function sortAllDataSheets() {
  * Normalizes any stored date shape (Date, legacy "d/m/yyyy" text, ISO text)
  * to 'yyyy-MM-dd' for comparisons (v1.1.5). Unchanged in v1.1.19.
  */
+/**
+ * v1.1.91: the day of a Date, remembered for the rest of the execution. Reported: the daily summary of Nov 22 took
+ * 270 s (64 s reading the investments, 151 s the brief, 51 s the build; Coinbase 0 s) where by hand it had taken 24 s.
+ * Every row of Transactions, Portfolio History and the Investment Ledger went through here on each pass, and each one
+ * was two calls to Apps Script (Session.getScriptTimeZone and Utilities.formatDate): ~23,000 calls with a history of
+ * 80 days. Their cost varies from one morning to the next; the work did not. The time zone is read once, and each
+ * instant formatted once (the history's rows of a day share one instant; Transactions repeats its days).
+ */
+let DATE_KEY_TZ = null;
+let DATE_KEY_CACHE = {};
+function scriptTimeZoneOnce() {
+  if (DATE_KEY_TZ === null) DATE_KEY_TZ = Session.getScriptTimeZone();
+  return DATE_KEY_TZ;
+}
+function formatDayKey(date) {
+  const t = date.getTime();
+  if (isNaN(t)) return Utilities.formatDate(date, scriptTimeZoneOnce(), 'yyyy-MM-dd');
+  if (!(t in DATE_KEY_CACHE)) DATE_KEY_CACHE[t] = Utilities.formatDate(date, scriptTimeZoneOnce(), 'yyyy-MM-dd');
+  return DATE_KEY_CACHE[t];
+}
+
 function normalizeDateForCompare(value) {
   if (value instanceof Date) {
-    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    return formatDayKey(value);
   }
   const str = String(value);
   // v1.1.58: a yyyy-mm-dd text IS the day. new Date('2026-08-28') is midnight UTC — the 27th in Santo Domingo (UTC−4) —
@@ -498,7 +519,7 @@ function normalizeDateForCompare(value) {
   }
   const d = new Date(value);
   if (!isNaN(d.getTime())) {
-    return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    return formatDayKey(d);
   }
   return str;
 }
@@ -1230,9 +1251,9 @@ function ensureConfigNamedRanges() {
  *
  * Layout (columns B..O; A and P are margins):
  *   1-2   title band (subtitle follows the selected period)
- *   3     hidden helpers: month number (C3) and period start (D3)
+ *   3     hidden helpers: month number (C3), period start (D3) and year (E3, v1.1.95)
  *   4-5   controls — month (by name, or "Current month", which follows
- *         today), year, the three exchange rates, the date they were last
+ *         today), year (or "Current year", v1.1.95), the three exchange rates, the date they were last
  *         edited, and Google Finance reference values
  *   7-9   KPI cards: net income · spent this month (vs. previous month) ·
  *         remaining · % of income (progress bar) · transfers to review
@@ -1266,8 +1287,11 @@ const DASH_SHEET = 'Dashboard';
 const DASH_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
                      'September', 'October', 'November', 'December'];
 const DASH_CURRENT_MONTH = 'Current month';
+// v1.1.95: the year can follow the calendar too. Before, F4 held a number written at the first build, so on January 1
+// "Current month" became January of the PREVIOUS year until someone typed the new one.
+const DASH_CURRENT_YEAR = 'Current year';
 const DASH_NAMES = {
-  month: 'DASH_MONTH', year: 'DASH_YEAR', monthNum: 'DASH_MONTH_NUM', periodStart: 'DASH_PERIOD_START',
+  month: 'DASH_MONTH', year: 'DASH_YEAR', yearNum: 'DASH_YEAR_NUM', monthNum: 'DASH_MONTH_NUM', periodStart: 'DASH_PERIOD_START',
   usd: 'RATE_USD', eur: 'RATE_EUR', cop: 'RATE_COP', ratesUpdated: 'RATE_UPDATED', cards: 'DASH_CARDS'
 };
 // Where v1.1.19/v1.1.20 kept the same inputs — read once, on the first build of this layout.
@@ -1492,7 +1516,7 @@ const DASH_THEME = {
  * build of this layout). Pure apart from reading cells.
  */
 function readDashboardInputs(ss, sheet) {
-  const inputs = { month: DASH_CURRENT_MONTH, year: null, usd: null, eur: null, cop: null, ratesUpdated: null, cards: null };
+  const inputs = { month: DASH_CURRENT_MONTH, year: DASH_CURRENT_YEAR, usd: null, eur: null, cop: null, ratesUpdated: null, cards: null };
   if (!sheet) return inputs;
   const filled = v => v !== '' && v !== null && v !== undefined;
   const named = key => {
@@ -1510,6 +1534,9 @@ function readDashboardInputs(ss, sheet) {
       const values = cards.getValues();
       if (values.some(row => row.some(filled))) inputs.cards = values;
     }
+    // v1.1.95: a Dashboard built before "Current year" existed has the number its first build wrote, chosen by nobody —
+    // it starts on "Current year", as the month started on "Current month" in v1.1.21. A year picked afterwards is kept.
+    if (!named('yearNum')) inputs.year = DASH_CURRENT_YEAR;
   } else {
     ['year', 'usd', 'eur', 'cop', 'ratesUpdated'].forEach(key => {
       const v = sheet.getRange(DASH_LEGACY[key]).getValue();
@@ -1525,8 +1552,27 @@ function readDashboardInputs(ss, sheet) {
   }
   if (inputs.cards) inputs.cards = upgradeCardNotes(inputs.cards);   // v1.1.22: both paths
   if (inputs.month !== DASH_CURRENT_MONTH && DASH_MONTHS.indexOf(inputs.month) === -1) inputs.month = DASH_CURRENT_MONTH;
+  inputs.year = dashboardYearInput(inputs.year);
   return inputs;
 }
+
+/** v1.1.95: the Year cell's value — a year from 2000 to 2100 (number or text), otherwise "Current year". Pure. */
+function dashboardYearInput(value) {
+  const n = Number(value);
+  return value !== '' && value !== null && value !== undefined && Number.isInteger(n) && n >= 2000 && n <= 2100
+    ? n : DASH_CURRENT_YEAR;
+}
+
+/** v1.1.95: the Year dropdown — "Current year", the last five years and the next, and the chosen year if older. Pure. */
+function dashboardYearOptions(chosen, thisYear) {
+  const years = [];
+  for (let y = thisYear - 5; y <= thisYear + 1; y++) years.push(y);
+  if (typeof chosen === 'number' && years.indexOf(chosen) === -1) years.push(chosen);
+  return [DASH_CURRENT_YEAR].concat(years.sort((a, b) => a - b).map(String));
+}
+
+/** v1.1.95: the year every formula uses (hidden helper E3): the Year cell's, or today's when it says "Current year". */
+const DASH_YEAR_FORMULA = '=IFERROR(IF(AND(--$F$4>=2000,--$F$4<=2100),--$F$4,YEAR(TODAY())),YEAR(TODAY()))';
 
 /** Removes everything a previous build left behind (content alone isn't enough). */
 function resetDashboardSheet(sheet) {
@@ -1596,7 +1642,7 @@ function buildOrRefreshDashboard() {
 
   const T = DASH_THEME;
   const now = new Date();
-  const year = (Number(inputs.year) >= 2000 && Number(inputs.year) <= 2100) ? Number(inputs.year) : now.getFullYear();
+  const year = inputs.year;   // v1.1.95: a number, or "Current year" (the formulas read the helper E3)
   const rate = key => (Number(inputs[key]) > 0 ? Number(inputs[key]) : DASH_DEFAULT_RATES[key]);
   const moneyFmt = '"RD$"#,##0;[Red]-"RD$"#,##0;"–"';
   const pctFmt = '0.0%';
@@ -1682,7 +1728,8 @@ function buildOrRefreshDashboard() {
   const monthList = DASH_MONTHS.map(m => `"${m}"`).join(',');
   sheet.getRange('B3').setValue('helpers (hidden row)');
   sheet.getRange('C3').setFormula(`=IF($C$4="${DASH_CURRENT_MONTH}",MONTH(TODAY()),MATCH($C$4,{${monthList}},0))`);
-  sheet.getRange('D3').setFormula('=DATE($F$4,$C$3,1)');
+  sheet.getRange('E3').setFormula(DASH_YEAR_FORMULA);
+  sheet.getRange('D3').setFormula('=DATE($E$3,$C$3,1)');
   sheet.hideRows(3);
 
   // ---- 4-5 controls
@@ -1693,7 +1740,7 @@ function buildOrRefreshDashboard() {
     .requireValueInList([DASH_CURRENT_MONTH].concat(DASH_MONTHS), true).setAllowInvalid(false).build());
   label('E4', 'Year');
   sheet.getRange('F4').setValue(year).setNumberFormat('0').setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireNumberBetween(2000, 2100).setAllowInvalid(false).build());
+    .requireValueInList(dashboardYearOptions(year, now.getFullYear()), true).setAllowInvalid(false).build());
   sheet.getRange('H4:I4').merge();
   label('H4', '💱  DOP per 1 unit');
   [['J4', 'USD', 'K4', rate('usd')], ['L4', 'EUR', 'M4', rate('eur')], ['N4', 'COP', 'O4', rate('cop')]]
@@ -1718,7 +1765,7 @@ function buildOrRefreshDashboard() {
       .setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('center'));
 
   const nameRange = (key, a1) => setNamedRangeSafe(ss, DASH_NAMES[key], sheet.getRange(a1));
-  nameRange('month', 'C4'); nameRange('year', 'F4'); nameRange('monthNum', 'C3'); nameRange('periodStart', 'D3');
+  nameRange('month', 'C4'); nameRange('year', 'F4'); nameRange('monthNum', 'C3'); nameRange('periodStart', 'D3'); nameRange('yearNum', 'E3');
   nameRange('usd', 'K4'); nameRange('eur', 'M4'); nameRange('cop', 'O4'); nameRange('ratesUpdated', 'I5');
   sheet.setRowHeight(6, 10);
 
@@ -1867,16 +1914,16 @@ function buildOrRefreshDashboard() {
   stripe(R.moveFirst, 10, DASH_MOVEMENTS.length, 6);
 
   // ---- month by month (+ chart)
-  section(R.monthsHead, 2, 15, '="Month by month  ·  " & $F$4');
+  section(R.monthsHead, 2, 15, '="Month by month  ·  " & $E$3');
   tableHead(R.monthsCols, 2, ['Month', 'Spent', '% of income', 'vs. average', 'Status']);
   sheet.getRange(R.monthsFirst, 2, 12, 5).setFormulas(MONTHS12.map(m => {
     const r = R.monthsFirst + m;
     return [
-      `=TEXT(DATE($F$4,${m + 1},1),"mmm")`,
+      `=TEXT(DATE($E$3,${m + 1},1),"mmm")`,
       `=${colL(3 + m)}$${gt}`,
       `=IFERROR(C${r}/${NET_DOP},0)`,
       `=IF(C${r}=0,"",IFERROR(C${r}/AVERAGEIF($C$${R.monthsFirst}:$C$${R.monthsLast},">0")-1,""))`,
-      `=IF(C${r}>0,"Logged",IF(DATE($F$4,${m + 1},1)>TODAY(),"Upcoming","No data"))`
+      `=IF(C${r}>0,"Logged",IF(DATE($E$3,${m + 1},1)>TODAY(),"Upcoming","No data"))`
     ];
   }));
   sheet.getRange(R.monthsFirst, 3, 12, 1).setNumberFormat(moneyFmt);
@@ -1897,9 +1944,9 @@ function buildOrRefreshDashboard() {
     .build());
 
   // ---- year at a glance (every other number reads from this grid)
-  section(R.gridHead, 2, 15, '="Year at a glance  ·  " & $F$4 & "  (DOP-equivalent)"');
+  section(R.gridHead, 2, 15, '="Year at a glance  ·  " & $E$3 & "  (DOP-equivalent)"');
   sheet.getRange(R.gridCols, 2).setValue('Category');
-  sheet.getRange(R.gridCols, 3, 1, 12).setFormulas([MONTHS12.map(m => `=DATE($F$4,${m + 1},1)`)]).setNumberFormat('mmm');
+  sheet.getRange(R.gridCols, 3, 1, 12).setFormulas([MONTHS12.map(m => `=DATE($E$3,${m + 1},1)`)]).setNumberFormat('mmm');
   sheet.getRange(R.gridCols, 15).setValue('Total');
   sheet.getRange(R.gridCols, 2, 1, 14).setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
     .setBorder(null, null, true, null, null, null, T.line, border.SOLID);

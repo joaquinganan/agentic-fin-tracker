@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.89 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.95 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.89"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.95"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -2574,6 +2574,8 @@ const NON_TRANSACTIONAL_KEYWORDS = [
   // (Scotiabank) — they went to Unrecognized
   'CANCELACIÓN TARJETA', 'CANCELACION TARJETA', 'CANCELACIÓN DE SU TARJETA', 'CANCELACION DE SU TARJETA',
   'HEMOS RECIBIDO TU MENSAJE', 'SOLICITUD DE CONTÁCTANOS', 'SOLICITUD DE CONTACTANOS', 'SOLICITUD RECIBIDA', 'SOLICITUD COMPLETADA',
+  // v1.1.92: a new card activated, and its optional services (BDI lists their monthly cost: "BDI Te Asiste (RD$120.00)")
+  'SE ENCUENTRA ACTIVADA', 'HA SIDO ACTIVADA', 'TARJETA ACTIVADA', 'SERVICIOS OPCIONALES',
   // v1.1.52: bank announcements (LAFISE's Pagos al Instante schedule comes from the incoming-transfers sender)
   'HORARIO TRANSFERENCIAS', 'HORARIOS TRANSFERENCIAS', 'HORARIO DE TRANSFERENCIAS', 'NOTA INFORMATIVA',
   // v1.1.23: incoming payroll deposit notices (POPULAR "Notificación Depósito de
@@ -5348,9 +5350,30 @@ function sortAllDataSheets() {
  * Normalizes any stored date shape (Date, legacy "d/m/yyyy" text, ISO text)
  * to 'yyyy-MM-dd' for comparisons (v1.1.5). Unchanged in v1.1.19.
  */
+/**
+ * v1.1.91: the day of a Date, remembered for the rest of the execution. Reported: the daily summary of Nov 22 took
+ * 270 s (64 s reading the investments, 151 s the brief, 51 s the build; Coinbase 0 s) where by hand it had taken 24 s.
+ * Every row of Transactions, Portfolio History and the Investment Ledger went through here on each pass, and each one
+ * was two calls to Apps Script (Session.getScriptTimeZone and Utilities.formatDate): ~23,000 calls with a history of
+ * 80 days. Their cost varies from one morning to the next; the work did not. The time zone is read once, and each
+ * instant formatted once (the history's rows of a day share one instant; Transactions repeats its days).
+ */
+let DATE_KEY_TZ = null;
+let DATE_KEY_CACHE = {};
+function scriptTimeZoneOnce() {
+  if (DATE_KEY_TZ === null) DATE_KEY_TZ = Session.getScriptTimeZone();
+  return DATE_KEY_TZ;
+}
+function formatDayKey(date) {
+  const t = date.getTime();
+  if (isNaN(t)) return Utilities.formatDate(date, scriptTimeZoneOnce(), 'yyyy-MM-dd');
+  if (!(t in DATE_KEY_CACHE)) DATE_KEY_CACHE[t] = Utilities.formatDate(date, scriptTimeZoneOnce(), 'yyyy-MM-dd');
+  return DATE_KEY_CACHE[t];
+}
+
 function normalizeDateForCompare(value) {
   if (value instanceof Date) {
-    return Utilities.formatDate(value, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    return formatDayKey(value);
   }
   const str = String(value);
   // v1.1.58: a yyyy-mm-dd text IS the day. new Date('2026-08-28') is midnight UTC — the 27th in Santo Domingo (UTC−4) —
@@ -5365,7 +5388,7 @@ function normalizeDateForCompare(value) {
   }
   const d = new Date(value);
   if (!isNaN(d.getTime())) {
-    return Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    return formatDayKey(d);
   }
   return str;
 }
@@ -6097,9 +6120,9 @@ function ensureConfigNamedRanges() {
  *
  * Layout (columns B..O; A and P are margins):
  *   1-2   title band (subtitle follows the selected period)
- *   3     hidden helpers: month number (C3) and period start (D3)
+ *   3     hidden helpers: month number (C3), period start (D3) and year (E3, v1.1.95)
  *   4-5   controls — month (by name, or "Current month", which follows
- *         today), year, the three exchange rates, the date they were last
+ *         today), year (or "Current year", v1.1.95), the three exchange rates, the date they were last
  *         edited, and Google Finance reference values
  *   7-9   KPI cards: net income · spent this month (vs. previous month) ·
  *         remaining · % of income (progress bar) · transfers to review
@@ -6133,8 +6156,11 @@ const DASH_SHEET = 'Dashboard';
 const DASH_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
                      'September', 'October', 'November', 'December'];
 const DASH_CURRENT_MONTH = 'Current month';
+// v1.1.95: the year can follow the calendar too. Before, F4 held a number written at the first build, so on January 1
+// "Current month" became January of the PREVIOUS year until someone typed the new one.
+const DASH_CURRENT_YEAR = 'Current year';
 const DASH_NAMES = {
-  month: 'DASH_MONTH', year: 'DASH_YEAR', monthNum: 'DASH_MONTH_NUM', periodStart: 'DASH_PERIOD_START',
+  month: 'DASH_MONTH', year: 'DASH_YEAR', yearNum: 'DASH_YEAR_NUM', monthNum: 'DASH_MONTH_NUM', periodStart: 'DASH_PERIOD_START',
   usd: 'RATE_USD', eur: 'RATE_EUR', cop: 'RATE_COP', ratesUpdated: 'RATE_UPDATED', cards: 'DASH_CARDS'
 };
 // Where v1.1.19/v1.1.20 kept the same inputs — read once, on the first build of this layout.
@@ -6359,7 +6385,7 @@ const DASH_THEME = {
  * build of this layout). Pure apart from reading cells.
  */
 function readDashboardInputs(ss, sheet) {
-  const inputs = { month: DASH_CURRENT_MONTH, year: null, usd: null, eur: null, cop: null, ratesUpdated: null, cards: null };
+  const inputs = { month: DASH_CURRENT_MONTH, year: DASH_CURRENT_YEAR, usd: null, eur: null, cop: null, ratesUpdated: null, cards: null };
   if (!sheet) return inputs;
   const filled = v => v !== '' && v !== null && v !== undefined;
   const named = key => {
@@ -6377,6 +6403,9 @@ function readDashboardInputs(ss, sheet) {
       const values = cards.getValues();
       if (values.some(row => row.some(filled))) inputs.cards = values;
     }
+    // v1.1.95: a Dashboard built before "Current year" existed has the number its first build wrote, chosen by nobody —
+    // it starts on "Current year", as the month started on "Current month" in v1.1.21. A year picked afterwards is kept.
+    if (!named('yearNum')) inputs.year = DASH_CURRENT_YEAR;
   } else {
     ['year', 'usd', 'eur', 'cop', 'ratesUpdated'].forEach(key => {
       const v = sheet.getRange(DASH_LEGACY[key]).getValue();
@@ -6392,8 +6421,27 @@ function readDashboardInputs(ss, sheet) {
   }
   if (inputs.cards) inputs.cards = upgradeCardNotes(inputs.cards);   // v1.1.22: both paths
   if (inputs.month !== DASH_CURRENT_MONTH && DASH_MONTHS.indexOf(inputs.month) === -1) inputs.month = DASH_CURRENT_MONTH;
+  inputs.year = dashboardYearInput(inputs.year);
   return inputs;
 }
+
+/** v1.1.95: the Year cell's value — a year from 2000 to 2100 (number or text), otherwise "Current year". Pure. */
+function dashboardYearInput(value) {
+  const n = Number(value);
+  return value !== '' && value !== null && value !== undefined && Number.isInteger(n) && n >= 2000 && n <= 2100
+    ? n : DASH_CURRENT_YEAR;
+}
+
+/** v1.1.95: the Year dropdown — "Current year", the last five years and the next, and the chosen year if older. Pure. */
+function dashboardYearOptions(chosen, thisYear) {
+  const years = [];
+  for (let y = thisYear - 5; y <= thisYear + 1; y++) years.push(y);
+  if (typeof chosen === 'number' && years.indexOf(chosen) === -1) years.push(chosen);
+  return [DASH_CURRENT_YEAR].concat(years.sort((a, b) => a - b).map(String));
+}
+
+/** v1.1.95: the year every formula uses (hidden helper E3): the Year cell's, or today's when it says "Current year". */
+const DASH_YEAR_FORMULA = '=IFERROR(IF(AND(--$F$4>=2000,--$F$4<=2100),--$F$4,YEAR(TODAY())),YEAR(TODAY()))';
 
 /** Removes everything a previous build left behind (content alone isn't enough). */
 function resetDashboardSheet(sheet) {
@@ -6463,7 +6511,7 @@ function buildOrRefreshDashboard() {
 
   const T = DASH_THEME;
   const now = new Date();
-  const year = (Number(inputs.year) >= 2000 && Number(inputs.year) <= 2100) ? Number(inputs.year) : now.getFullYear();
+  const year = inputs.year;   // v1.1.95: a number, or "Current year" (the formulas read the helper E3)
   const rate = key => (Number(inputs[key]) > 0 ? Number(inputs[key]) : DASH_DEFAULT_RATES[key]);
   const moneyFmt = '"RD$"#,##0;[Red]-"RD$"#,##0;"–"';
   const pctFmt = '0.0%';
@@ -6549,7 +6597,8 @@ function buildOrRefreshDashboard() {
   const monthList = DASH_MONTHS.map(m => `"${m}"`).join(',');
   sheet.getRange('B3').setValue('helpers (hidden row)');
   sheet.getRange('C3').setFormula(`=IF($C$4="${DASH_CURRENT_MONTH}",MONTH(TODAY()),MATCH($C$4,{${monthList}},0))`);
-  sheet.getRange('D3').setFormula('=DATE($F$4,$C$3,1)');
+  sheet.getRange('E3').setFormula(DASH_YEAR_FORMULA);
+  sheet.getRange('D3').setFormula('=DATE($E$3,$C$3,1)');
   sheet.hideRows(3);
 
   // ---- 4-5 controls
@@ -6560,7 +6609,7 @@ function buildOrRefreshDashboard() {
     .requireValueInList([DASH_CURRENT_MONTH].concat(DASH_MONTHS), true).setAllowInvalid(false).build());
   label('E4', 'Year');
   sheet.getRange('F4').setValue(year).setNumberFormat('0').setDataValidation(SpreadsheetApp.newDataValidation()
-    .requireNumberBetween(2000, 2100).setAllowInvalid(false).build());
+    .requireValueInList(dashboardYearOptions(year, now.getFullYear()), true).setAllowInvalid(false).build());
   sheet.getRange('H4:I4').merge();
   label('H4', '💱  DOP per 1 unit');
   [['J4', 'USD', 'K4', rate('usd')], ['L4', 'EUR', 'M4', rate('eur')], ['N4', 'COP', 'O4', rate('cop')]]
@@ -6585,7 +6634,7 @@ function buildOrRefreshDashboard() {
       .setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('center'));
 
   const nameRange = (key, a1) => setNamedRangeSafe(ss, DASH_NAMES[key], sheet.getRange(a1));
-  nameRange('month', 'C4'); nameRange('year', 'F4'); nameRange('monthNum', 'C3'); nameRange('periodStart', 'D3');
+  nameRange('month', 'C4'); nameRange('year', 'F4'); nameRange('monthNum', 'C3'); nameRange('periodStart', 'D3'); nameRange('yearNum', 'E3');
   nameRange('usd', 'K4'); nameRange('eur', 'M4'); nameRange('cop', 'O4'); nameRange('ratesUpdated', 'I5');
   sheet.setRowHeight(6, 10);
 
@@ -6734,16 +6783,16 @@ function buildOrRefreshDashboard() {
   stripe(R.moveFirst, 10, DASH_MOVEMENTS.length, 6);
 
   // ---- month by month (+ chart)
-  section(R.monthsHead, 2, 15, '="Month by month  ·  " & $F$4');
+  section(R.monthsHead, 2, 15, '="Month by month  ·  " & $E$3');
   tableHead(R.monthsCols, 2, ['Month', 'Spent', '% of income', 'vs. average', 'Status']);
   sheet.getRange(R.monthsFirst, 2, 12, 5).setFormulas(MONTHS12.map(m => {
     const r = R.monthsFirst + m;
     return [
-      `=TEXT(DATE($F$4,${m + 1},1),"mmm")`,
+      `=TEXT(DATE($E$3,${m + 1},1),"mmm")`,
       `=${colL(3 + m)}$${gt}`,
       `=IFERROR(C${r}/${NET_DOP},0)`,
       `=IF(C${r}=0,"",IFERROR(C${r}/AVERAGEIF($C$${R.monthsFirst}:$C$${R.monthsLast},">0")-1,""))`,
-      `=IF(C${r}>0,"Logged",IF(DATE($F$4,${m + 1},1)>TODAY(),"Upcoming","No data"))`
+      `=IF(C${r}>0,"Logged",IF(DATE($E$3,${m + 1},1)>TODAY(),"Upcoming","No data"))`
     ];
   }));
   sheet.getRange(R.monthsFirst, 3, 12, 1).setNumberFormat(moneyFmt);
@@ -6764,9 +6813,9 @@ function buildOrRefreshDashboard() {
     .build());
 
   // ---- year at a glance (every other number reads from this grid)
-  section(R.gridHead, 2, 15, '="Year at a glance  ·  " & $F$4 & "  (DOP-equivalent)"');
+  section(R.gridHead, 2, 15, '="Year at a glance  ·  " & $E$3 & "  (DOP-equivalent)"');
   sheet.getRange(R.gridCols, 2).setValue('Category');
-  sheet.getRange(R.gridCols, 3, 1, 12).setFormulas([MONTHS12.map(m => `=DATE($F$4,${m + 1},1)`)]).setNumberFormat('mmm');
+  sheet.getRange(R.gridCols, 3, 1, 12).setFormulas([MONTHS12.map(m => `=DATE($E$3,${m + 1},1)`)]).setNumberFormat('mmm');
   sheet.getRange(R.gridCols, 15).setValue('Total');
   sheet.getRange(R.gridCols, 2, 1, 14).setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
     .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
@@ -7554,6 +7603,7 @@ function computeDailySummary(values, opts) {
   s.now = opts.now || today;
   s.investments = opts.investments || null;   // v1.1.32
   s.ibkrToken = opts.ibkrToken || null;       // v1.1.89: IBKR's token about to expire, or expired
+  s.notSent = opts.notSent || null;           // v1.1.90: the previous summary wasn't sent
   s.recommendations = summaryRecommendations(s);
   s.tips = summaryCardTips(s.items, opts.cards || []);
   return s;
@@ -8046,6 +8096,13 @@ function buildDailySummaryEmail(s, opts) {
     T.push('', s.ibkrToken.text);
   }
 
+  // ---- v1.1.90: the previous summary wasn't sent (always, whatever sections are on)
+  if (s.notSent) {
+    rows.push('<tr><td style="padding:20px 28px 0"><div style="font-size:12px;color:' + ekTone('warn').fg + ';background:' +
+      ekTone('warn').bg + ';border-radius:8px;padding:9px 12px">' + summaryEscape(s.notSent.text) + '</div></td></tr>');
+    T.push('', s.notSent.text);
+  }
+
   // ---- data health (always)
   const health = summaryDataHealth(s.lastRun, s.now || new Date());
   rows.push('<tr><td style="padding:20px 28px 0"><div style="font-size:12px;color:' + ekTone(health.tone).fg + ';background:' +
@@ -8124,29 +8181,90 @@ function readLastRun() {
   }
 }
 
+/**
+ * v1.1.90: the progress of the daily summary. Reported: the 7:47 AM summary of Nov 20 was stopped at Apps Script's
+ * 6-minute limit (no email; sent by hand the same morning it took 24 s), and its log held nothing but the error — the
+ * summary logged nothing before sending. Now each step is recorded before it starts (a cut-off runs no catch) and timed
+ * in the log ("⏱ summary › investments: crypto prices: 3 s"); the next summary and 📘 Start here say when one wasn't sent.
+ */
+const SUMMARY_RUN_PROPERTY = 'FT_SUMMARY_RUN';
+function recordSummaryRun(info) {
+  try {
+    PropertiesService.getScriptProperties().setProperty(SUMMARY_RUN_PROPERTY, JSON.stringify(info));
+  } catch (error) {
+    Logger.log('Could not record the summary status: ' + error);
+  }
+}
+function readSummaryRun() {
+  try {
+    const raw = PropertiesService.getScriptProperties().getProperty(SUMMARY_RUN_PROPERTY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (error) {
+    return null;
+  }
+}
+/** {tone, title, text} when the last summary wasn't sent (it failed, or was cut off at the limit); otherwise null. Pure. */
+function summaryNotSentNotice(prev, now) {
+  if (!prev || !prev.started || prev.sent) return null;
+  const at = new Date(prev.started);
+  if (isNaN(at.getTime())) return null;
+  const minutes = (now - at) / 60000;
+  if (!prev.error && minutes < SUMMARY_RUN_LIMIT_MINUTES) return null;   // still being sent
+  const when = summaryShortDate(at) + ' at ' + summaryTime(at);
+  const why = prev.error ? 'it failed' + (prev.step ? ' during "' + prev.step + '"' : '') + ': ' + prev.error
+    : 'Apps Script stopped it at its 6-minute limit' + (prev.step ? ' during "' + prev.step + '"' : '');
+  return { tone: 'warn', title: 'The daily summary of ' + when + ' was not sent',
+    text: 'The daily summary of ' + when + ' was not sent: ' + why + '. If it happens again, send the Executions log ' +
+      '(Extensions › Apps Script › Executions): its "⏱ summary" lines say which step took the time.' };
+}
+
 /** Builds and sends the email. Returns { to, subject }. */
 function deliverDailySummary(now) {
-  refreshAutoDeductions();
-  const config = getConfig();
-  if (!config) throw new Error('Setup not completed.');
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  const sheet = ss.getSheetByName(TRANSACTIONS_SHEET);
-  const values = sheet ? sheet.getDataRange().getValues() : [[]];
-  const rates = readDashboardRates(ss);
-  let investments = null;   // v1.1.32
-  try { investments = investmentsReportData('daily', { rates: rates }); } catch (error) { Logger.log('Investments brief: ' + error); }
-  const summary = computeDailySummary(values, {
-    today: now || new Date(), rates: rates, netIncomeDop: computeNetIncomeDop(config, rates), cards: readDashboardCards(ss),
-    lastRun: readLastRun(), now: now || new Date(), investments: investments,
-    ibkrToken: ibkrTokenWarning(now || new Date())   // v1.1.89
-  });
-  const mail = buildDailySummaryEmail(summary, {
-    sections: config.notifySections, sheetName: ss.getName(), links: summaryLinks(ss)
-  });
-  const to = config.notifyEmail || config.email;
-  GmailApp.sendEmail(to, mail.subject, mail.text, { htmlBody: mail.html, name: 'Financial Tracker' });
-  Logger.log('📬 Daily summary sent to ' + to + ' — ' + mail.subject);
-  return { to: to, subject: mail.subject };
+  const previous = readSummaryRun();   // v1.1.90: read before this one replaces it
+  const run = { started: new Date().toISOString(), step: '' };
+  const lap = lapTimer('summary');
+  const step = name => { run.step = name; recordSummaryRun(run); };
+  try {
+    step('settings');
+    refreshAutoDeductions();
+    const config = getConfig();
+    if (!config) throw new Error('Setup not completed.');
+    lap('settings');
+    step('transactions');
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(TRANSACTIONS_SHEET);
+    const values = sheet ? sheet.getDataRange().getValues() : [[]];
+    const rates = readDashboardRates(ss);
+    lap('transactions');
+    step('investments');
+    let investments = null;   // v1.1.32
+    try {
+      investments = investmentsReportData('daily', { rates: rates, step: name => { lap(run.step); step(name); } });
+    } catch (error) { Logger.log('Investments brief: ' + error); }
+    lap(run.step);
+    step('build');
+    const summary = computeDailySummary(values, {
+      today: now || new Date(), rates: rates, netIncomeDop: computeNetIncomeDop(config, rates), cards: readDashboardCards(ss),
+      lastRun: readLastRun(), now: now || new Date(), investments: investments,
+      ibkrToken: ibkrTokenWarning(now || new Date()),   // v1.1.89
+      notSent: summaryNotSentNotice(previous, now || new Date())   // v1.1.90
+    });
+    const mail = buildDailySummaryEmail(summary, {
+      sections: config.notifySections, sheetName: ss.getName(), links: summaryLinks(ss)
+    });
+    lap('build');
+    step('send');
+    const to = config.notifyEmail || config.email;
+    GmailApp.sendEmail(to, mail.subject, mail.text, { htmlBody: mail.html, name: 'Financial Tracker' });
+    lap('send');
+    recordSummaryRun({ started: run.started, sent: new Date().toISOString() });
+    Logger.log('📬 Daily summary sent to ' + to + ' — ' + mail.subject);
+    return { to: to, subject: mail.subject };
+  } catch (error) {
+    run.error = String(error && error.message || error);
+    recordSummaryRun(run);
+    throw error;
+  }
 }
 
 /** Trigger handler (daily, at the hour chosen in the Setup Wizard). */
@@ -8614,6 +8732,7 @@ function sendMonthlySummaryNow() {
  *   · HAPI emails (no-reply@hapi.trade): executed orders (ticker, quantity,
  *     average price, cost and the per-order fee) and dividends (net amount).
  *     "Deposit Completed" has no amount — deposits come from the bank side.
+ *     v1.1.93: "Your deposit arrived" has it — a Deposit unless a bank transfer already counts it.
  *   · Bank transfers already in Transactions whose beneficiary contains an
  *     account's deposit keyword → Deposit rows (the transfer itself stays in
  *     whatever category you give it, e.g. "Exclude", so it isn't spending).
@@ -8633,6 +8752,16 @@ const LG = { DATE: 0, ACCOUNT: 1, TYPE: 2, TICKER: 3, QTY: 4, PRICE: 5, AMOUNT: 
 // v1.1.81: Split — a stock split, typed by hand (brokers don't email them): Quantity = new shares per old share (3 for a
 // 3-for-1 split, 0.1 for a 1-for-10 reverse split), dated the first day the stock trades split (the ex-date)
 const LEDGER_TYPES = ['Buy', 'Sell', 'Dividend', 'Deposit', 'Withdrawal', 'Fee', 'Snapshot', 'Valuation', 'Notice', 'Split'];
+// v1.1.93: the Notes of a row read from HAPI's "Your deposit arrived" (it has the amount). settleDepositNotices finds these
+// rows by it and switches them between Notice and Deposit; a row you typed never carries it, so it is never switched.
+// v1.1.94: shortened (the v1.1.93 text spilled over the next columns). The old text is still recognized, and the rows that
+// carry it are rewritten with the short one on the next refresh (applyDepositNoticeTypes).
+const HAPI_ARRIVED_NOTE = 'Deposit arrived (HAPI email)';
+const HAPI_ARRIVED_OLD_NOTES = ['Deposit arrived (HAPI email) — a Deposit unless a bank transfer near its date already counts it'];
+function isHapiArrivedNote(notes) {
+  const s = String(notes || '');
+  return s === HAPI_ARRIVED_NOTE || HAPI_ARRIVED_OLD_NOTES.indexOf(s) !== -1;
+}
 const ACCOUNTS_HEADERS = ['Account', 'Kind', 'Deposit keyword', 'Notes'];
 const DEFAULT_INVESTMENT_ACCOUNTS = [
   ['HAPI', 'Broker', 'OUROSR', "Orders and dividends come from HAPI's emails; deposits from bank transfers whose " +
@@ -8843,6 +8972,16 @@ function parseHapiMessage(message) {
       date: date, type: 'Dividend', ticker: ticker.toUpperCase(), qty: '', price: '', amount: invNumber(amount),
       notes: 'net amount received'
     }) };
+  }
+  if (/deposit arrived/i.test(subject) || /is now in your buying power/i.test(text)) {
+    // v1.1.93: HAPI's newer template says how much arrived. Kept as a Notice WITH its amount: settleDepositNotices makes it
+    // the Deposit unless a bank transfer to HAPI near its date already counts that money (deposits through Airtm have none)
+    const m = text.match(/(?:USD|US\$)\s*([\d,]*\.?\d+)\s+is now in your buying power/i) ||
+      text.match(/([\d,]*\.?\d+)\s*USD\s+is now in your buying power/i);
+    const amount = m ? invNumber(m[1]) : 0;
+    if (!(amount > 0)) return { kind: 'unparsed', reason: 'deposit email without amount' };
+    return { kind: 'event', event: Object.assign(base, { date: message.getDate(), type: 'Notice', ticker: '', qty: '', price: '',
+      amount: amount, notes: HAPI_ARRIVED_NOTE }) };
   }
   if (/Deposit Completed/i.test(subject)) {
     // v1.1.42: no amount, but the date says a deposit happened — kept as a Notice, checked against recorded deposits
@@ -9442,6 +9581,7 @@ function ensureInvestmentAccount(name, kind, notes) {
 function refreshHoldings(timeLap) {
   timeLap = timeLap || (() => {});   // v1.1.87: the run's timings
   const ledger = getOrCreateLedgerSheet();
+  applyDepositNoticeTypes(ledger);   // v1.1.93: HAPI "deposit arrived" rows → Deposit, unless a bank transfer counts them
   let usdRate = 0;
   try { usdRate = readDashboardRates(SpreadsheetApp.getActiveSpreadsheet()).USD; } catch (error) { usdRate = 0; }
   const h = computeHoldings(ledger.getDataRange().getValues(), { usdRate: usdRate, year: new Date().getFullYear() });
@@ -9535,6 +9675,59 @@ function checkDepositNotices(ledgerValues) {
     }
   });
   return { missing: missing, matchedIds: matchedIds };
+}
+
+/**
+ * v1.1.93: the rows read from HAPI's "Your deposit arrived" (Notes = HAPI_ARRIVED_NOTE, with an amount) are the deposit
+ * itself unless another Deposit of the account — a bank transfer to HAPI's collection account, or one you typed — lies
+ * in the same window as for notices (7 days before to 2 after; each used once, the closest first). Re-decided on every
+ * refresh, so one promoted before its bank transfer was read goes back to a Notice and the money is counted once.
+ * Rows on or before the account's tracking start are inside the start value and are left as they are.
+ * Returns the Ids whose Type must change. Pure.
+ */
+function settleDepositNotices(ledgerValues) {
+  const rows = ledgerValues.slice(1).filter(r => r[LG.DATE] && String(r[LG.ACCOUNT]).trim())
+    .map(r => ({ r: r, key: normalizeDateForCompare(r[LG.DATE]), account: String(r[LG.ACCOUNT]).trim() }));
+  const start = {};
+  rows.filter(x => x.r[LG.TYPE] === 'Snapshot' || x.r[LG.TYPE] === 'Valuation')
+    .forEach(x => { if (!start[x.account] || x.key < start[x.account]) start[x.account] = x.key; });
+  const isArrived = x => isHapiArrivedNote(x.r[LG.NOTES]) && invNumber(x.r[LG.AMOUNT]) > 0 &&
+    String(x.r[LG.ID] || '') && (x.r[LG.TYPE] === 'Notice' || x.r[LG.TYPE] === 'Deposit');
+  const others = rows.filter(x => x.r[LG.TYPE] === 'Deposit' && !isArrived(x)).map(x => ({ account: x.account, key: x.key, used: false }));
+  const out = { toDeposit: [], toNotice: [] };
+  rows.filter(isArrived).sort((a, b) => a.key < b.key ? -1 : 1).forEach(n => {
+    if (start[n.account] && n.key <= start[n.account]) return;
+    const candidates = others.filter(d => !d.used && d.account === n.account &&
+      daysBetween(d.key, n.key) <= NOTICE_WINDOW_BEFORE_DAYS && daysBetween(n.key, d.key) <= NOTICE_WINDOW_AFTER_DAYS)
+      .sort((a, b) => Math.abs(daysBetween(a.key, n.key)) - Math.abs(daysBetween(b.key, n.key)));
+    if (candidates.length) candidates[0].used = true;
+    const want = candidates.length ? 'Notice' : 'Deposit';
+    if (n.r[LG.TYPE] !== want) out[want === 'Deposit' ? 'toDeposit' : 'toNotice'].push(String(n.r[LG.ID]));
+  });
+  return out;
+}
+
+/** v1.1.93: writes the Type changes settleDepositNotices asks for (a few cells, found by Id).
+ *  v1.1.94: also rewrites the long v1.1.93 note of those rows with the short one. */
+function applyDepositNoticeTypes(ledger) {
+  const values = ledger.getDataRange().getValues();
+  const change = settleDepositNotices(values);
+  const type = {};
+  change.toDeposit.forEach(id => { type[id] = 'Deposit'; });
+  change.toNotice.forEach(id => { type[id] = 'Notice'; });
+  let n = 0;
+  values.forEach((r, i) => {
+    if (i > 0 && HAPI_ARRIVED_OLD_NOTES.indexOf(String(r[LG.NOTES] || '')) !== -1) {
+      ledger.getRange(i + 1, LG.NOTES + 1).setValue(HAPI_ARRIVED_NOTE);
+    }
+    const id = String(r[LG.ID] || '');
+    if (i === 0 || !type[id]) return;
+    ledger.getRange(i + 1, LG.TYPE + 1).setValue(type[id]);
+    Logger.log('Investment Ledger: ' + r[LG.ACCOUNT] + ' deposit of ' + r[LG.AMOUNT] + ' ' + r[LG.CURRENCY] + ' on ' +
+      normalizeDateForCompare(r[LG.DATE]) + ' → ' + type[id] + (type[id] === 'Notice' ? ' (a bank transfer already counts it)' : ''));
+    n++;
+  });
+  return n;
 }
 
 /** Menu "📈 Refresh Investments": deposits from bank transfers + Holdings (emails are read by the regular runs). */
@@ -10109,7 +10302,10 @@ function investmentsReportData(kind, opts) {
       .map(r => String(r[2] || '')).filter(isCryptoPair);
     if (tickers.length) {
       let prices = {};
+      // v1.1.90: the daily summary's steps (the only call outside Google — the summary cut off on Nov 20 logged nothing)
+      if (opts.step) opts.step('investments: crypto prices');
       try { prices = fetchCryptoMidnightPrices(tickers, days); } catch (error) { Logger.log('Crypto prices at 12:00 AM: ' + error); }
+      if (opts.step) opts.step('investments: brief');
       const valued = valueCryptoAtMidnight(history, prices, days[days.length - 1]);
       history = valued.history;
       cryptoAt = { repriced: valued.repriced, missing: valued.missing };
@@ -10614,7 +10810,7 @@ const START_HERE_STALE_BALANCE_DAYS = 45;
 const START_HERE_STALE_RUN_HOURS = 36;
 // the only functions the sidebar's buttons may call, and the only tabs it may open
 const START_HERE_ACTIONS = ['openSetupWizard', 'openDateRangeDialog', 'openValuationDialog', 'refreshInvestmentsNow', 'openSheetByName',
-  'openPortfolioPasteDialog', 'openIbkrDialog'];
+  'openPortfolioPasteDialog', 'openIbkrDialog', 'sendDailySummaryNow'];   // v1.1.90: a summary not sent
 const START_HERE_SHEETS = ['Unrecognized', 'Transactions', 'Bank Transfers', 'Incoming Transfers', 'Investment Ledger', 'Holdings', 'Custom Rules', 'Dashboard'];
 
 function openStartHere() {
@@ -10661,9 +10857,11 @@ function startHereStatus(now) {
     scheduled ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
   if (configured && config.notifyEnabled) {
     const ok = handlers.indexOf('sendDailySummary') !== -1;
-    add('Setup', 'dailyEmail', 'Daily summary email', ok ? 'done' : 'error',
-      ok ? 'Sent every morning around ' + config.notifyHour + ':00.' : 'Turned on but not scheduled — save the Setup Wizard again.',
-      ok ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
+    const notSent = ok ? summaryNotSentNotice(readSummaryRun(), now) : null;   // v1.1.90: the last one wasn't sent
+    add('Setup', 'dailyEmail', notSent ? notSent.title : 'Daily summary email', ok ? (notSent ? 'warn' : 'done') : 'error',
+      ok ? (notSent ? notSent.text + ' Send Daily Summary Now sends today\'s.' : 'Sent every morning around ' + config.notifyHour + ':00.')
+        : 'Turned on but not scheduled — save the Setup Wizard again.',
+      ok ? (notSent ? { label: 'Send Daily Summary Now', fn: 'sendDailySummaryNow' } : null) : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
   }
   if (configured && config.notifyMonthly) {
     const ok = handlers.indexOf('sendMonthlySummary') !== -1;

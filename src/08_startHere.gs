@@ -11,7 +11,7 @@ const START_HERE_STALE_BALANCE_DAYS = 45;
 const START_HERE_STALE_RUN_HOURS = 36;
 // the only functions the sidebar's buttons may call, and the only tabs it may open
 const START_HERE_ACTIONS = ['openSetupWizard', 'openDateRangeDialog', 'openValuationDialog', 'refreshInvestmentsNow', 'openSheetByName',
-  'openPortfolioPasteDialog', 'openIbkrDialog'];
+  'openPortfolioPasteDialog', 'openIbkrDialog', 'sendDailySummaryNow'];   // v1.1.90: a summary not sent
 const START_HERE_SHEETS = ['Unrecognized', 'Transactions', 'Bank Transfers', 'Incoming Transfers', 'Investment Ledger', 'Holdings', 'Custom Rules', 'Dashboard'];
 
 function openStartHere() {
@@ -58,9 +58,11 @@ function startHereStatus(now) {
     scheduled ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
   if (configured && config.notifyEnabled) {
     const ok = handlers.indexOf('sendDailySummary') !== -1;
-    add('Setup', 'dailyEmail', 'Daily summary email', ok ? 'done' : 'error',
-      ok ? 'Sent every morning around ' + config.notifyHour + ':00.' : 'Turned on but not scheduled — save the Setup Wizard again.',
-      ok ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
+    const notSent = ok ? summaryNotSentNotice(readSummaryRun(), now) : null;   // v1.1.90: the last one wasn't sent
+    add('Setup', 'dailyEmail', notSent ? notSent.title : 'Daily summary email', ok ? (notSent ? 'warn' : 'done') : 'error',
+      ok ? (notSent ? notSent.text + ' Send Daily Summary Now sends today\'s.' : 'Sent every morning around ' + config.notifyHour + ':00.')
+        : 'Turned on but not scheduled — save the Setup Wizard again.',
+      ok ? (notSent ? { label: 'Send Daily Summary Now', fn: 'sendDailySummaryNow' } : null) : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
   }
   if (configured && config.notifyMonthly) {
     const ok = handlers.indexOf('sendMonthlySummary') !== -1;

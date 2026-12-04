@@ -17,6 +17,7 @@
  *   · HAPI emails (no-reply@hapi.trade): executed orders (ticker, quantity,
  *     average price, cost and the per-order fee) and dividends (net amount).
  *     "Deposit Completed" has no amount — deposits come from the bank side.
+ *     v1.1.93: "Your deposit arrived" has it — a Deposit unless a bank transfer already counts it.
  *   · Bank transfers already in Transactions whose beneficiary contains an
  *     account's deposit keyword → Deposit rows (the transfer itself stays in
  *     whatever category you give it, e.g. "Exclude", so it isn't spending).
@@ -36,6 +37,16 @@ const LG = { DATE: 0, ACCOUNT: 1, TYPE: 2, TICKER: 3, QTY: 4, PRICE: 5, AMOUNT: 
 // v1.1.81: Split — a stock split, typed by hand (brokers don't email them): Quantity = new shares per old share (3 for a
 // 3-for-1 split, 0.1 for a 1-for-10 reverse split), dated the first day the stock trades split (the ex-date)
 const LEDGER_TYPES = ['Buy', 'Sell', 'Dividend', 'Deposit', 'Withdrawal', 'Fee', 'Snapshot', 'Valuation', 'Notice', 'Split'];
+// v1.1.93: the Notes of a row read from HAPI's "Your deposit arrived" (it has the amount). settleDepositNotices finds these
+// rows by it and switches them between Notice and Deposit; a row you typed never carries it, so it is never switched.
+// v1.1.94: shortened (the v1.1.93 text spilled over the next columns). The old text is still recognized, and the rows that
+// carry it are rewritten with the short one on the next refresh (applyDepositNoticeTypes).
+const HAPI_ARRIVED_NOTE = 'Deposit arrived (HAPI email)';
+const HAPI_ARRIVED_OLD_NOTES = ['Deposit arrived (HAPI email) — a Deposit unless a bank transfer near its date already counts it'];
+function isHapiArrivedNote(notes) {
+  const s = String(notes || '');
+  return s === HAPI_ARRIVED_NOTE || HAPI_ARRIVED_OLD_NOTES.indexOf(s) !== -1;
+}
 const ACCOUNTS_HEADERS = ['Account', 'Kind', 'Deposit keyword', 'Notes'];
 const DEFAULT_INVESTMENT_ACCOUNTS = [
   ['HAPI', 'Broker', 'OUROSR', "Orders and dividends come from HAPI's emails; deposits from bank transfers whose " +
@@ -246,6 +257,16 @@ function parseHapiMessage(message) {
       date: date, type: 'Dividend', ticker: ticker.toUpperCase(), qty: '', price: '', amount: invNumber(amount),
       notes: 'net amount received'
     }) };
+  }
+  if (/deposit arrived/i.test(subject) || /is now in your buying power/i.test(text)) {
+    // v1.1.93: HAPI's newer template says how much arrived. Kept as a Notice WITH its amount: settleDepositNotices makes it
+    // the Deposit unless a bank transfer to HAPI near its date already counts that money (deposits through Airtm have none)
+    const m = text.match(/(?:USD|US\$)\s*([\d,]*\.?\d+)\s+is now in your buying power/i) ||
+      text.match(/([\d,]*\.?\d+)\s*USD\s+is now in your buying power/i);
+    const amount = m ? invNumber(m[1]) : 0;
+    if (!(amount > 0)) return { kind: 'unparsed', reason: 'deposit email without amount' };
+    return { kind: 'event', event: Object.assign(base, { date: message.getDate(), type: 'Notice', ticker: '', qty: '', price: '',
+      amount: amount, notes: HAPI_ARRIVED_NOTE }) };
   }
   if (/Deposit Completed/i.test(subject)) {
     // v1.1.42: no amount, but the date says a deposit happened — kept as a Notice, checked against recorded deposits
@@ -845,6 +866,7 @@ function ensureInvestmentAccount(name, kind, notes) {
 function refreshHoldings(timeLap) {
   timeLap = timeLap || (() => {});   // v1.1.87: the run's timings
   const ledger = getOrCreateLedgerSheet();
+  applyDepositNoticeTypes(ledger);   // v1.1.93: HAPI "deposit arrived" rows → Deposit, unless a bank transfer counts them
   let usdRate = 0;
   try { usdRate = readDashboardRates(SpreadsheetApp.getActiveSpreadsheet()).USD; } catch (error) { usdRate = 0; }
   const h = computeHoldings(ledger.getDataRange().getValues(), { usdRate: usdRate, year: new Date().getFullYear() });
@@ -938,6 +960,59 @@ function checkDepositNotices(ledgerValues) {
     }
   });
   return { missing: missing, matchedIds: matchedIds };
+}
+
+/**
+ * v1.1.93: the rows read from HAPI's "Your deposit arrived" (Notes = HAPI_ARRIVED_NOTE, with an amount) are the deposit
+ * itself unless another Deposit of the account — a bank transfer to HAPI's collection account, or one you typed — lies
+ * in the same window as for notices (7 days before to 2 after; each used once, the closest first). Re-decided on every
+ * refresh, so one promoted before its bank transfer was read goes back to a Notice and the money is counted once.
+ * Rows on or before the account's tracking start are inside the start value and are left as they are.
+ * Returns the Ids whose Type must change. Pure.
+ */
+function settleDepositNotices(ledgerValues) {
+  const rows = ledgerValues.slice(1).filter(r => r[LG.DATE] && String(r[LG.ACCOUNT]).trim())
+    .map(r => ({ r: r, key: normalizeDateForCompare(r[LG.DATE]), account: String(r[LG.ACCOUNT]).trim() }));
+  const start = {};
+  rows.filter(x => x.r[LG.TYPE] === 'Snapshot' || x.r[LG.TYPE] === 'Valuation')
+    .forEach(x => { if (!start[x.account] || x.key < start[x.account]) start[x.account] = x.key; });
+  const isArrived = x => isHapiArrivedNote(x.r[LG.NOTES]) && invNumber(x.r[LG.AMOUNT]) > 0 &&
+    String(x.r[LG.ID] || '') && (x.r[LG.TYPE] === 'Notice' || x.r[LG.TYPE] === 'Deposit');
+  const others = rows.filter(x => x.r[LG.TYPE] === 'Deposit' && !isArrived(x)).map(x => ({ account: x.account, key: x.key, used: false }));
+  const out = { toDeposit: [], toNotice: [] };
+  rows.filter(isArrived).sort((a, b) => a.key < b.key ? -1 : 1).forEach(n => {
+    if (start[n.account] && n.key <= start[n.account]) return;
+    const candidates = others.filter(d => !d.used && d.account === n.account &&
+      daysBetween(d.key, n.key) <= NOTICE_WINDOW_BEFORE_DAYS && daysBetween(n.key, d.key) <= NOTICE_WINDOW_AFTER_DAYS)
+      .sort((a, b) => Math.abs(daysBetween(a.key, n.key)) - Math.abs(daysBetween(b.key, n.key)));
+    if (candidates.length) candidates[0].used = true;
+    const want = candidates.length ? 'Notice' : 'Deposit';
+    if (n.r[LG.TYPE] !== want) out[want === 'Deposit' ? 'toDeposit' : 'toNotice'].push(String(n.r[LG.ID]));
+  });
+  return out;
+}
+
+/** v1.1.93: writes the Type changes settleDepositNotices asks for (a few cells, found by Id).
+ *  v1.1.94: also rewrites the long v1.1.93 note of those rows with the short one. */
+function applyDepositNoticeTypes(ledger) {
+  const values = ledger.getDataRange().getValues();
+  const change = settleDepositNotices(values);
+  const type = {};
+  change.toDeposit.forEach(id => { type[id] = 'Deposit'; });
+  change.toNotice.forEach(id => { type[id] = 'Notice'; });
+  let n = 0;
+  values.forEach((r, i) => {
+    if (i > 0 && HAPI_ARRIVED_OLD_NOTES.indexOf(String(r[LG.NOTES] || '')) !== -1) {
+      ledger.getRange(i + 1, LG.NOTES + 1).setValue(HAPI_ARRIVED_NOTE);
+    }
+    const id = String(r[LG.ID] || '');
+    if (i === 0 || !type[id]) return;
+    ledger.getRange(i + 1, LG.TYPE + 1).setValue(type[id]);
+    Logger.log('Investment Ledger: ' + r[LG.ACCOUNT] + ' deposit of ' + r[LG.AMOUNT] + ' ' + r[LG.CURRENCY] + ' on ' +
+      normalizeDateForCompare(r[LG.DATE]) + ' → ' + type[id] + (type[id] === 'Notice' ? ' (a bank transfer already counts it)' : ''));
+    n++;
+  });
+  return n;
 }
 
 /** Menu "📈 Refresh Investments": deposits from bank transfers + Holdings (emails are read by the regular runs). */
@@ -1512,7 +1587,10 @@ function investmentsReportData(kind, opts) {
       .map(r => String(r[2] || '')).filter(isCryptoPair);
     if (tickers.length) {
       let prices = {};
+      // v1.1.90: the daily summary's steps (the only call outside Google — the summary cut off on Nov 20 logged nothing)
+      if (opts.step) opts.step('investments: crypto prices');
       try { prices = fetchCryptoMidnightPrices(tickers, days); } catch (error) { Logger.log('Crypto prices at 12:00 AM: ' + error); }
+      if (opts.step) opts.step('investments: brief');
       const valued = valueCryptoAtMidnight(history, prices, days[days.length - 1]);
       history = valued.history;
       cryptoAt = { repriced: valued.repriced, missing: valued.missing };

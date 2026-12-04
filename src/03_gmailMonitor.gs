@@ -243,6 +243,8 @@ const NON_TRANSACTIONAL_KEYWORDS = [
   // (Scotiabank) — they went to Unrecognized
   'CANCELACIÓN TARJETA', 'CANCELACION TARJETA', 'CANCELACIÓN DE SU TARJETA', 'CANCELACION DE SU TARJETA',
   'HEMOS RECIBIDO TU MENSAJE', 'SOLICITUD DE CONTÁCTANOS', 'SOLICITUD DE CONTACTANOS', 'SOLICITUD RECIBIDA', 'SOLICITUD COMPLETADA',
+  // v1.1.92: a new card activated, and its optional services (BDI lists their monthly cost: "BDI Te Asiste (RD$120.00)")
+  'SE ENCUENTRA ACTIVADA', 'HA SIDO ACTIVADA', 'TARJETA ACTIVADA', 'SERVICIOS OPCIONALES',
   // v1.1.52: bank announcements (LAFISE's Pagos al Instante schedule comes from the incoming-transfers sender)
   'HORARIO TRANSFERENCIAS', 'HORARIOS TRANSFERENCIAS', 'HORARIO DE TRANSFERENCIAS', 'NOTA INFORMATIVA',
   // v1.1.23: incoming payroll deposit notices (POPULAR "Notificación Depósito de

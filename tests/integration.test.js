@@ -114,7 +114,8 @@ test('recategorize repairs a mis-typed row and keeps Raw_ notes (C3, C5, M7)', (
 // ---------- Dashboard (v1.1.21 layout)
 const SHEETS_FUNCTIONS = new Set(['IF', 'IFERROR', 'INDEX', 'MATCH', 'MONTH', 'TODAY', 'DATE', 'EDATE', 'SUMIFS',
   'SUM', 'SUMPRODUCT', 'AVERAGEIF', 'TEXT', 'UPPER', 'SPARKLINE', 'MAX', 'MIN', 'GOOGLEFINANCE', 'COLUMN', 'ROW', 'LEFT',
-  'ABS']);   // v1.1.70: the "Not spending" block shows amounts as positive
+  'ABS',   // v1.1.70: the "Not spending" block shows amounts as positive
+  'AND', 'YEAR']);   // v1.1.95: the Year helper (E3) — "Current year" follows the calendar
 
 /** Static checks a formula must pass before it ever reaches Sheets. Returns a list of problems. */
 function lintFormula(f, namedRanges) {
@@ -183,16 +184,19 @@ test('Dashboard: every formula passes the lint; KPIs and tables point at the rig
   }
   assert.equal(dash.getRange(13 + lines.length, 2).getValue(), '↔️ Transfers (uncategorized)');
   // grid headers are midnight DATE() formulas following the Year cell (M9)
-  const gridHeaderRow = [...dash.cells.entries()].find(([k, v]) => v === '=DATE($F$4,1,1)')[0].split(',')[0];
+  // v1.1.95: through the helper E3, which is the Year cell's year or, on "Current year", today's
+  const gridHeaderRow = [...dash.cells.entries()].find(([k, v]) => v === '=DATE($E$3,1,1)')[0].split(',')[0];
   assert.equal(dash.getRange(Number(gridHeaderRow), 2).getValue(), 'Category');
 
   // named ranges for every input, the helpers and Configuration
   assert.deepEqual(Object.keys(mock.ss.namedRanges).sort(), ['CFG_AFP', 'CFG_ARS', 'CFG_DEDUCTION_MODE', 'CFG_INCOME_CURRENCY',
     'CFG_ISR', 'CFG_MONTHLY_INCOME', 'CFG_OTHER_DED_DOP', 'CFG_OTHER_DED_EUR', 'CFG_OTHER_DED_USD', 'CFG_OTHER_INCOME_DOP',
     'CFG_OTHER_INCOME_EUR', 'CFG_OTHER_INCOME_USD', 'CFG_TAX_RATE', 'DASH_CARDS', 'DASH_MONTH', 'DASH_MONTH_NUM', 'DASH_PERIOD_START',
-    'DASH_YEAR', 'RATE_COP', 'RATE_EUR', 'RATE_UPDATED', 'RATE_USD']);
+    'DASH_YEAR', 'DASH_YEAR_NUM', 'RATE_COP', 'RATE_EUR', 'RATE_UPDATED', 'RATE_USD']);
   assert.equal(cell('C4'), 'Current month');
-  assert.equal(cell('F4'), new Date().getFullYear());
+  // v1.1.95 (deliberate change): a new Dashboard starts on "Current year", not on the number of the year it was built —
+  // that number stayed after December 31 and "Current month" became January of the previous year
+  assert.equal(cell('F4'), 'Current year');
   assert.ok(dash.hiddenRows.has(3), 'helper row hidden');
   assert.equal(dash.frozenRows, 5);
 

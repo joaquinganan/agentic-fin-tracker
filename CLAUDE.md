@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.89** (17 de noviembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.95** (3 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK y LAFISE) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.89)
+## 2. Estado actual (v1.1.95)
 
-- **493 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **518 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -63,7 +63,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | SCOTIABANK | Autorizaciones con tarjeta, Pagos al Instante recibidos, transferencias enviadas (a cuentas propias: a la tarjeta, pago de tarjeta; a un préstamo, gasto; a otra cuenta, Exclude) | alertas@scotiabank.com |
 | QIK | Consumos con tarjeta de crédito, retiros con Código CASH, **estado de cuenta de la tarjeta en PDF** | notificaciones@qik.do, no-reply-qik@qik.com.do |
 | BANRESERVAS | Transferencias enviadas (impuesto aparte) y recibidas, retiros TuEfectivo, pagos de préstamo desde la app, depósitos en oficina | NotificacionesTuBancoApp@banreservas.com, notificaciones@banreservas.com |
-| HAPI (inversiones) | Órdenes (mercado y límite), dividendos, avisos de depósito | hapi.trade |
+| HAPI (inversiones) | Órdenes (mercado y límite), dividendos, avisos de depósito ("Deposit Completed", sin monto; "Your deposit arrived", con monto, es el depósito salvo que una transferencia bancaria a HAPI cercana ya lo cuente: los fondeos por Airtm no tienen transferencia) | hapi.trade |
 | IBKR (inversiones) | Flex Web Service, no correos (su aviso de depósito oculta el monto): depósitos, retiros, operaciones, dividendos netos, intereses y cargos al Investment Ledger, comparados con el Cash Report y Open Positions | API `ndcdyn.interactivebrokers.com` |
 | Uber (recibos, no es banco) | Recibo de viaje: lo cobrado y la hora del pedido; corrige los avisos de viajes del banco (las retenciones van a Exclude) | noreply@uber.com |
 
@@ -170,6 +170,10 @@ git push
   Un corte a los 6 minutos no ejecuta `finally`: desde v1.1.76 la corrida se registra como *unfinished* (con el paso en
   curso) antes de cada paso, y el resumen y 📘 Start here dicen dónde se cortó. **investments va antes de recategorize**:
   la foto del día en Portfolio History solo se puede tomar ese día; recategorize se rehace en la siguiente corrida.
+- **Una llamada a un servicio dentro de un recorrido de filas** (`Utilities.formatDate`, `Session.getScriptTimeZone`,
+  `getRange`) cuesta entre ~1 y ~10 ms según la mañana: con miles de filas, de 24 s a 4½ minutos el mismo trabajo
+  (v1.1.91). El día de una fecha se saca con `normalizeDateForCompare`, que lee la zona horaria una vez y recuerda cada
+  instante; no llamar a `Utilities.formatDate` por fila.
 - **Una ventana (`ui.alert`) detiene la ejecución hasta que se cierra**, y Executions cuenta esa espera: una ventana
   abierta 6 minutos termina en "Timed Out" aunque el trabajo haya terminado. Dentro de `withRunLock()` además retenía
   el candado (una corrida de las 6 AM en ese rato se saltaba). Desde v1.1.77, `safeAlert()` dentro del candado guarda
@@ -236,6 +240,9 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
 (la versión entre paréntesis).
 
 **Por construir**
+- **Escala del ISR de 2027:** `DR_PAYROLL_PARAMS` (`01_main.gs`) solo tiene 2026. La Ley 30-26 cambia la escala desde
+  2027 (exención hasta RD$480,000, un tramo nuevo de 27 %); mientras no haya entrada 2027, el modo automático usa la de
+  2026 y el Wizard lo avisa (`stale`). Agregarla cuando DGII y TSS publiquen los valores, con su fuente.
 - **Estado de cuenta de Popular (cuenta corriente):** hay muestra (oct. 2026; `estados@popularenlinea.com`, asunto
   "Cuenta: XXXX-<últimos 3> | Fecha: dd/mm/yyyy |"). El PDF está **cifrado con la cédula** (RC4 de 40 bits, *Standard
   security handler* V1/R2: MD5 + RC4, se puede escribir en JS puro). Falta el descifrado, dónde guardar la cédula
@@ -272,6 +279,8 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   recibos de Uber en español, propinas añadidas después del viaje y viajes en otra zona horaria (v1.1.67).
 
 **Por confirmar en la hoja real**
+- **Año del Dashboard (v1.1.95):** que la lista de F4 acepte el año como número sin marcarlo inválido, y que el 1 de
+  enero, con *Current year*, el Dashboard muestre enero de 2027.
 - **IBKR:** cuánto tarda en preparar el reporte a las 6 AM (si el resumen dice "⏳" a diario, pedirlo antes); el aviso
   del vencimiento del token (v1.1.89) cuando se acerque la fecha.
 - **Splits (v1.1.81):** que Price source muestre "possible 3-for-1 split" y que, con la fila Split, la acción pase a *live*.
@@ -279,6 +288,10 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   `05_dailySummary.gs`, v1.1.64) se sientan bien; que *Day change* (`changepct`) a las 6 AM sea el de la sesión
   anterior (la foto del 4 nov. traía 0 en todas las acciones de EE. UU.) y que `UrlFetchApp` reciba las velas de
   Coinbase (v1.1.74).
+- **Resumen diario lento (20 y 22 nov., v1.1.90–91):** el 20 se cortó a los 6 minutos sin correo; el 22 tardó 270 s
+  (investments 64 s, brief 151 s, build 51 s; Coinbase 0 s). Causa encontrada: dos llamadas a Apps Script por fila al
+  sacar el día de una fecha (~23.000 por resumen); v1.1.91 las deja en ~300. Confirmar con las líneas `⏱ summary › …`
+  de los próximos días que cada paso queda en pocos segundos; si alguno sigue alto, contar sus llamadas antes de cambiar nada.
 - **Conciliación de estados de tarjeta:** si una alerta llega con más de 3 días de atraso (`CARD_STATEMENT_MATCH_DAYS`),
   el consumo queda dos veces; el registro lo dice ("Only in the statement").
 - **LAFISE:** que `getPlainBody()` devuelve vacío para "¡Transferencia exitosa!" (hipótesis de v1.1.66).
