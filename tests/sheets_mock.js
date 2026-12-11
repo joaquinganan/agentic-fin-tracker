@@ -195,6 +195,7 @@ class FakeSheet {
       setChartType: t => { cfg.type = t; return b; },
       addRange: r => { cfg.ranges.push(r); return b; },
       setNumHeaders: h => { cfg.numHeaders = h; return b; },
+      setHiddenDimensionStrategy: s => { cfg.hidden = s; return b; },
       setPosition: (row, col, x, y) => { cfg.position = { row, col, x, y }; return b; },
       setOption: (k, v) => { cfg.options[k] = v; return b; },
       build: () => ({ cfg })
@@ -393,7 +394,8 @@ function makeServices(options) {
       GroupControlTogglePosition: { BEFORE: 'BEFORE', AFTER: 'AFTER' },
       WrapStrategy: { WRAP: 'WRAP', OVERFLOW: 'OVERFLOW', CLIP: 'CLIP' }
     },
-    Charts: { ChartType: { COLUMN: 'COLUMN', PIE: 'PIE', BAR: 'BAR', LINE: 'LINE' } },
+    Charts: { ChartType: { COLUMN: 'COLUMN', PIE: 'PIE', BAR: 'BAR', LINE: 'LINE' },
+      ChartHiddenDimensionStrategy: { IGNORE_BOTH: 'IGNORE_BOTH', IGNORE_ROWS: 'IGNORE_ROWS', IGNORE_COLUMNS: 'IGNORE_COLUMNS', SHOW_BOTH: 'SHOW_BOTH' } },
     GmailApp: {
       search(query, start, max) {
         gmail.queries.push(query);

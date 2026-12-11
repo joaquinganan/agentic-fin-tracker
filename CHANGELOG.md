@@ -2,6 +2,13 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.114 (Dec 11, 2026) — the month chart was empty
+- **Reported (screenshot):** "Spending by month" said "Add a series to start visualizing your data". Its months are in the
+  month table, folded since v1.1.113, and its two series in the hidden columns Q:R; Sheets leaves hidden rows and columns
+  out of a chart unless the chart is told otherwise. Now `setHiddenDimensionStrategy(SHOW_BOTH)`.
+- The Fixed vs. variable bar spanned only J:M: its two amounts sat in N:O. They are in the hidden Q:R now, and the bar
+  spans the panel.
+
 ### v1.1.113 (Dec 11, 2026) — the Dashboard looks like the approved mock
 - **Reported:** "I don't see the Dashboard looking like the mock." v1.1.109–112 moved blocks and added columns, but kept
   the old look. Now, as close to the mock as a sheet allows:

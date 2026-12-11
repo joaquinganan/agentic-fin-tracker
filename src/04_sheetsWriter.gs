@@ -1836,11 +1836,12 @@ function buildOrRefreshDashboard() {
   // ---- right: fixed vs. variable
   section(R.fvHead, 10, 15, `="Fixed vs. variable  ·  " & TEXT(${PERIOD},"mmm yyyy")`);
   // v1.1.113: one bar split in fixed and variable, their amounts and shares under it, and the usual variable month.
-  // The amounts are in L (hidden by their format on the bar's row): the bar and the texts read them.
-  const fv = R.fvFirst, fixedCell = `$N$${fv}`, varCell = `$O$${fv}`;
-  sheet.getRange(fv, 14, 1, 2).setFormulas([[`=INDEX($C$${R.gridFixed}:$N$${R.gridFixed},1,${MONTH_NUM})`,
-    `=INDEX($C$${R.gridVar}:$N$${R.gridVar},1,${MONTH_NUM})`]]).setNumberFormat(';;;');
-  sheet.getRange(fv, 10, 1, 4).merge().setFormula(`=SPARKLINE({${fixedCell},${varCell}},{"charttype","bar";"max",MAX(${fixedCell}+${varCell},1);` +
+  // The amounts are in the hidden Q:R (v1.1.114: they were in N:O, which left the bar four columns wide): the bar and the
+  // texts read them.
+  const fv = R.fvFirst, fixedCell = `$Q$${fv}`, varCell = `$R$${fv}`;
+  sheet.getRange(fv, DASH_CHART_COL, 1, 2).setFormulas([[`=INDEX($C$${R.gridFixed}:$N$${R.gridFixed},1,${MONTH_NUM})`,
+    `=INDEX($C$${R.gridVar}:$N$${R.gridVar},1,${MONTH_NUM})`]]);
+  sheet.getRange(fv, 10, 1, 6).merge().setFormula(`=SPARKLINE({${fixedCell},${varCell}},{"charttype","bar";"max",MAX(${fixedCell}+${varCell},1);` +
     `"color1","${T.navy}";"color2","${T.accent}"})`);
   sheet.getRange(fv + 1, 10, 1, 3).merge().setFormula(`="Fixed RD$"&TEXT(${fixedCell},"#,##0")&"  ·  "&TEXT(IFERROR(${fixedCell}/(${fixedCell}+${varCell}),0),"0%")`)
     .setFontWeight('bold').setFontColor(T.navy);
@@ -1912,6 +1913,9 @@ function buildOrRefreshDashboard() {
     .addRange(sheet.getRange(R.monthsCols, 2, 13, 1))
     .addRange(sheet.getRange(R.monthsCols, DASH_CHART_COL, 13, 2))
     .setNumHeaders(1)
+    // v1.1.114 (reported: an empty chart): its months are in the folded table and its series in hidden Q:R — a chart
+    // skips hidden rows and columns unless told
+    .setHiddenDimensionStrategy(Charts.ChartHiddenDimensionStrategy.SHOW_BOTH)
     .setPosition(R.chartFirst, 2, 6, 4)
     .setOption('legend', { position: 'none' })
     .setOption('isStacked', true)

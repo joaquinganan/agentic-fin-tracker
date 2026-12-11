@@ -44,11 +44,11 @@ test('categories: "vs. usual" (this month ÷ its usual month − 1) in F; ▲ re
 test('SPENT shows the month\'s pace while it runs; Fixed vs. variable is one split bar with the amounts and shares under it', () => {
   const { dash } = book(CARDS);
   assert.match(String(dash.getRange(9, 3).getValue()), /^=IF\(TEXT\(\$D\$3,"yyyymm"\)=TEXT\(TODAY\(\),"yyyymm"\),"Pace RD\$"&TEXT\(\$C\$\d+\/DAY\(TODAY\(\)\)\*DAY\(EOMONTH\(TODAY\(\),0\)\)/);
-  const bar = find(dash, v => /^=SPARKLINE\(\{\$N\$\d+,\$O\$\d+\}/.test(v))[0];
+  const bar = find(dash, v => /^=SPARKLINE\(\{\$Q\$\d+,\$R\$\d+\}/.test(v))[0];   // v1.1.114: the amounts in hidden Q:R
   assert.ok(bar && bar.c === 10, 'v1.1.113: the split bar in J');
-  assert.match(String(dash.getRange(bar.r, 14).getValue()), /^=INDEX\(\$C\$\d+:\$N\$\d+,1,\$C\$3\)$/);
-  assert.match(String(dash.getRange(bar.r + 1, 10).getValue()), /^="Fixed RD\$"&TEXT\(\$N\$/);
-  assert.match(String(dash.getRange(bar.r + 1, 13).getValue()), /^="Variable RD\$"&TEXT\(\$O\$/);
+  assert.match(String(dash.getRange(bar.r, 17).getValue()), /^=INDEX\(\$C\$\d+:\$N\$\d+,1,\$C\$3\)$/);
+  assert.match(String(dash.getRange(bar.r + 1, 10).getValue()), /^="Fixed RD\$"&TEXT\(\$Q\$/);
+  assert.match(String(dash.getRange(bar.r + 1, 13).getValue()), /^="Variable RD\$"&TEXT\(\$R\$/);
 });
 
 test('Spending by month: the month on show in the accent, the others grey — two stacked series in hidden Q:R', () => {
@@ -120,4 +120,14 @@ test('month by month: the chart first, across the page; the table folded under i
   assert.ok(dash.collapsed.has(tableHead.r), 'the table folded');
   const moved = find(dash, v => v.indexOf('Credit card payments') !== -1)[0];
   assert.match(String(dash.getRange(moved.r, 13).getValue()), /^=SPARKLINE\(L\d+,\{"charttype","bar"/);
+});
+
+// v1.1.114 (reported: the month chart said "Add a series"): Sheets leaves hidden rows and columns out of a chart unless
+// told — and its months are in the folded table, its series in the hidden Q:R. And the fixed/variable bar spans J:O.
+test('the month chart draws hidden data; the fixed/variable bar spans the panel', () => {
+  const { dash } = book(CARDS);
+  const chart = dash.charts.find(x => x.cfg.type === 'COLUMN');
+  assert.equal(chart.cfg.hidden, 'SHOW_BOTH');
+  const bar = find(dash, v => v.indexOf('=SPARKLINE({$Q$') === 0)[0];
+  assert.ok(dash.merges.some(m => m.r1 === bar.r && m.c1 === 10 && m.c2 === 15), 'J:O');
 });
