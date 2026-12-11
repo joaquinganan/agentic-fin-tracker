@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.106 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.107 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.106"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.107"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -6407,6 +6407,10 @@ const CARD_PRODUCTS = {
   BHD_LIFEMILES:         { bank: 'BHD',     name: 'Visa LifeMiles',     cashback: 0,
     note: 'Miles, not cashback: 2 LifeMiles per US$1 at Avianca and Star Alliance airlines, 1 per US$1 elsewhere. ' +
       'Installment purchases and cash advances earn none. 4 LoungeKey visits a year.' },
+  // v1.1.107: Popular's product page and benefits guide (Dec 2026)
+  POPULAR_MILEAGEPLUS:   { bank: 'POPULAR', name: 'Mastercard MileagePlus', cashback: 0,
+    note: 'Miles, not cashback: 1 United MileagePlus mile per US$1 (or its RD$ equivalent) on every purchase; 2,000 miles ' +
+      'with the first use. Redeemable on United and Star Alliance airlines.' },
   BDI_VISA_CLASICA:      { bank: 'BDI',     name: 'Visa Clásica',       cashback: 0,
     note: 'No base cashback: returns of 15-20% on set days at specific merchants (a yearly program, with minimums ' +
       'per purchase and caps). Check the current program on the bank\'s site.' },
@@ -13364,6 +13368,10 @@ const CARD_PROGRAMS = {
   ], notes: ['BHD Visa Mi País — from the product page: caps, minimums and the value of BHD Stars are not stated there. ' +
     'Only purchases with the credit card count (the Visa Débito Intl earns nothing).'] },
   BHD_LIFEMILES: { header: 'BHD Visa LifeMiles', rest: 'Miles', rules: [] },
+  // v1.1.107: miles on everything, no cashback
+  POPULAR_MILEAGEPLUS: { header: 'POPULAR MileagePlus', rest: 'Miles (1 per US$1)', rules: [],
+    notes: ['POPULAR Mastercard MileagePlus — 1 United MileagePlus mile per US$1 (or its RD$ equivalent) on every purchase; ' +
+      '2,000 miles with the first use. Miles, not cashback: the pick names a cashback card where one pays.'] },
   SCOTIABANK_AMEX_GOLD: { header: 'Scotiabank Amex Gold', rest: 'Points', rules: [] },
   QIK_MASTERCARD: { header: 'QIK Mastercard', rules: [{ kind: 'Everything else', categories: ['*'], rate: 0.01 }],
     notes: ['QIK Mastercard — 1% on every purchase, no cap, credited weekly.'] }

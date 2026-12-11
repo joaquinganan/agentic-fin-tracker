@@ -1336,6 +1336,10 @@ const CARD_PRODUCTS = {
   BHD_LIFEMILES:         { bank: 'BHD',     name: 'Visa LifeMiles',     cashback: 0,
     note: 'Miles, not cashback: 2 LifeMiles per US$1 at Avianca and Star Alliance airlines, 1 per US$1 elsewhere. ' +
       'Installment purchases and cash advances earn none. 4 LoungeKey visits a year.' },
+  // v1.1.107: Popular's product page and benefits guide (Dec 2026)
+  POPULAR_MILEAGEPLUS:   { bank: 'POPULAR', name: 'Mastercard MileagePlus', cashback: 0,
+    note: 'Miles, not cashback: 1 United MileagePlus mile per US$1 (or its RD$ equivalent) on every purchase; 2,000 miles ' +
+      'with the first use. Redeemable on United and Star Alliance airlines.' },
   BDI_VISA_CLASICA:      { bank: 'BDI',     name: 'Visa Clásica',       cashback: 0,
     note: 'No base cashback: returns of 15-20% on set days at specific merchants (a yearly program, with minimums ' +
       'per purchase and caps). Check the current program on the bank\'s site.' },

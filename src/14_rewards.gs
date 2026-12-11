@@ -67,6 +67,10 @@ const CARD_PROGRAMS = {
   ], notes: ['BHD Visa Mi País — from the product page: caps, minimums and the value of BHD Stars are not stated there. ' +
     'Only purchases with the credit card count (the Visa Débito Intl earns nothing).'] },
   BHD_LIFEMILES: { header: 'BHD Visa LifeMiles', rest: 'Miles', rules: [] },
+  // v1.1.107: miles on everything, no cashback
+  POPULAR_MILEAGEPLUS: { header: 'POPULAR MileagePlus', rest: 'Miles (1 per US$1)', rules: [],
+    notes: ['POPULAR Mastercard MileagePlus — 1 United MileagePlus mile per US$1 (or its RD$ equivalent) on every purchase; ' +
+      '2,000 miles with the first use. Miles, not cashback: the pick names a cashback card where one pays.'] },
   SCOTIABANK_AMEX_GOLD: { header: 'Scotiabank Amex Gold', rest: 'Points', rules: [] },
   QIK_MASTERCARD: { header: 'QIK Mastercard', rules: [{ kind: 'Everything else', categories: ['*'], rate: 0.01 }],
     notes: ['QIK Mastercard — 1% on every purchase, no cap, credited weekly.'] }

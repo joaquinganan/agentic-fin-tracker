@@ -2,6 +2,14 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.107 (Dec 11, 2026) — POPULAR Mastercard MileagePlus in the card catalog
+- **Requested:** the card could only be set up as "Other card". It is now in the catalog with its public terms (Popular's
+  product page and benefits guide): 1 United MileagePlus mile per US$1, or its RD$ equivalent, on every purchase; 2,000
+  miles with the first use. Miles, not cashback: in "Which card for what" it has its own column ("Miles (1 per US$1)")
+  and a note, and a cashback card stays the pick where one pays; the summaries compute no cashback for it.
+- **To do by hand:** in the Setup Wizard, pick "Mastercard MileagePlus" for POPULAR (instead of "Other card…") and save.
+- Tests: `tests/v207.test.js`.
+
 ### v1.1.106 (Dec 11, 2026) — promotions by month
 - **Requested:** banks publish a month's promotions at a time (not always on the same day), and a month ahead is what
   helps to plan. The shared list now records, per bank, the last month it published (`banks`, `data/promotions.json`);
