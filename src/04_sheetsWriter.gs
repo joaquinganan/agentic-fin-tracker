@@ -1614,7 +1614,8 @@ function buildOrRefreshDashboard() {
     put(sheet.getRange(row, c1, 1, c2 - c1 + 1).merge(), text);
     sheet.getRange(row, c1, 1, c2 - c1 + 1).setFontWeight('bold').setFontSize(11).setFontColor(T.navy)
       .setBorder(null, null, true, null, null, null, T.accent, border.SOLID_MEDIUM);
-    sheet.setRowHeight(row, 28);
+    // v1.1.112: a title of the right column shares its row with a category: a taller row would stretch the category too
+    if (c1 < 10) sheet.setRowHeight(row, 28);
   };
   const tableHead = (row, c1, labels) => sheet.getRange(row, c1, 1, labels.length).setValues([labels])
     .setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
@@ -1700,7 +1701,7 @@ function buildOrRefreshDashboard() {
         'IF(C' + (R.income + 6) + '>0," − other deductions","") & " / month"' },
     { c1: 3, c2: 5, label: `="SPENT  ·  " & UPPER(TEXT(${PERIOD},"mmm yyyy"))`, value: `=$C$${R.total}`, fmt: moneyFmt,
       // v1.1.111: the month in course adds its pace (spent so far ÷ days gone × days in the month)
-      note: `=IF(TEXT(${PERIOD},"yyyymm")=TEXT(TODAY(),"yyyymm"),"Pace "&TEXT($C$${R.total}/DAY(TODAY())*DAY(EOMONTH(TODAY(),0)),"RD$#,##0")&"  ·  ","")&` +
+      note: `=IF(TEXT(${PERIOD},"yyyymm")=TEXT(TODAY(),"yyyymm"),"Pace RD$"&TEXT($C$${R.total}/DAY(TODAY())*DAY(EOMONTH(TODAY(),0)),"#,##0")&"  ·  ","")&` +
         `IF(${MONTH_NUM}=1,"vs. previous month: n/a",IFERROR("vs. previous month: "&TEXT(INDEX($C$${gt}:$N$${gt},1,${MONTH_NUM})/INDEX($C$${gt}:$N$${gt},1,${MONTH_NUM}-1)-1,"+0%;-0%;0%"),"vs. previous month: —"))` },
     { c1: 6, c2: 8, label: 'REMAINING', value: `=${NET_DOP}-$C$${R.total}`, fmt: moneyFmt,
       note: 'Net income − spending this month' },
@@ -1770,7 +1771,7 @@ function buildOrRefreshDashboard() {
   totalRow(R.total, 2, 7);
 
   // ---- left, under the categories: income & deductions — v1.1.109: a group of rows, folded (its title says the net)
-  section(R.incHead, 2, 8, `="Income & deductions  ·  net " & TEXT(C${R.netDop},"RD$#,##0") & " / month  (+ at the left to open)"`);
+  section(R.incHead, 2, 8, `="Income & deductions  ·  net RD$" & TEXT(C${R.netDop},"#,##0") & " / month  (+ at the left to open)"`);
   const incomeRows = [
     ['="Monthly salary, gross (" & CFG_INCOME_CURRENCY & ")"', '=CFG_MONTHLY_INCOME', '#,##0.00'],
     ['="ARS (" & CFG_INCOME_CURRENCY & ")"', '=CFG_ARS', '#,##0.00'],

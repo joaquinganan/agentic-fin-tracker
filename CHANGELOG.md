@@ -2,6 +2,13 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.112 (Dec 11, 2026) — "#VALUE!" under SPENT and in the income title; the right column's titles
+- **Reported (screenshot):** SPENT's note and the "Income & deductions" title showed `#VALUE!`. Both used
+  `TEXT(x,"RD$#,##0")`, and in a TEXT format the D is the day of a date. Now `"RD$"&TEXT(x,"#,##0")` (the title since
+  v1.1.109, the pace since v1.1.111). A test checks no formula in the workbook puts RD$ inside a TEXT format.
+- The rows of Fixed vs. variable, By bank and Not spending's titles were still taller: a section title set its row to
+  28 px, and on the right that row is a category's too. Only the left column's titles set it now.
+
 ### v1.1.111 (Dec 11, 2026) — the Dashboard in the mock's style; "Your cards" on one line each
 - **Reported:** after v1.1.109 the Dashboard looked the same, only with the cards moved to the Cards tab — and the
   category rows beside "Your cards" were taller. v1.1.109 changed the layout, not the style; and "Your cards" wrapped

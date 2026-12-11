@@ -43,7 +43,7 @@ test('categories: "vs. avg" (this month ÷ its usual month − 1) in F, the bar 
 
 test('SPENT shows the month\'s pace while it runs; Fixed vs. variable has bars', () => {
   const { dash } = book(CARDS);
-  assert.match(String(dash.getRange(9, 3).getValue()), /^=IF\(TEXT\(\$D\$3,"yyyymm"\)=TEXT\(TODAY\(\),"yyyymm"\),"Pace "&TEXT\(\$C\$\d+\/DAY\(TODAY\(\)\)\*DAY\(EOMONTH\(TODAY\(\),0\)\)/);
+  assert.match(String(dash.getRange(9, 3).getValue()), /^=IF\(TEXT\(\$D\$3,"yyyymm"\)=TEXT\(TODAY\(\),"yyyymm"\),"Pace RD\$"&TEXT\(\$C\$\d+\/DAY\(TODAY\(\)\)\*DAY\(EOMONTH\(TODAY\(\),0\)\)/);
   const fixed = find(dash, v => v === 'Fixed (this month)')[0];
   assert.match(String(dash.getRange(fixed.r, 13).getValue()), /^=SPARKLINE\(L\d+,\{"charttype","bar";"max",MAX\(MAX\(\$L\$\d+:\$L\$\d+\),1\)/);
   assert.match(String(dash.getRange(fixed.r, 12).getValue()), /^=INDEX\(/);
@@ -59,4 +59,18 @@ test('Spending by month: the month on show in the accent, the others grey — tw
   const chart = dash.charts.find(x => x.cfg.type === 'COLUMN');
   assert.equal(chart.cfg.options.isStacked, true);
   assert.equal(chart.cfg.ranges.length, 2);
+});
+
+// v1.1.112 (reported with a screenshot): "#VALUE!" under SPENT and in the income title — TEXT() reads the D of "RD$#,##0" as
+// the day of a date; and the right column's titles (Fixed vs. variable, By bank, Not spending) still made a category row tall.
+test('no TEXT() with a currency inside its format (the D of RD$ is a day code); the right column\'s titles keep the row\'s height', () => {
+  const { mock, dash } = book(CARDS);
+  for (const sheet of mock.ss.getSheets()) {
+    const bad = [...sheet.cells.values()].map(String).filter(v => /^=/.test(v) && /TEXT\([^"]*"[^"]*RD\$[^"]*"\)/.test(v));
+    assert.deepEqual(bad, [], sheet.getName());
+  }
+  const titles = ['Fixed vs. variable', 'By bank', 'Not spending'].map(t => find(dash, v => v.indexOf('="' + t) === 0)[0]);
+  titles.forEach(t => { assert.ok(t && t.c === 10, JSON.stringify(t)); assert.equal(dash.rowHeights[t.r], undefined, 'row ' + t.r); });
+  const left = find(dash, v => v.indexOf('="Where the money went') === 0)[0];
+  assert.equal(dash.rowHeights[left.r], 28, 'the left column\'s titles keep theirs');
 });

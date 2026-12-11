@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.111** (11 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.112** (11 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas— y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.111)
+## 2. Estado actual (v1.1.112)
 
-- **592 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **593 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -149,7 +149,7 @@ git push
   Dashboard porque todas sus fórmulas leen de él (moverlo a otra hoja obligaría a cambiar cada referencia). Las tarjetas,
   "Which card for what" y las promociones van en la hoja **Cards**. Un bloque nuevo que una fila de la columna derecha
   comparta con las categorías no se puede plegar (un grupo pliega filas enteras) ni ajustar texto: una celda con
-  *wrap* estira la fila, y la categoría de al lado con ella (v1.1.111: "Your cards" en una línea, cortada, con nota).
+  *wrap* estira la fila, y la categoría de al lado con ella (v1.1.111: "Your cards" en una línea, cortada, con nota; v1.1.112: tampoco un alto de fila fijo en los títulos).
 - **Las hojas derivadas** (Bank Transfers, Incoming Transfers, Raw_<BANCO>) **se reconstruyen desde Transactions** en
   cada actualización. Cualquier lista de hojas en el código debe incluir a todas (un olvido dejó Incoming Transfers
   sin formato). Mejor aún: derivar las listas de una sola fuente, como `BANK_ORDER`.
@@ -175,6 +175,8 @@ git push
   script del cliente quedan como `B` y `d` (la regex no falla, solo no hace nada); escribir `\\B`, `\\d` (v1.1.80, el
   separador de miles de ✂️ Split). Y al editar con un heredoc de Bash, las barras se pierden igual: usar la herramienta
   de edición.
+- **`TEXT()` con moneda:** en el formato, la D de `"RD$#,##0"` es el día de una fecha (`#VALUE!`). Escribir
+  `"RD$"&TEXT(x,"#,##0")` (v1.1.112).
 - **GOOGLEFINANCE** tarda en cargar después de escribir la fórmula; mientras carga, la fórmula cae al último precio
   conocido. Holdings espera hasta que "Price source" diga *live* (`waitForLivePrices`).
 - **Límite de 6 minutos por ejecución.** Las corridas largas se detienen a tiempo, guardan lo leído y dejan los pasos
