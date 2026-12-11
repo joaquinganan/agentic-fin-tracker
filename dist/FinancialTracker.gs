@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.114 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.115 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.114"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.115"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -6307,6 +6307,10 @@ const CONFIG_NAMED_RANGES = {
  * treats a duplicate name.
  */
 function setNamedRangeSafe(ss, name, range) {
+  // v1.1.115: an existing name is moved, never removed and made again — a formula that named it (Holdings' RATE_USD,
+  // written before a Dashboard rebuild) could be left in error, which its IFERROR showed as an empty cell
+  const existing = (ss.getNamedRanges ? ss.getNamedRanges() : []).find(n => n.getName() === name);
+  if (existing) { existing.setRange(range); return; }
   if (ss.getRangeByName(name)) ss.removeNamedRange(name);
   ss.setNamedRange(name, range);
 }
@@ -9592,6 +9596,10 @@ function computeHoldings(values, opts) {
   const open = Object.keys(positions).map(k => positions[k]).filter(x => x.qty > 1e-9)
     .map(x => Object.assign(x, { qty: +x.qty.toFixed(8), cost: +x.cost.toFixed(2), average: x.cost / x.qty }))
     .sort((a, b) => b.cost - a.cost);
+  // v1.1.115 (reported: "AFP Popular · Cash (≈)" among the positions): an account kept by its balance (Valuation, no
+  // positions) has no cash — its deposits and withdrawals are inside the next balance. Since v1.1.108 the AFP and fund
+  // statements add their contributions as Deposits, and each became "cash" of its own on top of the balance.
+  Object.keys(cash).forEach(a => { if (valuations[a] && !positionAccounts.has(a)) { delete cash[a]; delete cashEstimated[a]; } });
   Object.keys(cashEstimated).forEach(a => {
     if (usdRate <= 0) warnings.push(a + ': cash leaves out DOP deposits — set the USD rate on the Dashboard');
   });
@@ -9722,32 +9730,37 @@ function buildHoldingsSheet(h, prices) {
   sheet.getRange('B2:M2').merge().setValue('Holdings  ·  stocks and ETFs from GOOGLEFINANCE, crypto from Coinbase  ·  built ' +
     Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') + '  ·  amounts in US$').setFontColor(T.line);
 
+  // v1.1.115 (reported: "Value (US$)" empty): the rate by its name, or — if the name is broken — the rate this build read
+  const RATE = 'IFERROR(1*RATE_USD,' + (Number(h.usdRate) > 0 ? Number(h.usdRate) : '""') + ')';
   // ---- 4-6 KPI cards (the return is filled in once the Performance block exists)
   // v1.1.110: TODAY from each position's change of the day (the hidden column T: changepct, so value × c / (1 + c))
   const dayRange = c => c + R.posFirst + ':' + c + R.posLast;
   const dayUsd = 'SUMPRODUCT(' + dayRange('H') + ',IFERROR(' + dayRange('T') + '/(1+' + dayRange('T') + '),0))';
   const kpis = [
-    { c: 2, label: 'PORTFOLIO VALUE', value: '=C' + R.grand, fmt: usd, note: '=IFERROR("RD$"&TEXT(C' + R.grand + '*RATE_USD,"#,##0")&" · DOP-equivalent","")' },
-    { c: 4, label: 'TODAY', value: h.positions.length ? '=IFERROR(' + dayUsd + ',"")' : '—', fmt: '"▲ US$"#,##0.00;"▼ US$"#,##0.00;"US$"0.00',
+    { c: 2, w: 1, label: 'PORTFOLIO VALUE', value: '=C' + R.grand, fmt: usd, note: '=IFERROR("RD$"&TEXT(C' + R.grand + '*' + RATE + ',"#,##0")&" · DOP-equivalent","")' },
+    { c: 3, w: 2, label: 'TODAY', value: h.positions.length ? '=IFERROR(' + dayUsd + ',"")' : '—', fmt: '"▲ US$"#,##0.00;"▼ US$"#,##0.00;"US$"0.00',
       note: h.positions.length ? '=IFERROR(TEXT(' + dayUsd + '/(H' + R.posTotal + '-' + dayUsd + '),"+0.00%;-0.00%")&" on positions","")' : 'No positions' },
-    { c: 6, label: 'INVESTED (COST BASIS)', value: '=F' + R.posTotal, fmt: usd, note: 'Positions + cash, from the ledger' },
-    { c: 8, label: 'UNREALIZED P/L', value: '=I' + R.posTotal, fmt: '"▲ US$"#,##0.00;"▼ US$"#,##0.00',
+    { c: 7, w: 2, label: 'INVESTED (COST BASIS)', value: '=F' + R.posTotal, fmt: usd, note: 'Positions + cash, from the ledger' },
+    { c: 9, w: 2, label: 'UNREALIZED P/L', value: '=I' + R.posTotal, fmt: '"▲ US$"#,##0.00;"▼ US$"#,##0.00',
       note: '=IFERROR(TEXT(J' + R.posTotal + ',"+0.00%;-0.00%")&" on cost","")' },
-    { c: 10, label: 'RETURN SINCE START', value: '—', fmt: '"▲ "0.00%;"▼ "0.00%;0.00%', note: 'Deposits left out · Modified Dietz' },
-    { c: 12, label: year + ' · DIVIDENDS', value: h.totals.dividendsYtd, fmt: usd,
+    { c: 11, w: 3, label: 'RETURN SINCE START', value: '—', fmt: '"▲ "0.00%;"▼ "0.00%;0.00%', note: 'Deposits left out · Modified Dietz' },
+    { c: 14, w: 2, label: year + ' · DIVIDENDS', value: h.totals.dividendsYtd, fmt: usd,
       note: 'Fees US$' + h.totals.feesYtd.toFixed(2) + ' · deposited RD$' + Math.round(h.totals.contributionsYtd.DOP).toLocaleString('en-US') +
         (h.totals.contributionsYtd.USD ? ' + US$' + h.totals.contributionsYtd.USD.toFixed(2) : '') }
   ];
   sheet.setRowHeight(R.kpiLabel, 22); sheet.setRowHeight(R.kpiValue, 36); sheet.setRowHeight(R.kpiNote, 22);
   kpis.forEach(k => {
-    sheet.getRange(R.kpiLabel, k.c, 3, 2).mergeAcross().setBackground(T.soft).setHorizontalAlignment('left')
+    // v1.1.115 (reported: cards cut to "US$21"): a card over a folded column (E:F, L) shrank with it
+    const block = sheet.getRange(R.kpiLabel, k.c, 3, k.w);
+    if (k.w > 1) block.mergeAcross();
+    block.setBackground(T.soft).setHorizontalAlignment('left')
       .setBorder(null, true, null, true, null, null, '#FFFFFF', border.SOLID_THICK);
-    sheet.getRange(R.kpiLabel, k.c, 1, 2).setBorder(true, null, null, null, null, null, T.accent, border.SOLID_THICK);
+    sheet.getRange(R.kpiLabel, k.c, 1, k.w).setBorder(true, null, null, null, null, null, T.accent, border.SOLID_THICK);
     sheet.getRange(R.kpiLabel, k.c).setValue(k.label).setFontSize(8).setFontWeight('bold').setFontColor(T.muted);
     sheet.getRange(R.kpiValue, k.c).setValue(k.value).setFontSize(18).setFontWeight('bold').setFontColor(T.navy).setNumberFormat(k.fmt);
     sheet.getRange(R.kpiNote, k.c).setValue(k.note).setFontSize(8).setFontColor(T.muted);
   });
-  R.kpiReturnCol = 10;   // v1.1.110: after TODAY
+  R.kpiReturnCol = 11;   // v1.1.110: after TODAY; v1.1.115: K:M
   sheet.setRowHeight(7, 12);
 
   // ---- positions
@@ -9803,7 +9816,7 @@ function buildHoldingsSheet(h, prices) {
     return [v.account, v.value, v.currency, dayDate(v.day),   // v1.1.34: a real date (was text, shown two ways)
       v.units && v.unitPrice ? (+Number(v.units).toFixed(4)).toLocaleString('en-US') + ' × ' +
         Number(v.unitPrice).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '',
-      '=IF(D' + r + '="DOP",IFERROR(C' + r + '/RATE_USD,""),C' + r + ')'];
+      '=IF(D' + r + '="DOP",IFERROR(C' + r + '/' + RATE + ',""),C' + r + ')'];
   }) : [['Add a balance: 📊 Tracker › ➕ Add Balance or Deposit', '', '', '', '', '']];
   sheet.getRange(R.valFirst, 2, valRows.length, 6).setValues(valRows);
   stripe(R.valFirst, 2, nVal, 6);
@@ -9817,7 +9830,7 @@ function buildHoldingsSheet(h, prices) {
   sheet.getRange(R.grand, 2, 1, 12).setBackground(T.navy).setFontColor('#FFFFFF').setFontWeight('bold').setFontSize(12);
   sheet.setRowHeight(R.grand, 32);
   sheet.getRange(R.grand, 2, 1, 4).setValues([['TOTAL INVESTED',
-    '=H' + R.posTotal + '+SUM(G' + R.valFirst + ':G' + R.valLast + ')', 'DOP-equivalent', '=IFERROR(C' + R.grand + '*RATE_USD,"")']]);
+    '=H' + R.posTotal + '+SUM(G' + R.valFirst + ':G' + R.valLast + ')', 'DOP-equivalent', '=IFERROR(C' + R.grand + '*' + RATE + ',"")']]);
   sheet.getRange(R.grand, 3).setNumberFormat(usd);
   sheet.getRange(R.grand, 4).setHorizontalAlignment('right').setFontWeight('normal').setFontSize(9);
   sheet.getRange(R.grand, 5).setNumberFormat('"RD$"#,##0.00');
@@ -10036,6 +10049,7 @@ function refreshHoldings(timeLap) {
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
   const priceOpts = { today: todayKey, fetched: fetched, fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') };
   timeLap('holdings and crypto prices');
+  h.usdRate = usdRate;   // v1.1.115: the fallback of RATE_USD in its formulas
   const built = buildHoldingsSheet(h, priceOpts);
   timeLap('holdings table');
   // v1.1.32: read what GOOGLEFINANCE computed, record today's values, then the Performance block
@@ -14130,6 +14144,17 @@ function fundAccountName(fund) {
   return String(fund).split(' ').map(w => /^[A-Z]{2,4}$/.test(w) && w !== 'DE' ? w : w.charAt(0) + w.slice(1).toLowerCase()).join(' ');
 }
 
+/** v1.1.115: a fund statement's account — the Fund account with the fund's word, else the only Fund account of the issuer
+ * (its first word), else the fund's own name. Pure. */
+function fundStatementAccount(accounts, fund) {
+  const words = String(fund).split(' ');
+  const byWord = statementAccount(accounts, 'Fund', words[words.length - 1], '');
+  if (byWord) return byWord;
+  const issuer = normalizeKeyword(words[0]);
+  const same = (accounts || []).filter(a => a.kind === 'Fund' && normalizeKeyword(a.account).indexOf(issuer) !== -1);
+  return same.length === 1 ? same[0].account : fundAccountName(fund);
+}
+
 /** The account for a statement: one of Investment Accounts of that kind whose name has the word, or the default name. */
 function statementAccount(accounts, kind, word, fallback) {
   const k = normalizeKeyword(word);
@@ -14162,7 +14187,9 @@ function parseAfpPopularMessage(message, accounts) {
 function parseBhdFondosMessage(message, accounts) {
   const r = parseBhdFundStatement(statementAttachmentText(message, /^Extracto/i));
   if (r.problem) return { kind: 'unparsed', reason: r.problem };
-  const name = fundAccountName(r.fund), account = statementAccount(accounts, 'Fund', r.fund.split(' ').pop(), name);
+  // v1.1.115 (reported: "BHD Liquidez" next to the user's own "BHD Liquidity Fund", counted twice): an account named in
+  // another language has not the fund's word — then the only Fund account with the issuer's name (BHD) is it
+  const name = fundAccountName(r.fund), account = fundStatementAccount(accounts, r.fund);
   const key = 'bhdfondos:' + normalizedWords(r.fund).join('-').toLowerCase() + ':' + r.day;
   const base = { date: noonOf(r.day), account: account, currency: 'DOP', source: 'statement' };
   const events = [Object.assign({ type: 'Valuation', qty: r.units, price: r.unitValue, amount: '', notes: name + ' statement', id: key }, base)];

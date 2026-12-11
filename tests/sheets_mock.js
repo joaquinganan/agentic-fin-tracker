@@ -316,6 +316,11 @@ class FakeSpreadsheet {
     this.namedRanges[name] = range;
   }
   getRangeByName(name) { return this.namedRanges[name] || null; }
+  // v1.1.115: a named range is moved with setRange (removing it can break the formulas that name it)
+  getNamedRanges() {
+    return Object.keys(this.namedRanges).map(name => ({ getName: () => name, getRange: () => this.namedRanges[name],
+      setRange: r => { this.namedRanges[name] = r; this.namedRangeMoves = (this.namedRangeMoves || 0) + 1; } }));
+  }
   removeNamedRange(name) {
     if (!this.namedRanges[name]) throw new Error('Mock: no named range ' + name);
     delete this.namedRanges[name];

@@ -59,6 +59,17 @@ function fundAccountName(fund) {
   return String(fund).split(' ').map(w => /^[A-Z]{2,4}$/.test(w) && w !== 'DE' ? w : w.charAt(0) + w.slice(1).toLowerCase()).join(' ');
 }
 
+/** v1.1.115: a fund statement's account — the Fund account with the fund's word, else the only Fund account of the issuer
+ * (its first word), else the fund's own name. Pure. */
+function fundStatementAccount(accounts, fund) {
+  const words = String(fund).split(' ');
+  const byWord = statementAccount(accounts, 'Fund', words[words.length - 1], '');
+  if (byWord) return byWord;
+  const issuer = normalizeKeyword(words[0]);
+  const same = (accounts || []).filter(a => a.kind === 'Fund' && normalizeKeyword(a.account).indexOf(issuer) !== -1);
+  return same.length === 1 ? same[0].account : fundAccountName(fund);
+}
+
 /** The account for a statement: one of Investment Accounts of that kind whose name has the word, or the default name. */
 function statementAccount(accounts, kind, word, fallback) {
   const k = normalizeKeyword(word);
@@ -91,7 +102,9 @@ function parseAfpPopularMessage(message, accounts) {
 function parseBhdFondosMessage(message, accounts) {
   const r = parseBhdFundStatement(statementAttachmentText(message, /^Extracto/i));
   if (r.problem) return { kind: 'unparsed', reason: r.problem };
-  const name = fundAccountName(r.fund), account = statementAccount(accounts, 'Fund', r.fund.split(' ').pop(), name);
+  // v1.1.115 (reported: "BHD Liquidez" next to the user's own "BHD Liquidity Fund", counted twice): an account named in
+  // another language has not the fund's word — then the only Fund account with the issuer's name (BHD) is it
+  const name = fundAccountName(r.fund), account = fundStatementAccount(accounts, r.fund);
   const key = 'bhdfondos:' + normalizedWords(r.fund).join('-').toLowerCase() + ':' + r.day;
   const base = { date: noonOf(r.day), account: account, currency: 'DOP', source: 'statement' };
   const events = [Object.assign({ type: 'Valuation', qty: r.units, price: r.unitValue, amount: '', notes: name + ' statement', id: key }, base)];

@@ -75,7 +75,7 @@ test('Holdings: the Dashboard look — title band, KPI cards, sections, chips, t
   assert.ok(values.some(v => v.indexOf('📊  Positions') === 0), 'Positions (v1.1.110: its title says what is folded)');
   assert.ok(sheet.styles.some(s => s.m === 'setBackground' && s.v === '#1F3864' && s.rect.r1 === 1 && s.rect.r2 === 2), 'navy title band');
   assert.ok(sheet.merges.length >= 6, 'title, subtitle and KPI cards are merged');
-  const kpiReturn = sheet.getRange(5, 10).getValue();   // v1.1.110: after the TODAY card
+  const kpiReturn = sheet.getRange(5, 11).getValue();   // v1.1.110: after the TODAY card; v1.1.115: K:M, never on a folded column
   const allRow = sheet._rows(8).findIndex(r => r[1] === 'All accounts') + 2;
   assert.equal(kpiReturn, '=H' + allRow, 'the RETURN SINCE START card shows the all-accounts return');
   const rules = sheet.cfRules;

@@ -2,6 +2,23 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.115 (Dec 11, 2026) — Holdings' figures: pension "cash", other accounts without US$, cut cards, a fund counted twice
+- **Reported (screenshot of Holdings):**
+  - **"AFP Popular · Cash (≈)" among the positions.** Since v1.1.108 the AFP and fund statements add their contributions
+    as Deposits, and a Deposit made cash — on top of the balance that already holds it. An account kept by its balance
+    (Valuation, no positions) has no cash now; its deposits still count as deposited this year and in Performance.
+  - **"Value (US$)" of Other accounts empty**, so TOTAL INVESTED left them out, and the portfolio's RD$ note was empty.
+    Most likely cause: rebuilding the Dashboard removed and re-created the named range RATE_USD, and formulas that
+    named it (Holdings', built before) were left in error, which their IFERROR showed as blank. A named range is now
+    moved (`setRange`), never removed; and Holdings' formulas fall back to the rate the build read.
+  - **Cards cut ("US$21")**: three of the six cards sat on the columns v1.1.110 folds (E:F, L). They are on B · C:D ·
+    G:H · I:J · K:M · N:O now.
+  - **"BHD Liquidez" next to "BHD Liquidity Fund"**, the same fund twice in Other accounts and Performance: the
+    statement looked for a Fund account with the fund's word ("Liquidez"); an account named in English hasn't it. Now
+    the only Fund account with the issuer's name (BHD) is taken. Rows already filed under "BHD Liquidez" are not moved
+    by themselves (they are the user's to rename).
+- Tests: `tests/v215.test.js`; v134 and v210 follow the cards' new columns on purpose.
+
 ### v1.1.114 (Dec 11, 2026) — the month chart was empty
 - **Reported (screenshot):** "Spending by month" said "Add a series to start visualizing your data". Its months are in the
   month table, folded since v1.1.113, and its two series in the hidden columns Q:R; Sheets leaves hidden rows and columns

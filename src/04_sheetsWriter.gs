@@ -1221,6 +1221,10 @@ const CONFIG_NAMED_RANGES = {
  * treats a duplicate name.
  */
 function setNamedRangeSafe(ss, name, range) {
+  // v1.1.115: an existing name is moved, never removed and made again — a formula that named it (Holdings' RATE_USD,
+  // written before a Dashboard rebuild) could be left in error, which its IFERROR showed as an empty cell
+  const existing = (ss.getNamedRanges ? ss.getNamedRanges() : []).find(n => n.getName() === name);
+  if (existing) { existing.setRange(range); return; }
   if (ss.getRangeByName(name)) ss.removeNamedRange(name);
   ss.setNamedRange(name, range);
 }

@@ -56,10 +56,11 @@ test('TODAY: the positions\' change of the day from the hidden changepct column;
   const { h, mock } = book();
   h.ctx.refreshHoldings();
   const sheet = mock.ss.getSheetByName('Holdings');
-  assert.equal(sheet.getRange(4, 4).getValue(), 'TODAY');
-  assert.match(String(sheet.getRange(5, 4).getValue()), /^=IFERROR\(SUMPRODUCT\(H\d+:H\d+,IFERROR\(T\d+:T\d+\/\(1\+T\d+:T\d+\),0\)\),""\)$/);
-  assert.equal(sheet.getRange(4, 10).getValue(), 'RETURN SINCE START');
-  assert.match(String(sheet.getRange(6, 12).getValue()), /^Fees US\$0\.00 · deposited RD\$0$/);
+  // v1.1.115: the cards moved off the folded columns (E:F, L): B · C:D · G:H · I:J · K:M · N:O
+  assert.equal(sheet.getRange(4, 3).getValue(), 'TODAY');
+  assert.match(String(sheet.getRange(5, 3).getValue()), /^=IFERROR\(SUMPRODUCT\(H\d+:H\d+,IFERROR\(T\d+:T\d+\/\(1\+T\d+:T\d+\),0\)\),""\)$/);
+  assert.equal(sheet.getRange(4, 11).getValue(), 'RETURN SINCE START');
+  assert.match(String(sheet.getRange(6, 14).getValue()), /^Fees US\$0\.00 · deposited RD\$0$/);
 });
 
 test('positions: Day (from T) and 30 days of prices — none for crypto, which GOOGLEFINANCE does not price', () => {
