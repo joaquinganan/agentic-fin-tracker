@@ -46,7 +46,7 @@ test('Setup Wizard contains no personal values; a first run suggests the current
   assert.ok(!/value="[^"]*@/.test(html), 'no email hard-coded as a field value');
   const placeholders = [...html.matchAll(/placeholder="([^"]*)"/g)].map(m => m[1]);
   assert.deepEqual([...new Set(placeholders)].sort(), ['% cashback', '0', '0.00', 'Card name', 'Closes (day)', 'Due (day)',
-    'Same as the email above', 'you@example.com'], 'only neutral placeholders — no numbers anyone could mistake for real data');
+    'Same as the email above', 'Your cédula, digits only', 'you@example.com'], 'only neutral placeholders — no numbers anyone could mistake for real data');
   assert.ok(html.includes('placeholder="you@example.com"') && html.includes('placeholder="0.00"'));
   assert.ok(html.includes('"email":"new.user@example.com"'), 'prefill = the Google account opening the wizard');
   assert.ok(html.includes('id="dedAuto"') && html.includes('id="isrAmount"') && html.includes('id="notifyEnabled"'));

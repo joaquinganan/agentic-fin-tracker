@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.95"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.102"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -41,6 +41,7 @@ function onOpen() {
     .addItem("📊 Dashboard", "openDashboard")
     .addItem("🔁 Recategorize Saved Transactions", "recategorizeAllTransactionsPrompt")
     .addItem("✂️ Split Transaction", "openSplitDialog")   // v1.1.80
+    .addItem("🏷️ Promotions", "openPromotions")   // v1.1.101
     .addItem("📬 Send Daily Summary Now", "sendDailySummaryNow")
     .addItem("🗓️ Send Monthly Summary Now", "sendMonthlySummaryNow")
     .addItem("📈 Refresh Investments", "refreshInvestmentsNow")
@@ -252,6 +253,7 @@ function openSetupWizard() {
     notifyHour: existing.notifyHour, notifySections: existing.notifySections,
     otherIncomes: existing.otherIncomes, otherDeductions: existing.otherDeductions, cards: existing.cards   // v1.1.59
   } : { email: defaultEmail };
+  const hasPdfPassword = !!pdfPassword();   // v1.1.97: the window is told only whether there is one, never the password
   // v1.1.27: card catalogue for the "Credit Cards" section (public product facts only)
   // v1.1.60: one checkbox per bank the tracker reads, from the one list of banks
   const bankBoxesHtml = BANK_ORDER.map(b => '<div class="checkbox-item"><input type="checkbox" id="bank_' + b.toLowerCase() +
@@ -406,6 +408,15 @@ function openSetupWizard() {
             closes and the day payment is due. They feed the Dashboard's card table and the cashback tips.
             More than one card from a bank: "+ Another card". To remove one, pick "No credit card".</div>
           <div id="cardsBox"></div>
+
+          <div class="section-title">🔐 PDF Statements</div>
+          <div class="form-group">
+            <label for="pdfPassword">Password of your PDF statements (optional)</label>
+            <input type="password" id="pdfPassword" maxlength="100" autocomplete="new-password" placeholder="${hasPdfPassword ? 'A password is saved — leave empty to keep it' : 'Your cédula, digits only'}">
+            <div class="hint">Some banks (BDI, Popular) send statements locked with your cédula. Kept in your own private
+              script properties, never in a sheet or an email: only your Google account can read it.</div>
+            ${hasPdfPassword ? '<div class="checkbox-item" style="margin-top:8px"><input type="checkbox" id="pdfPasswordRemove"><label for="pdfPasswordRemove">Delete the saved password</label></div>' : ''}
+          </div>
 
           <div class="section-title">📬 Summary Emails</div>
           <div class="checkbox-item" style="margin-bottom:8px">
@@ -678,6 +689,7 @@ function openSetupWizard() {
             otherIncomes: lines('income'),         // v1.1.59: as many as needed, each in its currency
             otherDeductions: lines('deduction'),
             cards: cards,
+            pdfPassword: { value: el('pdfPassword').value.trim(), remove: !!(el('pdfPasswordRemove') && el('pdfPasswordRemove').checked) },
             deductionMode: mode(),
             deductions: {
               ARS: num('arsAmount'), AFP: num('afpAmount'),
@@ -910,6 +922,7 @@ function saveSetupConfig(config) {
       ]);
       sheet.getRange(1, 1, rows.length, 2).setValues(rows);
       ensureConfigNamedRanges();
+      savePdfPassword(config.pdfPassword);   // v1.1.97: to the user properties — it is not one of the rows above
       Logger.log("✅ Config saved successfully");
 
       safeToast("Preparing sheets and daily triggers...", "📊 Financial Tracker", -1);
@@ -1538,6 +1551,7 @@ function resetSystem() {
       });
       deleteSystemTriggers(); // v1.1.19 (M12) / v1.1.24: only this system's triggers
       PropertiesService.getScriptProperties().deleteProperty(LAST_RUN_PROPERTY);   // v1.1.49: no "last update" from before the reset
+      savePdfPassword({ remove: true });   // v1.1.97
       ui.alert("✅ System reset (" + toDelete.length + " sheet(s) deleted). Run Setup Wizard to start again.");
     } catch (error) {
       ui.alert("❌ Error: " + error);

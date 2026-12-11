@@ -1,0 +1,20 @@
+1/2
+Estado de Cuenta
+Tarjeta de Crédito Marzo 2026
+CLIENTE DE EJEMPLO RD$ US$
+4000****-****-**00
+Balance al corte: 1,580.50 0.00
+Fecha de Corte: 05/03/2026 Fecha Límite de Pago: 27/03/2026
+Total Mes 0.00 0.00
+
+2/2
+Estado de Cuenta
+Transacciones
+Fecha de Fecha de No. Tarjeta de Número Créditos y
+Concepto Débitos
+Transacción Entrada Crédito Referencia Pagos
+Tarjeta Titular: 4000****-****-**00
+27/02/2026 28/02/2026 4000****-****-**00 ****1111 TIENDA EJEMPLO SANTO DOMINGO 1,200.00
+28/02/2026 01/03/2026 4000****-****-**00 ****2222 RESTAURANTE EJEMPLO SANTO DOMINGO 380.50
+**Total Transacciones en RD$ Pesos** 1,580.50
+Saldo Promedio Diario de Capital al Corte Actual RD$ 100.00 US$ 0.00

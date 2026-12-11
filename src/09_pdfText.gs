@@ -160,18 +160,16 @@ function pdfParseValue(t, pos) {
 }
 
 /** Every "n g obj … endobj" of the file → { n: { dict, stream: bytes|null } }. Streams are inflated when FlateDecode. */
-function pdfObjects(bytes) {
+function pdfObjects(bytes, password) {
   const text = pdfLatin1(bytes, 0, bytes.length);
-  // v1.1.59: a password-protected statement says so, instead of failing on unreadable content
-  if (/\/Encrypt\b/.test(text)) throw new Error('the PDF is password-protected — not supported yet (send one to get it added)');
   if (/\/ObjStm\b/.test(text)) throw new Error('PDF: objects packed in object streams are not supported');
   const objs = {};
-  const re = /(\d+)\s+\d+\s+obj\b/g;
+  const re = /(\d+)\s+(\d+)\s+obj\b/g;
   let m;
   while ((m = re.exec(text)) !== null) {
     let parsed;
     try { parsed = pdfParseValue(text, m.index + m[0].length); } catch (error) { continue; }
-    const o = { dict: parsed.v, stream: null };
+    const o = { dict: parsed.v, stream: null, gen: Number(m[2]) };
     const after = text.slice(parsed.pos, parsed.pos + 20);
     const sm = /^\s*stream\r?\n/.exec(after);
     if (sm && parsed.v && typeof parsed.v === 'object') {
@@ -183,9 +181,17 @@ function pdfObjects(bytes) {
     }
     objs[m[1]] = o;
   }
+  // v1.1.96: a Banesco statement arrived as a 15-byte PDF (the header only) and was resent complete two days later;
+  // "no document catalog" read like a tracker bug. An attachment without a single object is the bank's, and says so.
+  if (!Object.keys(objs).length) {
+    throw new Error('the bank sent an empty PDF (' + bytes.length + ' bytes) — it usually resends the statement; once it arrives, set this row\'s Status to Ignore');
+  }
+  // v1.1.97: a password-protected one is opened with the saved password (12_pdfDecrypt.gs); v1.1.59 could only say it was
+  const decrypt = /\/Encrypt\b/.test(text) ? pdfDecrypter(text, objs, password) : null;
   Object.keys(objs).forEach(k => {
     const o = objs[k];
     if (o.streamStart === undefined) return;
+    if (decrypt && o.dict.Subtype && o.dict.Subtype.n === 'Image') return;   // no text in a picture
     let len = o.streamLen;
     if (len === null) {
       const l = o.dict.Length && o.dict.Length.ref !== undefined ? objs[o.dict.Length.ref] : null;
@@ -194,6 +200,7 @@ function pdfObjects(bytes) {
     let data = bytes.slice(o.streamStart, o.streamStart + len);
     const filters = [].concat(o.dict.Filter || []).map(f => f.n);
     if (filters.length && filters.some(f => f !== 'FlateDecode')) { o.unsupported = filters.join(','); return; }
+    if (decrypt) data = decrypt(data, Number(k), o.gen);
     if (filters.length) data = pdfInflate(data);
     o.stream = data;
   });
@@ -351,8 +358,8 @@ function pdfPagePieces(content, fonts) {
 }
 
 /** The PDF's text, page by page, rebuilt into lines (top to bottom, left to right). */
-function pdfToText(bytes) {
-  const objs = pdfObjects(bytes);
+function pdfToText(bytes, password) {
+  const objs = pdfObjects(bytes, password);
   const get = r => (r && r.ref !== undefined ? objs[r.ref] : null) || { dict: r, stream: null };
   const catalog = Object.keys(objs).map(k => objs[k]).find(o => o.dict && o.dict.Type && o.dict.Type.n === 'Catalog');
   if (!catalog) throw new Error('PDF: no document catalog');

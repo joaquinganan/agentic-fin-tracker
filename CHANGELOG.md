@@ -2,6 +2,90 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.102 (Dec 11, 2026) — a shared list of promotions: BANESCO, BDI and LAFISE
+- **Requested:** promotions of BANESCO, BDI and LAFISE without typing them. They are read from each bank's site outside
+  the tracker — BANESCO's pages, LAFISE's own promotions file (the JSON its page reads), BDI's yearly picture — into
+  `data/promotions.json` in the repository, and the tracker downloads it with the daily summary (one request; if it
+  fails, the summary goes on with the sheet's rows). A scheduled task proposes updates as a pull request, reviewed
+  before they count (`tools/promotions-update.md`). Popular and BHD refuse automated requests and are not included.
+- **Eligible cards:** each promotion lists the cards it applies to. BANESCO's name Clásica, Gold, Platinum and Black
+  and exclude Super Cashback, so a Super Cashback gets none of them. BDI's apply to every Visa BDI.
+- **Minimums:** a minimum per purchase (BDI) is checked before a tip; one accumulated over the promotion (BANESCO) is
+  shown. The Card column of the sheet takes a list too ("Clásica, Gold").
+- First list (Dec 11): 11 BANESCO promotions for December, BDI's 2026 program (8) and 10 LAFISE promotions for
+  December (their eligible cards and caps are in PDFs not read yet).
+- Tests: `tests/v202.test.js` (also checks the shared file itself).
+
+### v1.1.101 (Dec 11, 2026) — Promotions: the banks' offers in the daily summary
+- **Requested:** use the cards' active promotions in the recommendations. Each bank's promotions page was checked (from
+  the list at eficredit.do): only BANESCO's has its promotions as text; LAFISE's is filled by JavaScript, BDI's are
+  pictures, Popular's came empty and BHD's refused the request. So the tracker doesn't read the pages: the promotions
+  live in a sheet, typed by hand for now (a shared list kept outside Apps Script is the next step).
+- **New sheet `Promotions`** (📊 Tracker › 🏷️ Promotions; file `13_promotions.gs`): bank, card (empty = any of the
+  bank's), category or merchant keyword, % back, days ("martes", "Fri-Sun", "lunes y jueves"), from, until, cap, notes.
+  Only your banks and cards from the Setup Wizard count; a promotion out of its dates is left out by itself.
+- **Daily summary** (in "Card & cashback tips"): the promotions running today, and for yesterday's purchases, a
+  promotion of another card that would have paid more back (up to its cap).
+- **📘 Start here** names a row that can't be read (a bank, %, category, days or date that isn't valid).
+- Tests: `tests/v201.test.js`.
+
+### v1.1.100 (Dec 11, 2026) — "Current year" fits in its cell
+- **Reported:** the Dashboard's Year cell (one 86-px column, v1.1.95) showed "Current yea", cut on both sides. It now
+  takes two columns (F4:G4), like Month. Its value stays in F4, so nothing that reads it changes.
+- **To do by hand:** open 📊 Tracker › 📊 Dashboard once after pasting this version.
+- Tests: `tests/v200.test.js`.
+
+### v1.1.99 (Dec 11, 2026) — two more merchants categorized
+- **Pizzarelli** → *Restaurants & cafés*, and **HYM** (how BDI writes H&M) → *Shopping & home*. Both were Unclassified.
+  Rows already saved change with 🔁 Recategorize Saved Transactions or the next daily update.
+- Tests: `tests/v199.test.js`.
+
+### v1.1.98 (Dec 11, 2026) — BANESCO card statement with a balance in your favor
+- **Reported:** the October BANESCO card statement, read again by date range, went to Unrecognized: "the summary (balances,
+  debits, credits) was not found". The card had been overpaid, so its previous balance is printed negative, and the
+  reader (v1.1.85) accepted no minus sign. Now it does, for the previous and the closing balance; the rows still have to
+  add up. The real statement reads its 12 rows.
+- **Not changed:** the layout before October 2026 (August and September seen: the merchant on the line above its
+  amount) is still not read.
+- Tests: `tests/v198.test.js`.
+
+### v1.1.97 (Dec 11, 2026) — password-protected statements: BDI's card and accounts, POPULAR's account
+- **Requested:** BDI's card statement is a PDF locked with the cédula, and so is POPULAR's account statement. Both went
+  unread (a locked PDF only said "not supported yet").
+- **The password is typed once, in the Setup Wizard** (🔐 PDF Statements). It is kept in the *user* properties: only the
+  Google account that saved it can read it, while the script properties (the IBKR token) can be read by anyone who can
+  edit the sheet. It is never written to a sheet, the log or an email, and the window only says whether there is one. It
+  can be deleted there; Reset System deletes it too. Without it, or with the wrong one, the statement goes to
+  Unrecognized saying so, 📘 Start here points to the Wizard, and the next run tries again.
+- **New file `12_pdfDecrypt.gs`:** PDF's standard protection in plain JavaScript (RC4 40 and 128 bits, AES 128 and 256),
+  with no service: the PDF is opened inside Apps Script. Pictures are skipped.
+- **BDI credit card statement:** purchases without an alert are added, the ones already saved are recognized. The text
+  doesn't say which column an amount is in, so credits are told by their concept and the rows must add up to the total
+  line, or nothing is taken. The only sample has purchases alone.
+- **POPULAR checking account statement:** every credit (Incoming) and debit (Transfer; card payments as Card Payment; the
+  weekly 0.15% tax as one row at the cut date). A Código Cash withdrawal is matched with its email. Checked row by row
+  against the balance and against the totals: three real statements add up.
+- **BDI account statements** (pesos and dollars, AES-256): deposits, withdrawals and the interest withheld. Their PDFs take
+  the cédula as the *owner's* password, not the user's, so both are tried, as any PDF reader does. Four real ones add up.
+- **Not read:** POPULAR's credit card statement (no totals to check it against); it is filtered.
+- Tests: `tests/v197.test.js`, with PDFs encrypted by the test itself and invented data.
+
+### v1.1.96 (Dec 8, 2026) — an empty statement PDF says so
+- **Reported:** a BANESCO savings statement (Dec 4) went to Unrecognized as "Statement not read: Error: PDF: no
+  document catalog", which reads like a bug in the PDF reader. The attachment was **15 bytes**: the `%PDF-1.4` header
+  and nothing else. Banesco resent the statement two days later, complete, and that one is read and adds up.
+- **Fix:** a PDF without a single object now fails with "the bank sent an empty PDF (N bytes) — it usually resends the
+  statement; once it arrives, set this row's Status to Ignore" (Unrecognized's Status list is New and Ignore; there is
+  no "resolved"). A PDF that has objects but no catalog keeps the old message: that one is not empty, something else
+  is wrong with it.
+- Tests: the v1.1.52 test that expected "no document catalog" from a PDF without objects now expects the empty-PDF
+  message (that input is exactly the new case), and checks the old message with a PDF that has objects.
+- Tests: a v1.1.29 run test began failing by itself on Dec 8. It ran with the real today and expected the price sanity
+  check in GOOGL's formula, but that check is only written while the last price is at most 90 days old
+  (`SANITY_MAX_AGE_DAYS`, v1.1.31), and the fixture's Sep 8 buy turned 91 days old. The code was right; the test now
+  accepts either form (both price GOOGL live with 320 as the fallback). The age rule keeps its own fixed-date test.
+- Nothing to do by hand. The Dec 4 row shows the new reason on the next run; set its Status to Ignore.
+
 ### v1.1.95 (Dec 3, 2026) — the Dashboard's year follows the calendar ("Current year")
 - **Found while checking what the change to 2027 needs:** the Dashboard's Year cell (F4) held the number its first build
   wrote, and every rebuild kept it. The period is `DATE(F4, MONTH(TODAY()), 1)`, so on January 1, with Month on "Current

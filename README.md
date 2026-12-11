@@ -128,6 +128,8 @@ src/                  Apps Script sources (bound to the spreadsheet) + appsscrip
   08_startHere.gs     📘 Start here: the checklist / health check sidebar
   09_pdfText.gs       reads bank statement PDFs (inflate, fonts, text positions) — no Drive API
   10_ibkr.gs          Interactive Brokers: Flex Web Service connection (Connect IBKR)
+  12_pdfDecrypt.gs    opens password-protected statement PDFs
+  13_promotions.gs    the banks' promotions (Promotions sheet) for the daily summary
 dist/FinancialTracker.gs   the seven files as ONE file — what you paste (generated: npm run bundle)
 tools/bundle.js       builds and checks dist/
 tests/                automated test framework (see below)

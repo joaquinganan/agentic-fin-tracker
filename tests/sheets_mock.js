@@ -298,7 +298,7 @@ function makeServices(options) {
   const lock = { held: false, refuse: !!opts.lockBusy };
   const ui = { dialogs: [], alerts: [], menus: [], alertsLocked: [] };   // alertsLocked[i]: run lock held during alerts[i] (v1.1.77)
   const triggers = [];
-  const props = {};
+  const props = {}, userProps = {};
   const http = { responses: {}, requests: [] };   // UrlFetchApp: http.responses[url] = { code, body }
   const validationBuilder = () => {
     const rule = {};
@@ -406,6 +406,11 @@ function makeServices(options) {
         getProperty: k => (k in props ? props[k] : null),
         setProperty: (k, v) => { props[k] = String(v); },
         deleteProperty: k => { delete props[k]; }
+      }),
+      getUserProperties: () => ({   // v1.1.97: the PDF password — apart from the script's
+        getProperty: k => (k in userProps ? userProps[k] : null),
+        setProperty: (k, v) => { userProps[k] = String(v); },
+        deleteProperty: k => { delete userProps[k]; }
       })
     },
     UrlFetchApp: {
@@ -435,7 +440,7 @@ function makeServices(options) {
       })
     }
   };
-  return { services, ss, gmail, lock, ui, triggers, props, http };
+  return { services, ss, gmail, lock, ui, triggers, props, userProps, http };
 }
 
 function fakeThread(id, messages) {

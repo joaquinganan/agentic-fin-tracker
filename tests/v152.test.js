@@ -42,7 +42,10 @@ test('PDF values: literal strings with escapes, hex strings, names with #, refer
 test('what the reader does not support says so — the statement goes to Unrecognized with it', () => {
   const h = load();
   assert.throws(() => h.ctx.pdfToText(new Uint8Array(Buffer.from('%PDF-1.5\n1 0 obj << /Type /ObjStm /N 1 >> endobj\n'))), /object streams are not supported/);
-  assert.throws(() => h.ctx.pdfToText(new Uint8Array(Buffer.from('%PDF-1.4\nnothing\n%%EOF\n'))), /no document catalog/);
+  // v1.1.96: a PDF without a single object is named as empty (a real Banesco statement arrived as its 15-byte header and
+  // "no document catalog" read like a reader bug); one with objects but no catalog keeps the message
+  assert.throws(() => h.ctx.pdfToText(new Uint8Array(Buffer.from('%PDF-1.4\nnothing\n%%EOF\n'))), /empty PDF \(23 bytes\)/);
+  assert.throws(() => h.ctx.pdfToText(new Uint8Array(Buffer.from('%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n%%EOF\n'))), /no document catalog/);
 });
 
 test('LAFISE\'s "HORARIO TRANSFERENCIAS PAGOS AL INSTANTE" announcement is filtered, not left in Unrecognized (reported)', () => {

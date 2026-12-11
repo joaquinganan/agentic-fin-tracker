@@ -190,6 +190,21 @@ con la línea "Total transacciones", con el resumen (Consumos/Débitos y Pagos/C
 balance al corte. Por ahora solo se conoce el estado en pesos sin comisiones ni intereses: uno en dólares, o con
 comisiones o intereses, aparece en Unrecognized sin tomar nada.
 
+**Promociones** (desde v1.1.101): en **📊 Tracker › 🏷️ Promotions** escribes una promoción por fila: banco, tarjeta
+(vacía = cualquiera de ese banco), categoría o comercio, % de devolución, días ("martes", "viernes a domingo"), vigencia y
+tope. El resumen diario muestra las de hoy y te avisa cuando una compra de ayer habría devuelto más con otra de tus
+tarjetas. Solo cuentan tus bancos y tarjetas del Setup Wizard, y las vencidas se ignoran solas.
+Desde v1.1.102 las de **BANESCO, BDI y LAFISE** llegan solas: el tracker descarga una lista compartida del repositorio,
+revisada antes de publicarse, y solo usa las que aplican a tu tarjeta (las de BANESCO, por ejemplo, excluyen la Super
+Cashback). Las de Popular y BHD se escriben a mano.
+
+**Estados con contraseña: BDI (tarjeta y cuentas) y Popular (cuenta)** (desde v1.1.97): estos PDF se abren con tu cédula. Escríbela
+una vez en **📊 Tracker › Setup Wizard › 🔐 PDF Statements**. Se guarda en propiedades privadas que solo tu cuenta de
+Google puede leer: nunca en la hoja ni en un correo. Para quitarla, marca *Delete the saved password* y guarda. Si falta o
+no abre el PDF, el correo aparece en Unrecognized y se intenta otra vez en la siguiente actualización.
+El de la tarjeta de BDI agrega los consumos que no llegaron por alerta; los de las cuentas, las transferencias, los pagos a la tarjeta, los
+retiros y el impuesto de 0.15 % (una fila por mes). Lo que ya estaba guardado no se repite.
+
 ## 7. Inversiones
 
 ### HAPI: primeros pasos

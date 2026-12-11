@@ -38,7 +38,7 @@ const CANONICAL_SHEET_ORDER = [
 ].concat(BANK_ORDER.map(b => 'Raw_' + b)).concat([   // v1.1.60: from the one list of banks
   "Unrecognized",
   "Holdings", "Investment Ledger", "Portfolio History",
-  "Custom Rules", "Investment Accounts", "Configuration", "Categories"
+  "Custom Rules", "Promotions", "Investment Accounts", "Configuration", "Categories"   // v1.1.101: Promotions
 ]);
 // Settings tabs you rarely open; 📊 Tracker › Show / Hide Settings Tabs toggles them. Custom Rules isn't one of them:
 // it's edited often, and the summary emails link to it (a hidden sheet can't be opened from a link).
@@ -83,6 +83,7 @@ const TAB_COLORS = {
   "Transactions": "#0B8043",
   "Bank Transfers": "#E69138",
   "Custom Rules": "#8E63CE",
+  "Promotions": "#C2185B",          // v1.1.101
   "Configuration": "#B7472A",
   "Categories": "#666666",
   "Holdings": "#0F766E",             // v1.1.29
@@ -1739,7 +1740,8 @@ function buildOrRefreshDashboard() {
   sheet.getRange('C4:D4').merge().setValue(inputs.month).setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInList([DASH_CURRENT_MONTH].concat(DASH_MONTHS), true).setAllowInvalid(false).build());
   label('E4', 'Year');
-  sheet.getRange('F4').setValue(year).setNumberFormat('0').setDataValidation(SpreadsheetApp.newDataValidation()
+  sheet.getRange('F4:G4').merge().setValue(year)   // v1.1.100: two columns, or "Current year" is cut off
+    .setNumberFormat('0').setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInList(dashboardYearOptions(year, now.getFullYear()), true).setAllowInvalid(false).build());
   sheet.getRange('H4:I4').merge();
   label('H4', '💱  DOP per 1 unit');
@@ -1749,7 +1751,7 @@ function buildOrRefreshDashboard() {
       sheet.getRange(cell).setValue(value).setNumberFormat('0.0000').setDataValidation(SpreadsheetApp.newDataValidation()
         .requireNumberGreaterThan(0).setAllowInvalid(false).build());
     });
-  ['C4:D4', 'F4', 'K4', 'M4', 'O4'].forEach(a1 => sheet.getRange(a1).setBackground(T.input).setFontColor(T.navy)
+  ['C4:D4', 'F4:G4', 'K4', 'M4', 'O4'].forEach(a1 => sheet.getRange(a1).setBackground(T.input).setFontColor(T.navy)
     .setFontWeight('bold').setHorizontalAlignment('center')
     .setBorder(true, true, true, true, null, null, T.inputBorder, border.SOLID));
 

@@ -349,6 +349,19 @@ transacciones" line, to the summary (Consumos/Débitos and Pagos/Créditos) and 
 the pesos statement without fees or interest has been seen: one in dollars, or with fees or interest, shows in
 Unrecognized and nothing is taken.
 
+**Promotions** (v1.1.101): in **📊 Tracker › 🏷️ Promotions**, one promotion per row: bank, card (empty = any of that
+bank's), category or merchant, % back, days ("Tue", "Fri-Sun"), validity and cap. The daily summary lists today's and
+says when yesterday's purchase would have earned more with another of your cards. Only your banks and cards count;
+expired ones are ignored. Since v1.1.102, **BANESCO, BDI and LAFISE** promotions arrive by themselves: the tracker
+downloads a shared, reviewed list from the repository and uses only those your card qualifies for (BANESCO's exclude
+the Super Cashback, for example). Popular's and BHD's are typed by hand.
+
+Locked statements — BDI (card and accounts) and POPULAR (account), v1.1.97: these PDFs open with your cédula. Type it once in **📊
+Tracker › Setup Wizard › 🔐 PDF Statements**. It is kept in private properties only your Google account can read, never in
+the sheet or an email; tick *Delete the saved password* and save to remove it. When it is missing or doesn't open the PDF,
+the email shows in Unrecognized and the next update tries again. BDI's card adds the purchases without an alert; the accounts', the
+transfers, card payments, withdrawals and the 0.15% tax (one row per month). What is already saved is not saved again.
+
 A category typed in Incoming Transfers or Bank Transfers applies at once (the Dashboard doesn't wait for the next
 update); each transfer counts in the month of its date. A transfer the tracker didn't see can be typed in an empty row
 of Incoming Transfers (received) or Bank Transfers (sent) — date (yyyy-mm-dd), bank (optional), from, category, amount (positive; DOP if no currency) — and

@@ -77,7 +77,7 @@ const DEFAULT_CATEGORIES = {
     // payment system ("TST*<restaurant>"); 'PIZZER' — banks cut "PIZZERIA" short.
     group: 'Food', fixed: false,
     keywords: ['RESTAURANTE', 'RESTAURANT', 'PIZZERIA', 'BURGER', 'COMIDA', 'FOOD', 'CAFE', 'SUSHI', 'POLLO',
-               'HELADOS BON', 'BONJOUR', 'MCDONALD', 'BURGER KING', 'KFC', 'PIZZA HUT', 'SUBWAY', 'POLLOS VICTORINA',
+               'HELADOS BON', 'BONJOUR', 'MCDONALD', 'BURGER KING', 'KFC', 'PIZZA HUT', 'PIZZARELLI', 'SUBWAY', 'POLLOS VICTORINA',
                'COMEDOR', 'WENDYS', 'JADE TERIYAKI', 'SWEETFROG', 'SWEET FROG', 'KRISPY KREME', 'IKEA REST',
                'CAFETERIA', 'HELADERIA', 'STARBUCKS',
                'MC DONALD', "WENDY'S", 'IN&OUT', 'TST', 'COFFEE', 'CAFFE', 'PIZZER', 'PARRILLA', 'CARNES PARR',
@@ -169,7 +169,7 @@ const DEFAULT_CATEGORIES = {
     // Public transport's 'METRO'). v1.1.70: home and hardware stores too; repairs and sports gear belong here.
     group: 'Lifestyle', fixed: false,
     keywords: ['AMAZON', 'ROPA', 'ZAPATOS', 'ADIDAS', 'NIKE', 'PUMA STORE', 'ZARA', 'FASHION', 'BOUTIQUE', 'TIENDA',
-               'ALISS', 'METRO PZA', 'METRO PLZA', 'METRO PLAZA', 'IKEA', 'H&M', 'SHEIN', 'TEMU', 'ALIEXPRESS', 'EBAY',
+               'ALISS', 'METRO PZA', 'METRO PLZA', 'METRO PLAZA', 'IKEA', 'H&M', 'HYM', 'SHEIN', 'TEMU', 'ALIEXPRESS', 'EBAY',
                'FERRETERIA', 'CORRIPIO', 'LAVANDERIA', 'DEPORTES',
                'MINISO', 'DOLLARCITY', 'BERSHKA', 'NAPPA', 'CECOMSA', 'DOWNTOWN CENTER', 'INSTRUMENTOS', 'AMOROSSA',
                'PRINTERIA', 'PARTY FIESTA'],

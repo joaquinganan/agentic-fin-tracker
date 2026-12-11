@@ -230,6 +230,10 @@ function computeDailySummary(values, opts) {
   s.notSent = opts.notSent || null;           // v1.1.90: the previous summary wasn't sent
   s.recommendations = summaryRecommendations(s);
   s.tips = summaryCardTips(s.items, opts.cards || []);
+  // v1.1.101: the Promotions sheet — today's, and a promotion yesterday's purchase missed (one tip per merchant)
+  const promo = promotionSummary(opts.promotions || [], normalizeDateForCompare(today), dayKey, s.items, opts.cards || []);
+  s.promotionsToday = promo.today;
+  promo.tips.forEach(t => { if (!s.tips.some(x => x.text.indexOf(t.text.split(' (')[0] + ' (') === 0)) s.tips.push(t); });
   return s;
 }
 
@@ -655,6 +659,10 @@ function buildDailySummaryEmail(s, opts) {
     T.push('', 'Recommendations:', ...recs.map(r => '  • ' + r.text));
   }
   if (sec.cashback) {
+    if ((s.promotionsToday || []).length) {   // v1.1.101
+      rows.push(ekSection('Promotions today', ekNotes(s.promotionsToday.map(t => ({ tone: 'good', text: t })))));
+      T.push('', 'Promotions today:', ...s.promotionsToday.map(t => '  • ' + t));
+    }
     rows.push(ekSection('Card & cashback tips', s.tips.length
       ? ekNotes(s.tips.map(t => ({ tone: 'info', text: t.text })))
       : '<div style="font-size:14px;color:' + EK.muted + '">No card tips for yesterday.</div>'));
@@ -870,6 +878,7 @@ function deliverDailySummary(now) {
     const summary = computeDailySummary(values, {
       today: now || new Date(), rates: rates, netIncomeDop: computeNetIncomeDop(config, rates), cards: readDashboardCards(ss),
       lastRun: readLastRun(), now: now || new Date(), investments: investments,
+      promotions: (() => { try { return allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); return []; } })(),   // v1.1.101-102
       ibkrToken: ibkrTokenWarning(now || new Date()),   // v1.1.89
       notSent: summaryNotSentNotice(previous, now || new Date())   // v1.1.90
     });

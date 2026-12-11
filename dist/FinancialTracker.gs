@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.95 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.102 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.95"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.102"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -54,6 +54,7 @@ function onOpen() {
     .addItem("📊 Dashboard", "openDashboard")
     .addItem("🔁 Recategorize Saved Transactions", "recategorizeAllTransactionsPrompt")
     .addItem("✂️ Split Transaction", "openSplitDialog")   // v1.1.80
+    .addItem("🏷️ Promotions", "openPromotions")   // v1.1.101
     .addItem("📬 Send Daily Summary Now", "sendDailySummaryNow")
     .addItem("🗓️ Send Monthly Summary Now", "sendMonthlySummaryNow")
     .addItem("📈 Refresh Investments", "refreshInvestmentsNow")
@@ -265,6 +266,7 @@ function openSetupWizard() {
     notifyHour: existing.notifyHour, notifySections: existing.notifySections,
     otherIncomes: existing.otherIncomes, otherDeductions: existing.otherDeductions, cards: existing.cards   // v1.1.59
   } : { email: defaultEmail };
+  const hasPdfPassword = !!pdfPassword();   // v1.1.97: the window is told only whether there is one, never the password
   // v1.1.27: card catalogue for the "Credit Cards" section (public product facts only)
   // v1.1.60: one checkbox per bank the tracker reads, from the one list of banks
   const bankBoxesHtml = BANK_ORDER.map(b => '<div class="checkbox-item"><input type="checkbox" id="bank_' + b.toLowerCase() +
@@ -419,6 +421,15 @@ function openSetupWizard() {
             closes and the day payment is due. They feed the Dashboard's card table and the cashback tips.
             More than one card from a bank: "+ Another card". To remove one, pick "No credit card".</div>
           <div id="cardsBox"></div>
+
+          <div class="section-title">🔐 PDF Statements</div>
+          <div class="form-group">
+            <label for="pdfPassword">Password of your PDF statements (optional)</label>
+            <input type="password" id="pdfPassword" maxlength="100" autocomplete="new-password" placeholder="${hasPdfPassword ? 'A password is saved — leave empty to keep it' : 'Your cédula, digits only'}">
+            <div class="hint">Some banks (BDI, Popular) send statements locked with your cédula. Kept in your own private
+              script properties, never in a sheet or an email: only your Google account can read it.</div>
+            ${hasPdfPassword ? '<div class="checkbox-item" style="margin-top:8px"><input type="checkbox" id="pdfPasswordRemove"><label for="pdfPasswordRemove">Delete the saved password</label></div>' : ''}
+          </div>
 
           <div class="section-title">📬 Summary Emails</div>
           <div class="checkbox-item" style="margin-bottom:8px">
@@ -691,6 +702,7 @@ function openSetupWizard() {
             otherIncomes: lines('income'),         // v1.1.59: as many as needed, each in its currency
             otherDeductions: lines('deduction'),
             cards: cards,
+            pdfPassword: { value: el('pdfPassword').value.trim(), remove: !!(el('pdfPasswordRemove') && el('pdfPasswordRemove').checked) },
             deductionMode: mode(),
             deductions: {
               ARS: num('arsAmount'), AFP: num('afpAmount'),
@@ -923,6 +935,7 @@ function saveSetupConfig(config) {
       ]);
       sheet.getRange(1, 1, rows.length, 2).setValues(rows);
       ensureConfigNamedRanges();
+      savePdfPassword(config.pdfPassword);   // v1.1.97: to the user properties — it is not one of the rows above
       Logger.log("✅ Config saved successfully");
 
       safeToast("Preparing sheets and daily triggers...", "📊 Financial Tracker", -1);
@@ -1551,6 +1564,7 @@ function resetSystem() {
       });
       deleteSystemTriggers(); // v1.1.19 (M12) / v1.1.24: only this system's triggers
       PropertiesService.getScriptProperties().deleteProperty(LAST_RUN_PROPERTY);   // v1.1.49: no "last update" from before the reset
+      savePdfPassword({ remove: true });   // v1.1.97
       ui.alert("✅ System reset (" + toDelete.length + " sheet(s) deleted). Run Setup Wizard to start again.");
     } catch (error) {
       ui.alert("❌ Error: " + error);
@@ -1816,7 +1830,7 @@ const DEFAULT_CATEGORIES = {
     // payment system ("TST*<restaurant>"); 'PIZZER' — banks cut "PIZZERIA" short.
     group: 'Food', fixed: false,
     keywords: ['RESTAURANTE', 'RESTAURANT', 'PIZZERIA', 'BURGER', 'COMIDA', 'FOOD', 'CAFE', 'SUSHI', 'POLLO',
-               'HELADOS BON', 'BONJOUR', 'MCDONALD', 'BURGER KING', 'KFC', 'PIZZA HUT', 'SUBWAY', 'POLLOS VICTORINA',
+               'HELADOS BON', 'BONJOUR', 'MCDONALD', 'BURGER KING', 'KFC', 'PIZZA HUT', 'PIZZARELLI', 'SUBWAY', 'POLLOS VICTORINA',
                'COMEDOR', 'WENDYS', 'JADE TERIYAKI', 'SWEETFROG', 'SWEET FROG', 'KRISPY KREME', 'IKEA REST',
                'CAFETERIA', 'HELADERIA', 'STARBUCKS',
                'MC DONALD', "WENDY'S", 'IN&OUT', 'TST', 'COFFEE', 'CAFFE', 'PIZZER', 'PARRILLA', 'CARNES PARR',
@@ -1908,7 +1922,7 @@ const DEFAULT_CATEGORIES = {
     // Public transport's 'METRO'). v1.1.70: home and hardware stores too; repairs and sports gear belong here.
     group: 'Lifestyle', fixed: false,
     keywords: ['AMAZON', 'ROPA', 'ZAPATOS', 'ADIDAS', 'NIKE', 'PUMA STORE', 'ZARA', 'FASHION', 'BOUTIQUE', 'TIENDA',
-               'ALISS', 'METRO PZA', 'METRO PLZA', 'METRO PLAZA', 'IKEA', 'H&M', 'SHEIN', 'TEMU', 'ALIEXPRESS', 'EBAY',
+               'ALISS', 'METRO PZA', 'METRO PLZA', 'METRO PLAZA', 'IKEA', 'H&M', 'HYM', 'SHEIN', 'TEMU', 'ALIEXPRESS', 'EBAY',
                'FERRETERIA', 'CORRIPIO', 'LAVANDERIA', 'DEPORTES',
                'MINISO', 'DOLLARCITY', 'BERSHKA', 'NAPPA', 'CECOMSA', 'DOWNTOWN CENTER', 'INSTRUMENTOS', 'AMOROSSA',
                'PRINTERIA', 'PARTY FIESTA'],
@@ -2440,7 +2454,11 @@ const BANK_PATTERNS = {
   POPULAR: {
     name: 'POPULAR',
     fromDomain: 'popularenlinea.com',
-    searchQuery: 'from:notificaciones@popularenlinea.com',
+    // v1.1.97: the checking account's monthly statement (a PDF locked with the cédula), "Cuenta: XXXX-000 | Fecha: …"
+    searchQuery: 'from:notificaciones@popularenlinea.com OR (from:estados@popularenlinea.com subject:"Cuenta: XXXX")',
+    statement: { subject: /^\s*Cuenta:\s*X{4}-\d{3}\s*\|/i, parse: parsePopularAccountStatement },
+    // the credit card's statement ("Cuenta: 5400-XXXX-XXXX-0000 | …") is not read: it has no totals to check it against
+    ignore: [/^\s*Cuenta:\s*\d{4}-X{4}-X{4}-\d{4}\s*\|/i],
     extractors: { consumo: extractPOPULARTransactions, transfer: extractPOPULARTransactions },
     keywords: ['POPULAR', 'BANCO POPULAR'],
     merchantPattern: /(?:en|en el)([^\n]{10,50})/i
@@ -2462,6 +2480,10 @@ const BANK_PATTERNS = {
       /Tipo de Transacci[óo]n\s+Transferencias?\b/i.test(text) ? 'Transfer' : null,   // v1.1.70
     // v1.1.62: "… Interbancaria - Completada" confirms a transfer already read from its "Comprobante" (same time)
     ignore: [/Transacci[óo]n Interbancaria\s*-\s*Completada/i],
+    // v1.1.97: the credit card statement (a PDF locked with the cédula): "Estado de Cuenta BDI VISA CLASICA BDI al corte …"
+    cardStatement: { subject: /Estado de Cuenta BDI\b.*\bal corte\b/i, parse: parseBDICardStatement },
+    // and the accounts': "Estado de Cuenta Digital BDI DOP - Octubre 2026." (or USD)
+    statement: { subject: /Estado de Cuenta Digital BDI\b/i, parse: parseBDIAccountStatement },
     strict: true,
     keywords: ['BDI', 'BDI DIGITAL', 'BANCO BDI'],
     merchantPattern: /(?:en|en el|hacia|a)([^\n]{10,50})/i
@@ -3912,7 +3934,7 @@ function extractLAFISEAnyIncoming(text) {
 function statementPdfText(blob) {
   const raw = blob.getBytes(), bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) bytes[i] = raw[i] & 255;
-  return pdfToText(bytes);
+  return pdfToText(bytes, pdfPassword());   // v1.1.97: used only when the PDF asks for one
 }
 
 /**
@@ -4195,7 +4217,7 @@ function parseBanescoCardStatement(text) {
   const flat = lines.join(' ');
   const out = { holder: '', currency: 'DOP', cut: '', rows: [], incoming: [], entries: [], problems: [] };
   const num = s => Number(String(s).replace(/,/g, ''));
-  const field = label => { const m = flat.match(new RegExp(label + ':\\s*(?:RD\\$\\s?)?([\\d,]+\\.\\d{2})', 'i')); return m ? num(m[1]) : null; };
+  const field = label => { const m = flat.match(new RegExp(label + ':\\s*(?:RD\\$\\s?)?(-?[\\d,]+\\.\\d{2})', 'i')); return m ? num(m[1]) : null; };
   const cut = flat.match(/Fecha de Corte:\s*(\d{1,2})\/([a-z]{3})[a-z]*\/(\d{4})/i);
   if (cut && SPANISH_MONTHS[cut[2].toLowerCase()]) {
     out.cut = cut[3] + '-' + String(SPANISH_MONTHS[cut[2].toLowerCase()]).padStart(2, '0') + '-' + cut[1].padStart(2, '0');
@@ -4219,6 +4241,7 @@ function parseBanescoCardStatement(text) {
     r.kind = r.direction === 'debit' ? 'purchase' : /^Abono A Su Cuenta\b|^Pago\b/i.test(r.description) ? 'payment' :
       /^Cashback\b/i.test(r.description) ? 'cashback' : 'refund';
   });
+  // v1.1.98: either balance can be negative (in the card holder's favor)
   const previous = field('Balance anterior'), closing = field('Balance al corte'), purchases = field('Consumos\\/D[ée]bitos'),
     payments = field('Pagos\\/Cr[ée]ditos'), fees = field('Comisiones'), interest = field('Intereses del corte');
   if (!out.cut) out.problems.push('the statement\'s cut date was not found');
@@ -4242,6 +4265,171 @@ function parseBanescoCardStatement(text) {
   }
   if (out.problems.length) return out;
   out.entries = cardStatementEntries(out.cut, out.rows, 'BANESCO cashback (statement)', true);
+  return out;
+}
+
+/**
+ * v1.1.97: BDI credit card statement (text of its PDF) → { cut, rows, entries, problems }, the same entries as QIK's. Each
+ * row is "dd/mm/yyyy dd/mm/yyyy <card> ****<reference> <concept> <amount>" and the rows end with "**Total Transacciones en
+ * RD$ Pesos** <amount>". Debits and credits are two columns, but the text has one amount per row: a credit is known by its
+ * concept (a payment, a cashback, a refund), and the rows must add up to the total line — or nothing is taken. One
+ * sample, with purchases only: the total line of a month with a payment is supposed to have both totals; if it has just one
+ * and the rows are of both kinds, the statement goes to Unrecognized. A card without movements has no rows and is at 0. Pure.
+ */
+const BDI_CARD_ROW_RE = /^(\d{2})\/(\d{2})\/(\d{4}) \d{2}\/\d{2}\/\d{4} \d[\d*-]{10,} (?:\*{2,}\d+ )?(.+?) -?([\d,]+\.\d{2})-?$/;
+const BDI_CARD_TOTAL_RE = /^\W*Total Transacciones en (RD|US)\$[^\d-]*-?([\d,]+\.\d{2})(?:\s+-?([\d,]+\.\d{2}))?$/i;
+function parseBDICardStatement(text) {
+  const lines = String(text || '').replace(/\u00a0/g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim());
+  const flat = lines.join(' ');
+  const out = { holder: '', currency: 'DOP', cut: '', rows: [], incoming: [], entries: [], problems: [] };
+  const num = s => Number(String(s).replace(/,/g, ''));
+  const cut = flat.match(/Fecha de Corte:\s*(\d{2})\/(\d{2})\/(\d{4})/i);
+  if (cut) out.cut = cut[3] + '-' + cut[2] + '-' + cut[1];
+  else out.problems.push('the statement\'s cut date was not found');
+  let pending = [], totals = 0;
+  lines.forEach(line => {
+    let m = line.match(BDI_CARD_ROW_RE);
+    if (m) {
+      const description = m[4].trim();
+      const kind = /^(?:Su )?(?:Pago|Abono)\b/i.test(description) ? 'payment' : /cash\s?back/i.test(description) ? 'cashback' :
+        /devoluci[óo]n|reembolso|reverso|cr[ée]dito/i.test(description) ? 'refund' : 'purchase';
+      pending.push({ day: m[3] + '-' + m[2] + '-' + m[1], description: description, amount: num(m[5]), currency: '',
+        direction: kind === 'purchase' ? 'debit' : 'credit', kind: kind });
+      return;
+    }
+    m = line.match(BDI_CARD_TOTAL_RE);
+    if (!m) return;
+    totals++;
+    const currency = m[1].toUpperCase() === 'US' ? 'USD' : 'DOP', two = m[3] !== undefined;
+    const sum = d => +pending.filter(r => r.direction === d).reduce((s, r) => s + r.amount, 0).toFixed(2);
+    const debits = sum('debit'), credits = sum('credit'), near = (a, b) => Math.abs(a - b) < 0.01;
+    const adds = two ? near(debits, num(m[2])) && near(credits, num(m[3])) : near(debits + credits, num(m[2])) && (!debits || !credits);
+    if (!adds) {
+      out.problems.push(currency + ' rows add up to ' + debits.toFixed(2) + ' in debits and ' + credits.toFixed(2) + ' in credits, the statement says ' +
+        m[2] + (two ? ' and ' + m[3] : ''));
+    }
+    pending.forEach(r => { r.currency = currency; out.rows.push(r); });
+    pending = [];
+  });
+  if (pending.length) out.problems.push(pending.length + ' row(s) without a total');
+  // a card without movements prints no total: read as empty only when its balances say so
+  if (!totals && !pending.length && !/Balance al corte:\s*0\.00\s+0\.00(?!\d)/i.test(flat)) out.problems.push('no transactions found');
+  if (out.problems.length) return out;
+  out.entries = cardStatementEntries(out.cut, out.rows, 'BDI cashback (statement)', true);
+  return out;
+}
+
+/**
+ * v1.1.97: BDI account statement (text of its PDF) → { currency, rows, incoming, outgoing, problems }, like BANESCO's
+ * savings. A row is "yyyy/mm/dd <description> [reference] <amount> <balance>": whether it is a withdrawal or a deposit is
+ * read from the balance, and all of them must match the totals line, or nothing is taken. Interest is two rows with the
+ * same name: the deposit, and the tax withheld from it (a fee). The other account's side of a currency exchange is an
+ * incoming transfer, as it doesn't say whose the money is. An account without movements has no rows. Pure.
+ */
+const BDI_ACCOUNT_ROW_RE = /^(\d{4})\/(\d{2})\/(\d{2}) (.+?)(?: \d{4,})? ([\d,]+\.\d{2}) (-?[\d,]+\.\d{2})$/;
+function parseBDIAccountStatement(text) {
+  const lines = String(text || '').replace(/\u00a0/g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim());
+  const flat = lines.join(' ');
+  const num = s => Number(String(s).replace(/,/g, '')), near = (a, b) => Math.abs(a - b) < 0.01;
+  const out = { holder: '', currency: /CTA\.[^\d]*D[ÓO]LARES/i.test(flat) ? 'USD' : 'DOP', rows: [], incoming: [], outgoing: [], problems: [] };
+  const initial = flat.match(/SALDO INICIAL (-?[\d,]+\.\d{2})/i);
+  // "Saldo Anterior  Total Retiros  Total Depósitos  Saldo Total" and, on the next line, the four (two without movements)
+  const at = lines.findIndex(l => /^Saldo Anterior Total Retiros/i.test(l));
+  const t = at === -1 ? [] : (lines[at + 1] || '').split(' ').filter(x => /^-?[\d,]+\.\d{2}$/.test(x)).map(num);
+  if (!initial || (t.length !== 4 && t.length !== 2)) { out.problems.push('the statement\'s totals were not found'); return out; }
+  const totals = t.length === 4 ? { debits: t[1], credits: t[2], closing: t[3] } : { debits: 0, credits: 0, closing: t[1] };
+  let prev = num(initial[1]), sumC = 0, sumD = 0;
+  lines.forEach(line => {
+    const m = line.match(BDI_ACCOUNT_ROW_RE);
+    if (!m) return;
+    const amount = num(m[5]), balance = num(m[6]), credit = near(prev + amount, balance);
+    if (!credit && !near(prev - amount, balance)) out.problems.push('row ' + m[3] + '/' + m[2] + ' "' + m[4] + '" does not follow the balance');
+    prev = balance;
+    if (credit) sumC += amount; else sumD += amount;
+    out.rows.push({ day: m[1] + '-' + m[2] + '-' + m[3], description: m[4], amount: amount, balance: balance, direction: credit ? 'credit' : 'debit' });
+  });
+  if (!near(sumC, totals.credits)) out.problems.push('credits add up to ' + sumC.toFixed(2) + ', the statement says ' + totals.credits.toFixed(2));
+  if (!near(sumD, totals.debits)) out.problems.push('debits add up to ' + sumD.toFixed(2) + ', the statement says ' + totals.debits.toFixed(2));
+  if (!near(prev, totals.closing)) out.problems.push('the last balance is ' + prev.toFixed(2) + ', the statement says ' + totals.closing.toFixed(2));
+  if (out.problems.length) return out;
+  out.rows.forEach(r => {
+    const d = r.description;
+    const base = { day: r.day, amount: r.amount, balance: r.balance, currency: out.currency, description: d, merchant: d, own: false };
+    if (r.direction === 'credit') { out.incoming.push(base); return; }
+    const fee = /INTERESES/i.test(d) ? 'Retención de intereses' : /IMPUESTO|COMISI[ÓO]N/i.test(d) ? 'BDI — impuesto y comisión de transferencia' : '';
+    if (fee) out.outgoing.push(Object.assign(base, { type: 'Transfer', merchant: fee, category: autoTransferCategory(fee, []) }));
+    else if (/\bPAGO\b.*\b(?:TARJETA|TC|TDC)\b/i.test(d)) out.outgoing.push(Object.assign(base, { type: 'Card Payment', category: EXCLUDE_CATEGORY }));
+    else out.outgoing.push(Object.assign(base, { type: 'Transfer', category: '' }));
+  });
+  return out;
+}
+
+/**
+ * v1.1.97: POPULAR checking account statement (text of its PDF) → { holder, currency, rows, incoming, outgoing, problems },
+ * like BANESCO's savings. A row is "ddMMM ddMMM <detail> [RD$ .00] <amount, negative when a debit> <balance>" (posting and
+ * transaction day, no year: the cut's, or the one before for a later month); a detail can go on to the next line, which
+ * adds nothing needed. Every row must follow the balance, and all of them the totals at the top, or nothing is taken.
+ * Debits are Transfers; "PagoTC"/"IB TC" a Card Payment; the weekly 0.15% tax ONE row at the cut date; a Código Cash
+ * withdrawal a purchase, as its email is (`card`: it pairs with that email when saved). Pure.
+ */
+const POPULAR_STMT_ROW_RE = /^\d{2}[A-Z]{3} (\d{2})([A-Z]{3}) (.+?) (-?[\d,]+\.\d{2}) (-?[\d,]+\.\d{2})$/;
+const POPULAR_MONTHS = { ENE: 1, JAN: 1, FEB: 2, MAR: 3, ABR: 4, APR: 4, MAY: 5, JUN: 6, JUL: 7, AGO: 8, AUG: 8, SEP: 9, SET: 9, OCT: 10, NOV: 11, DIC: 12, DEC: 12 };
+function parsePopularAccountStatement(text) {
+  const lines = String(text || '').replace(/\u00a0/g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim());
+  const flat = lines.join(' ');
+  const num = s => Number(String(s).replace(/,/g, '')), near = (a, b) => Math.abs(a - b) < 0.01;
+  const out = { holder: /^[A-ZÁÉÍÓÚÑÜ][A-ZÁÉÍÓÚÑÜ .]{4,}$/.test(lines[0] || '') ? lines[0] : '', currency: /MONTO US\$/i.test(flat) ? 'USD' : 'DOP',
+    rows: [], incoming: [], outgoing: [], problems: [] };
+  // the accented letters may be missing from the text ("DEP SITOS Y OTROS CR DITOS")
+  const total = re => { const m = flat.match(re); return m ? num(m[1]) : null; };
+  const opening = total(/BALANCE ANTERIOR (-?[\d,]+\.\d{2})/i), closing = total(/BALANCE AL CORTE (-?[\d,]+\.\d{2})/i);
+  const credits = total(/\+ DEP\S* ?\S* Y OTROS CR\S* ?\S* \d+ ([\d,]+\.\d{2})/i), debits = total(/- CHEQUES Y OTROS? D\S* ?\S* \d+ ([\d,]+\.\d{2})/i);
+  const paid = total(/\+ INTER\S* ?S PAGADO ([\d,]+\.\d{2})/i) || 0, charged = total(/- INTER\S* ?S CARGADO ([\d,]+\.\d{2})/i) || 0;
+  const cut = flat.match(/\b(\d{1,2}) de ([a-z]{3})[a-z]* de (\d{4})\b/i);
+  const cutMonth = cut ? SPANISH_MONTHS[cut[2].toLowerCase()] : 0;
+  if (!cutMonth) out.problems.push('the statement\'s date was not found');
+  if ([opening, closing, credits, debits].some(x => x === null)) out.problems.push('the statement\'s totals (balances, credits, debits) were not found');
+  if (out.problems.length) return out;
+  const two = n => String(n).padStart(2, '0'), cutDay = cut[3] + '-' + two(cutMonth) + '-' + two(cut[1]);
+  let prev = opening, sumC = 0, sumD = 0;
+  lines.forEach(line => {
+    const m = line.match(POPULAR_STMT_ROW_RE), month = m && POPULAR_MONTHS[m[2]];
+    if (!month) return;
+    const amount = num(m[4]), balance = num(m[5]), description = m[3].replace(/ RD\$(?: \.00)?$/, '').replace(/(Prestamo)(\d)/i, '$1 $2').trim();
+    if (!near(prev + amount, balance)) out.problems.push('row ' + m[1] + m[2] + ' "' + description + '" does not follow the balance');
+    prev = balance;
+    if (amount > 0) sumC += amount; else sumD -= amount;
+    out.rows.push({ day: (Number(cut[3]) - (month > cutMonth ? 1 : 0)) + '-' + two(month) + '-' + m[1], description: description,
+      amount: Math.abs(amount), balance: balance, direction: amount > 0 ? 'credit' : 'debit' });
+  });
+  if (!near(sumC, credits) && !near(sumC, credits + paid)) out.problems.push('credits add up to ' + sumC.toFixed(2) + ', the statement says ' + credits.toFixed(2));
+  if (!near(sumD, debits) && !near(sumD, debits + charged)) out.problems.push('debits add up to ' + sumD.toFixed(2) + ', the statement says ' + debits.toFixed(2));
+  if (!near(prev, closing)) out.problems.push('the last balance is ' + prev.toFixed(2) + ', the statement says ' + closing.toFixed(2));
+  if (out.problems.length) return out;
+  // "MB a 800000000 NAME", "MB desde 800000000 NAME": the name when there is one, or the whole detail
+  const nameOf = d => { const m = d.match(/^(?:MB|IB|APP)\b.*? (?:a|desde) \d{6,} (.*[A-Za-z]{2}.*)$/) || d.match(/^LBTR \d+ (.+)$/i); return m ? m[1].replace(/,/g, '').trim() : d; };
+  const isOwn = name => !!out.holder && sameHolder(name, out.holder);
+  let tax = 0;
+  out.rows.forEach(r => {
+    const d = r.description, name = nameOf(d), own = isOwn(name);
+    const base = { day: r.day, amount: r.amount, balance: r.balance, currency: out.currency, description: d, merchant: name, own: own };
+    if (r.direction === 'credit') { out.incoming.push(base); return; }
+    if (/\bIMPUESTO 0\.15\s?%/i.test(d)) { tax += r.amount; return; }
+    if (/^(?:PagoTC\b|IB TC\b)/i.test(d)) {
+      const masked = 'Pago TDC' + (/\*(\d{4})\b/.test(d) ? ' ****' + d.match(/\*(\d{4})\b/)[1] : '');
+      out.outgoing.push(Object.assign(base, { type: 'Card Payment', merchant: masked, description: masked, category: EXCLUDE_CATEGORY }));
+    } else if (/^COD CASH\b/i.test(d)) {
+      out.outgoing.push(Object.assign(base, { type: 'Transaction', merchant: CODIGO_CASH_MERCHANT, category: '', card: cutDay.replace(/-/g, '') }));
+    } else if (/\bPrestamo\b/i.test(d)) {
+      out.outgoing.push(Object.assign(base, { type: 'Transfer', merchant: 'Pago de préstamo', category: autoTransferCategory('Pago de préstamo', []) }));
+    } else {
+      out.outgoing.push(Object.assign(base, { type: 'Transfer', category: own ? EXCLUDE_CATEGORY : '' }));
+    }
+  });
+  if (tax > 0) {
+    out.outgoing.push({ day: cutDay, amount: Math.round(tax * 100) / 100, balance: 0, currency: out.currency, description: 'Imp. Art. 12 Ley 288-04',
+      type: 'Transfer', merchant: 'Impuesto 0.15% (Ley 288-04)', category: autoTransferCategory('Ley 288-04', []), own: false, tax: true });
+  }
   return out;
 }
 
@@ -4298,12 +4486,12 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
   outgoing.forEach(x => {
     let category = x.category;
     if (!category) category = findCustomRuleOverride(x.merchant, rawCustomRules) || findCustomRuleOverride(x.description, rawCustomRules) ||
-      autoTransferCategory(x.merchant, []);
+      (x.type === 'Transaction' ? categorizeTransaction(x.merchant) : autoTransferCategory(x.merchant, []));   // v1.1.97: x.card, a cash withdrawal
     const p = x.day.split('-').map(Number);
     const key = x.tax ? 'TAX:' + x.day + ':' + x.amount.toFixed(2) : x.day + ':' + x.amount.toFixed(2) + ':' + x.balance.toFixed(2);
     items.push({ date: new Date(p[0], p[1] - 1, p[2], 12), bank: bank, merchant: x.merchant, amount: x.amount, currency: x.currency,
       category: category || '', type: x.type, description: x.own ? x.merchant + OWN_ACCOUNT_SUFFIX : x.merchant,
-      reversal: false, timeKey: '', txRef: bank + ':STMT:OUT:' + key, subject: subject, timestamp: new Date().toISOString(),
+      reversal: false, timeKey: '', txRef: bank + ':STMT:' + (x.card || 'OUT') + ':' + key, subject: subject, timestamp: new Date().toISOString(),
       isCredit: false, isCashback: false, messageId: baseMessageId + '_out-' + key.replace(/[:.]/g, '-') });
   });
   Logger.log('Statement read | ' + bank + ' | ' + parsed.rows.length + ' rows, ' + received + ' incoming transfer(s), ' +
@@ -4907,7 +5095,7 @@ const CANONICAL_SHEET_ORDER = [
 ].concat(BANK_ORDER.map(b => 'Raw_' + b)).concat([   // v1.1.60: from the one list of banks
   "Unrecognized",
   "Holdings", "Investment Ledger", "Portfolio History",
-  "Custom Rules", "Investment Accounts", "Configuration", "Categories"
+  "Custom Rules", "Promotions", "Investment Accounts", "Configuration", "Categories"   // v1.1.101: Promotions
 ]);
 // Settings tabs you rarely open; 📊 Tracker › Show / Hide Settings Tabs toggles them. Custom Rules isn't one of them:
 // it's edited often, and the summary emails link to it (a hidden sheet can't be opened from a link).
@@ -4952,6 +5140,7 @@ const TAB_COLORS = {
   "Transactions": "#0B8043",
   "Bank Transfers": "#E69138",
   "Custom Rules": "#8E63CE",
+  "Promotions": "#C2185B",          // v1.1.101
   "Configuration": "#B7472A",
   "Categories": "#666666",
   "Holdings": "#0F766E",             // v1.1.29
@@ -6608,7 +6797,8 @@ function buildOrRefreshDashboard() {
   sheet.getRange('C4:D4').merge().setValue(inputs.month).setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInList([DASH_CURRENT_MONTH].concat(DASH_MONTHS), true).setAllowInvalid(false).build());
   label('E4', 'Year');
-  sheet.getRange('F4').setValue(year).setNumberFormat('0').setDataValidation(SpreadsheetApp.newDataValidation()
+  sheet.getRange('F4:G4').merge().setValue(year)   // v1.1.100: two columns, or "Current year" is cut off
+    .setNumberFormat('0').setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInList(dashboardYearOptions(year, now.getFullYear()), true).setAllowInvalid(false).build());
   sheet.getRange('H4:I4').merge();
   label('H4', '💱  DOP per 1 unit');
@@ -6618,7 +6808,7 @@ function buildOrRefreshDashboard() {
       sheet.getRange(cell).setValue(value).setNumberFormat('0.0000').setDataValidation(SpreadsheetApp.newDataValidation()
         .requireNumberGreaterThan(0).setAllowInvalid(false).build());
     });
-  ['C4:D4', 'F4', 'K4', 'M4', 'O4'].forEach(a1 => sheet.getRange(a1).setBackground(T.input).setFontColor(T.navy)
+  ['C4:D4', 'F4:G4', 'K4', 'M4', 'O4'].forEach(a1 => sheet.getRange(a1).setBackground(T.input).setFontColor(T.navy)
     .setFontWeight('bold').setHorizontalAlignment('center')
     .setBorder(true, true, true, true, null, null, T.inputBorder, border.SOLID));
 
@@ -7606,6 +7796,10 @@ function computeDailySummary(values, opts) {
   s.notSent = opts.notSent || null;           // v1.1.90: the previous summary wasn't sent
   s.recommendations = summaryRecommendations(s);
   s.tips = summaryCardTips(s.items, opts.cards || []);
+  // v1.1.101: the Promotions sheet — today's, and a promotion yesterday's purchase missed (one tip per merchant)
+  const promo = promotionSummary(opts.promotions || [], normalizeDateForCompare(today), dayKey, s.items, opts.cards || []);
+  s.promotionsToday = promo.today;
+  promo.tips.forEach(t => { if (!s.tips.some(x => x.text.indexOf(t.text.split(' (')[0] + ' (') === 0)) s.tips.push(t); });
   return s;
 }
 
@@ -8031,6 +8225,10 @@ function buildDailySummaryEmail(s, opts) {
     T.push('', 'Recommendations:', ...recs.map(r => '  • ' + r.text));
   }
   if (sec.cashback) {
+    if ((s.promotionsToday || []).length) {   // v1.1.101
+      rows.push(ekSection('Promotions today', ekNotes(s.promotionsToday.map(t => ({ tone: 'good', text: t })))));
+      T.push('', 'Promotions today:', ...s.promotionsToday.map(t => '  • ' + t));
+    }
     rows.push(ekSection('Card & cashback tips', s.tips.length
       ? ekNotes(s.tips.map(t => ({ tone: 'info', text: t.text })))
       : '<div style="font-size:14px;color:' + EK.muted + '">No card tips for yesterday.</div>'));
@@ -8246,6 +8444,7 @@ function deliverDailySummary(now) {
     const summary = computeDailySummary(values, {
       today: now || new Date(), rates: rates, netIncomeDop: computeNetIncomeDop(config, rates), cards: readDashboardCards(ss),
       lastRun: readLastRun(), now: now || new Date(), investments: investments,
+      promotions: (() => { try { return allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); return []; } })(),   // v1.1.101-102
       ibkrToken: ibkrTokenWarning(now || new Date()),   // v1.1.89
       notSent: summaryNotSentNotice(previous, now || new Date())   // v1.1.90
     });
@@ -10896,6 +11095,18 @@ function startHereStatus(now) {
   add('Your data', 'unrecognized', waiting ? waiting + ' email(s) could not be read' : 'Every email was read', waiting ? 'warn' : 'done',
     waiting ? 'Each one says why and links to the email. Send it to get its format supported, or set its Status to Ignore.'
       : 'Emails the tracker cannot read are listed in Unrecognized.', waiting ? open('Open Unrecognized', 'Unrecognized') : null);
+  // v1.1.101: promotion rows the summary can't use
+  const promos = ss.getSheetByName(PROMOTIONS_SHEET) ? readPromotions(ss) : null;
+  if (promos && promos.problems.length) {
+    add('Your data', 'promotions', promos.problems.length + ' promotion(s) not read', 'warn', promos.problems.slice(0, 5).join('; ') +
+      '. Fix the row in Promotions; until then the daily summary leaves it out.', open('Open Promotions', PROMOTIONS_SHEET));
+  }
+  // v1.1.97: a statement waiting for its password (none saved, or not the right one)
+  if (waiting && unrec.getDataRange().getValues().some(r => r.indexOf('New') !== -1 && r.some(c => String(c).indexOf(PDF_PASSWORD_HELP) !== -1))) {
+    add('Your data', 'pdfPassword', 'A statement needs its password', 'warn',
+      (pdfPassword() ? 'The saved password does not open it' : 'Its PDF is locked') + ' — banks use your cédula. Type it in the Setup Wizard (PDF Statements); ' +
+      'the next update reads the statement.', { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
+  }
   const tx = ss.getSheetByName(TRANSACTIONS_SHEET);
   if (tx && tx.getLastRow() > 1) {
     const month = day(now).slice(0, 7);
@@ -11295,18 +11506,16 @@ function pdfParseValue(t, pos) {
 }
 
 /** Every "n g obj … endobj" of the file → { n: { dict, stream: bytes|null } }. Streams are inflated when FlateDecode. */
-function pdfObjects(bytes) {
+function pdfObjects(bytes, password) {
   const text = pdfLatin1(bytes, 0, bytes.length);
-  // v1.1.59: a password-protected statement says so, instead of failing on unreadable content
-  if (/\/Encrypt\b/.test(text)) throw new Error('the PDF is password-protected — not supported yet (send one to get it added)');
   if (/\/ObjStm\b/.test(text)) throw new Error('PDF: objects packed in object streams are not supported');
   const objs = {};
-  const re = /(\d+)\s+\d+\s+obj\b/g;
+  const re = /(\d+)\s+(\d+)\s+obj\b/g;
   let m;
   while ((m = re.exec(text)) !== null) {
     let parsed;
     try { parsed = pdfParseValue(text, m.index + m[0].length); } catch (error) { continue; }
-    const o = { dict: parsed.v, stream: null };
+    const o = { dict: parsed.v, stream: null, gen: Number(m[2]) };
     const after = text.slice(parsed.pos, parsed.pos + 20);
     const sm = /^\s*stream\r?\n/.exec(after);
     if (sm && parsed.v && typeof parsed.v === 'object') {
@@ -11318,9 +11527,17 @@ function pdfObjects(bytes) {
     }
     objs[m[1]] = o;
   }
+  // v1.1.96: a Banesco statement arrived as a 15-byte PDF (the header only) and was resent complete two days later;
+  // "no document catalog" read like a tracker bug. An attachment without a single object is the bank's, and says so.
+  if (!Object.keys(objs).length) {
+    throw new Error('the bank sent an empty PDF (' + bytes.length + ' bytes) — it usually resends the statement; once it arrives, set this row\'s Status to Ignore');
+  }
+  // v1.1.97: a password-protected one is opened with the saved password (12_pdfDecrypt.gs); v1.1.59 could only say it was
+  const decrypt = /\/Encrypt\b/.test(text) ? pdfDecrypter(text, objs, password) : null;
   Object.keys(objs).forEach(k => {
     const o = objs[k];
     if (o.streamStart === undefined) return;
+    if (decrypt && o.dict.Subtype && o.dict.Subtype.n === 'Image') return;   // no text in a picture
     let len = o.streamLen;
     if (len === null) {
       const l = o.dict.Length && o.dict.Length.ref !== undefined ? objs[o.dict.Length.ref] : null;
@@ -11329,6 +11546,7 @@ function pdfObjects(bytes) {
     let data = bytes.slice(o.streamStart, o.streamStart + len);
     const filters = [].concat(o.dict.Filter || []).map(f => f.n);
     if (filters.length && filters.some(f => f !== 'FlateDecode')) { o.unsupported = filters.join(','); return; }
+    if (decrypt) data = decrypt(data, Number(k), o.gen);
     if (filters.length) data = pdfInflate(data);
     o.stream = data;
   });
@@ -11486,8 +11704,8 @@ function pdfPagePieces(content, fonts) {
 }
 
 /** The PDF's text, page by page, rebuilt into lines (top to bottom, left to right). */
-function pdfToText(bytes) {
-  const objs = pdfObjects(bytes);
+function pdfToText(bytes, password) {
+  const objs = pdfObjects(bytes, password);
   const get = r => (r && r.ref !== undefined ? objs[r.ref] : null) || { dict: r, stream: null };
   const catalog = Object.keys(objs).map(k => objs[k]).find(o => o.dict && o.dict.Type && o.dict.Type.n === 'Catalog');
   if (!catalog) throw new Error('PDF: no document catalog');
@@ -12503,4 +12721,533 @@ function openSplitDialog() {
   else { addPart(DATA.category && DATA.category !== '${SPLIT_CATEGORY}' ? DATA.category : '', ''); addPart('', ''); }
 </script></body></html>`).setWidth(560).setHeight(620);
   SpreadsheetApp.getUi().showModalDialog(html, '✂️ Split transaction');
+}
+
+// ====================================================================================================
+// 12_pdfDecrypt.gs
+// ====================================================================================================
+
+/**
+ * PASSWORD-PROTECTED PDFs — v1.1.97
+ *
+ * Opens a bank statement that asks for a password (the cédula, in BDI's and Popular's), inside Apps Script and with no
+ * service: PDF's "Standard security handler", in plain JavaScript. Three kinds, all from real statements: RC4 40 bits
+ * (Popular), RC4 128 bits (BDI's card) and AES-256 (BDI's accounts); AES-128, the one in between, is here too.
+ * Only the streams are decrypted (the text is there); pictures are skipped.
+ *
+ * The password is kept in the USER properties: only the Google account that saved it can read it — the script
+ * properties (where the IBKR token is) can be read by anyone who can edit the sheet. It is never written to a sheet,
+ * the log or an email, and the Wizard never gets it back (only whether there is one).
+ */
+const PDF_PASSWORD_PROPERTY = 'PDF_STATEMENT_PASSWORD';
+const PDF_PASSWORD_HELP = '📊 Tracker › Setup Wizard › Password of your PDF statements';
+
+function pdfPassword() {
+  try { return String(PropertiesService.getUserProperties().getProperty(PDF_PASSWORD_PROPERTY) || ''); } catch (error) { return ''; }
+}
+
+/** What the Wizard sends: { value } to save it, { remove: true } to delete it; anything else keeps what is saved. */
+function savePdfPassword(input) {
+  const value = String(input && input.value || '').trim(), remove = !!(input && input.remove);
+  if (!value && !remove) return;
+  const props = PropertiesService.getUserProperties();
+  if (remove) props.deleteProperty(PDF_PASSWORD_PROPERTY); else props.setProperty(PDF_PASSWORD_PROPERTY, value);
+}
+
+/* ---------- hashes ---------- */
+function pdfBytes(latin1) { const b = new Uint8Array(latin1.length); for (let i = 0; i < b.length; i++) b[i] = latin1.charCodeAt(i) & 255; return b; }
+function pdfConcat(list) {
+  const out = new Uint8Array(list.reduce((n, b) => n + b.length, 0));
+  let at = 0;
+  list.forEach(b => { out.set(b, at); at += b.length; });
+  return out;
+}
+/** A message padded to whole blocks: 0x80, zeros and its length in bits (little or big endian). */
+function pdfHashPad(msg, block, lengthBytes, little) {
+  const total = Math.ceil((msg.length + 1 + lengthBytes) / block) * block, out = new Uint8Array(total);
+  out.set(msg); out[msg.length] = 0x80;
+  let bits = msg.length * 8;
+  for (let i = 0; i < 6; i++) { out[little ? total - 8 + i : total - 1 - i] = bits % 256; bits = Math.floor(bits / 256); }
+  return out;
+}
+
+const PDF_MD5_SHIFTS = [[7, 12, 17, 22], [5, 9, 14, 20], [4, 11, 16, 23], [6, 10, 15, 21]];
+function pdfMd5(msg) {
+  const p = pdfHashPad(msg, 64, 8, true), h = [0x67452301, 0xefcdab89 | 0, 0x98badcfe | 0, 0x10325476], w = new Int32Array(16);
+  for (let off = 0; off < p.length; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = p[off + 4 * i] | p[off + 4 * i + 1] << 8 | p[off + 4 * i + 2] << 16 | p[off + 4 * i + 3] << 24;
+    let a = h[0], b = h[1], c = h[2], d = h[3];
+    for (let i = 0; i < 64; i++) {
+      const r = i >> 4;
+      const f = r === 0 ? (b & c) | (~b & d) : r === 1 ? (d & b) | (~d & c) : r === 2 ? b ^ c ^ d : c ^ (b | ~d);
+      const g = r === 0 ? i : r === 1 ? (5 * i + 1) % 16 : r === 2 ? (3 * i + 5) % 16 : (7 * i) % 16;
+      const x = (a + f + (Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) | 0) + w[g]) | 0, s = PDF_MD5_SHIFTS[r][i % 4];
+      a = d; d = c; c = b; b = (b + (x << s | x >>> (32 - s))) | 0;
+    }
+    h[0] = (h[0] + a) | 0; h[1] = (h[1] + b) | 0; h[2] = (h[2] + c) | 0; h[3] = (h[3] + d) | 0;
+  }
+  const out = new Uint8Array(16);
+  for (let i = 0; i < 16; i++) out[i] = h[i >> 2] >>> (8 * (i % 4));
+  return out;
+}
+
+/** SHA-2's constants are the fractions of the primes' roots: worked out once, as [high, low] 32-bit halves. */
+let pdfShaCache = null;
+function pdfShaConstants() {
+  if (pdfShaCache) return pdfShaCache;
+  const primes = [];
+  for (let n = 2; primes.length < 80; n++) if (primes.every(p => n % p)) primes.push(n);
+  const root = (prime, k) => {   // floor(prime^(1/k) · 2^64), its low 64 bits
+    const target = BigInt(prime) << BigInt(64 * k);
+    let lo = BigInt(0), hi = BigInt(1) << BigInt(70);
+    while (hi - lo > BigInt(1)) { const mid = (lo + hi) >> BigInt(1); if ((k === 2 ? mid * mid : mid * mid * mid) <= target) lo = mid; else hi = mid; }
+    return [Number((lo >> BigInt(32)) & BigInt(0xffffffff)) | 0, Number(lo & BigInt(0xffffffff)) | 0];
+  };
+  pdfShaCache = { k: primes.map(p => root(p, 3)), iv: primes.slice(0, 16).map(p => root(p, 2)) };
+  return pdfShaCache;
+}
+
+function pdfSha256(msg) {
+  const c = pdfShaConstants(), p = pdfHashPad(msg, 64, 8, false), h = c.iv.slice(0, 8).map(x => x[0]), w = new Int32Array(64);
+  const rot = (x, n) => x >>> n | x << (32 - n);
+  for (let off = 0; off < p.length; off += 64) {
+    for (let i = 0; i < 64; i++) {
+      if (i < 16) { w[i] = p[off + 4 * i] << 24 | p[off + 4 * i + 1] << 16 | p[off + 4 * i + 2] << 8 | p[off + 4 * i + 3]; continue; }
+      const x = w[i - 15], y = w[i - 2];
+      w[i] = w[i - 16] + (rot(x, 7) ^ rot(x, 18) ^ x >>> 3) + w[i - 7] + (rot(y, 17) ^ rot(y, 19) ^ y >>> 10);
+    }
+    const v = h.slice();
+    for (let i = 0; i < 64; i++) {
+      const t1 = v[7] + (rot(v[4], 6) ^ rot(v[4], 11) ^ rot(v[4], 25)) + ((v[4] & v[5]) ^ (~v[4] & v[6])) + c.k[i][0] + w[i] | 0;
+      const t2 = (rot(v[0], 2) ^ rot(v[0], 13) ^ rot(v[0], 22)) + ((v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2])) | 0;
+      v.pop(); v.unshift(t1 + t2 | 0); v[4] = v[4] + t1 | 0;
+    }
+    for (let i = 0; i < 8; i++) h[i] = h[i] + v[i] | 0;
+  }
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 32; i++) out[i] = h[i >> 2] >>> (24 - 8 * (i % 4));
+  return out;
+}
+
+/** SHA-512, or SHA-384 (other initial values, 48 bytes) — 64-bit sums on pairs of 32-bit halves. */
+function pdfSha512(msg, is384) {
+  const c = pdfShaConstants(), p = pdfHashPad(msg, 128, 16, false), iv = is384 ? c.iv.slice(8, 16) : c.iv.slice(0, 8);
+  const hh = new Int32Array(8), hl = new Int32Array(8), wh = new Int32Array(80), wl = new Int32Array(80);
+  iv.forEach((x, i) => { hh[i] = x[0]; hl[i] = x[1]; });
+  const rh = (h, l, n) => n < 32 ? h >>> n | l << (32 - n) : l >>> (n - 32) | h << (64 - n);   // the high half, rotated right n
+  const vh = new Int32Array(8), vl = new Int32Array(8);
+  for (let off = 0; off < p.length; off += 128) {
+    for (let i = 0; i < 80; i++) {
+      if (i < 16) {
+        const o = off + 8 * i;
+        wh[i] = p[o] << 24 | p[o + 1] << 16 | p[o + 2] << 8 | p[o + 3]; wl[i] = p[o + 4] << 24 | p[o + 5] << 16 | p[o + 6] << 8 | p[o + 7];
+        continue;
+      }
+      const ah = wh[i - 15], al = wl[i - 15], bh = wh[i - 2], bl = wl[i - 2];
+      const s0h = rh(ah, al, 1) ^ rh(ah, al, 8) ^ ah >>> 7, s0l = rh(al, ah, 1) ^ rh(al, ah, 8) ^ (al >>> 7 | ah << 25);
+      const s1h = rh(bh, bl, 19) ^ rh(bh, bl, 61) ^ bh >>> 6, s1l = rh(bl, bh, 19) ^ rh(bl, bh, 61) ^ (bl >>> 6 | bh << 26);
+      const lo = (wl[i - 16] >>> 0) + (s0l >>> 0) + (wl[i - 7] >>> 0) + (s1l >>> 0);
+      wl[i] = lo; wh[i] = wh[i - 16] + s0h + wh[i - 7] + s1h + Math.floor(lo / 4294967296);
+    }
+    vh.set(hh); vl.set(hl);
+    for (let i = 0; i < 80; i++) {
+      const eh = vh[4], el = vl[4], ah = vh[0], al = vl[0];
+      const lo1 = (vl[7] >>> 0) + ((rh(el, eh, 14) ^ rh(el, eh, 18) ^ rh(el, eh, 41)) >>> 0) + (((el & vl[5]) ^ (~el & vl[6])) >>> 0) +
+        (c.k[i][1] >>> 0) + (wl[i] >>> 0);
+      const hi1 = vh[7] + (rh(eh, el, 14) ^ rh(eh, el, 18) ^ rh(eh, el, 41)) + ((eh & vh[5]) ^ (~eh & vh[6])) + c.k[i][0] + wh[i] +
+        Math.floor(lo1 / 4294967296) | 0;
+      const lo2 = ((rh(al, ah, 28) ^ rh(al, ah, 34) ^ rh(al, ah, 39)) >>> 0) + (((al & vl[1]) ^ (al & vl[2]) ^ (vl[1] & vl[2])) >>> 0);
+      const hi2 = (rh(ah, al, 28) ^ rh(ah, al, 34) ^ rh(ah, al, 39)) + ((ah & vh[1]) ^ (ah & vh[2]) ^ (vh[1] & vh[2])) + Math.floor(lo2 / 4294967296) | 0;
+      for (let k = 7; k > 0; k--) { vh[k] = vh[k - 1]; vl[k] = vl[k - 1]; }
+      const t1 = lo1 | 0, t2 = lo2 | 0, e = (vl[4] >>> 0) + (t1 >>> 0), a = (t1 >>> 0) + (t2 >>> 0);
+      vl[4] = e; vh[4] = vh[4] + hi1 + Math.floor(e / 4294967296);
+      vl[0] = a; vh[0] = hi1 + hi2 + Math.floor(a / 4294967296);
+    }
+    for (let i = 0; i < 8; i++) { const lo = (hl[i] >>> 0) + (vl[i] >>> 0); hl[i] = lo; hh[i] = hh[i] + vh[i] + Math.floor(lo / 4294967296); }
+  }
+  const out = new Uint8Array(is384 ? 48 : 64);
+  for (let i = 0; i < out.length; i++) out[i] = (i % 8 < 4 ? hh : hl)[i >> 3] >>> (24 - 8 * (i % 4));
+  return out;
+}
+
+/* ---------- ciphers ---------- */
+function pdfRc4(key, data) {
+  const s = new Uint8Array(256), out = new Uint8Array(data.length);
+  for (let i = 0; i < 256; i++) s[i] = i;
+  for (let i = 0, j = 0; i < 256; i++) { j = (j + s[i] + key[i % key.length]) & 255; const t = s[i]; s[i] = s[j]; s[j] = t; }
+  for (let n = 0, i = 0, j = 0; n < data.length; n++) {
+    i = (i + 1) & 255; j = (j + s[i]) & 255; const t = s[i]; s[i] = s[j]; s[j] = t;
+    out[n] = data[n] ^ s[(s[i] + s[j]) & 255];
+  }
+  return out;
+}
+
+let pdfAesCache = null;
+function pdfAesTables() {
+  if (pdfAesCache) return pdfAesCache;
+  const sbox = new Uint8Array(256), inv = new Uint8Array(256), exp = new Uint8Array(510), log = new Uint8Array(256);
+  for (let i = 0, x = 1; i < 255; i++) { exp[i] = exp[i + 255] = x; log[x] = i; x ^= (x << 1) ^ (x & 128 ? 0x11b : 0); }   // powers of 3
+  for (let i = 0; i < 256; i++) {
+    const q = i ? exp[255 - log[i]] : 0;
+    sbox[i] = 0x63 ^ q ^ (q << 1 | q >> 7) ^ (q << 2 | q >> 6) ^ (q << 3 | q >> 5) ^ (q << 4 | q >> 4);
+    inv[sbox[i]] = i;
+  }
+  const times = n => { const t = new Uint8Array(256); for (let i = 1; i < 256; i++) t[i] = exp[log[i] + log[n]]; return t; };
+  pdfAesCache = { sbox: sbox, inv: inv, m2: times(2), m3: times(3), m9: times(9), m11: times(11), m13: times(13), m14: times(14) };
+  return pdfAesCache;
+}
+
+function pdfAesKey(key) {
+  const T = pdfAesTables(), nk = key.length / 4, rounds = nk + 6, w = new Uint8Array(16 * (rounds + 1));
+  w.set(key);
+  for (let i = nk, rcon = 1; i < 4 * (rounds + 1); i++) {
+    let t = [w[4 * i - 4], w[4 * i - 3], w[4 * i - 2], w[4 * i - 1]];
+    if (i % nk === 0) { t = [T.sbox[t[1]] ^ rcon, T.sbox[t[2]], T.sbox[t[3]], T.sbox[t[0]]]; rcon = T.m2[rcon]; }
+    else if (nk > 6 && i % nk === 4) t = t.map(x => T.sbox[x]);
+    for (let k = 0; k < 4; k++) w[4 * i + k] = w[4 * (i - nk) + k] ^ t[k];
+  }
+  return { w: w, rounds: rounds };
+}
+
+/** AES in CBC over whole blocks, without padding. */
+function pdfAesCbc(key, iv, data, decrypt) {
+  const T = pdfAesTables(), ks = pdfAesKey(key), w = ks.w, n = data.length - data.length % 16, out = new Uint8Array(n);
+  const s = new Uint8Array(16), t = new Uint8Array(16), prev = new Uint8Array(iv);
+  for (let off = 0; off < n; off += 16) {
+    if (!decrypt) {
+      for (let i = 0; i < 16; i++) s[i] = data[off + i] ^ prev[i] ^ w[i];
+      for (let r = 1; r <= ks.rounds; r++) {
+        for (let i = 0; i < 16; i++) t[i] = T.sbox[s[(i + 4 * (i % 4)) % 16]];   // SubBytes + ShiftRows
+        for (let c = 0; c < 16; c += 4) {
+          const a = t[c], b = t[c + 1], d = t[c + 2], e = t[c + 3], last = r === ks.rounds;
+          s[c] = (last ? a : T.m2[a] ^ T.m3[b] ^ d ^ e) ^ w[16 * r + c];
+          s[c + 1] = (last ? b : a ^ T.m2[b] ^ T.m3[d] ^ e) ^ w[16 * r + c + 1];
+          s[c + 2] = (last ? d : a ^ b ^ T.m2[d] ^ T.m3[e]) ^ w[16 * r + c + 2];
+          s[c + 3] = (last ? e : T.m3[a] ^ b ^ d ^ T.m2[e]) ^ w[16 * r + c + 3];
+        }
+      }
+      for (let i = 0; i < 16; i++) out[off + i] = prev[i] = s[i];
+      continue;
+    }
+    for (let i = 0; i < 16; i++) s[i] = data[off + i] ^ w[16 * ks.rounds + i];
+    for (let r = ks.rounds - 1; r >= 0; r--) {
+      for (let i = 0; i < 16; i++) t[(i + 4 * (i % 4)) % 16] = T.inv[s[i]];
+      for (let i = 0; i < 16; i++) t[i] ^= w[16 * r + i];
+      if (!r) { s.set(t); break; }
+      for (let c = 0; c < 16; c += 4) {
+        const a = t[c], b = t[c + 1], d = t[c + 2], e = t[c + 3];
+        s[c] = T.m14[a] ^ T.m11[b] ^ T.m13[d] ^ T.m9[e]; s[c + 1] = T.m9[a] ^ T.m14[b] ^ T.m11[d] ^ T.m13[e];
+        s[c + 2] = T.m13[a] ^ T.m9[b] ^ T.m14[d] ^ T.m11[e]; s[c + 3] = T.m11[a] ^ T.m13[b] ^ T.m9[d] ^ T.m14[e];
+      }
+    }
+    for (let i = 0; i < 16; i++) { out[off + i] = s[i] ^ prev[i]; prev[i] = data[off + i]; }
+  }
+  return out;
+}
+
+/** A stream encrypted with AES: 16 bytes of IV, then the data with its padding. */
+function pdfAesStream(key, data) {
+  if (data.length < 32) return new Uint8Array(0);
+  const out = pdfAesCbc(key, data.subarray(0, 16), data.subarray(16), true), pad = out[out.length - 1];
+  return pad >= 1 && pad <= 16 ? out.slice(0, out.length - pad) : out;
+}
+
+/* ---------- the Standard security handler ---------- */
+const PDF_PASSWORD_PAD = [0x28, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41, 0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08,
+  0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80, 0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A];
+function pdfSameBytes(a, b, n) { for (let i = 0; i < n; i++) if (a[i] !== b[i]) return false; return true; }
+
+/** The hash of revision 6 (PDF 2.0, algorithm 2.B); revision 5 is its first step alone. */
+function pdfHashR6(password, salt, revision, user) {
+  const extra = user || new Uint8Array(0);   // the owner's password also hashes /U
+  let k = pdfSha256(pdfConcat([password, salt, extra]));
+  if (revision < 6) return k;
+  for (let i = 0, last = 0; i < 64 || last > i - 32; i++) {
+    const one = pdfConcat([password, k, extra]), k1 = new Uint8Array(one.length * 64);
+    for (let r = 0; r < 64; r++) k1.set(one, r * one.length);
+    const e = pdfAesCbc(k.subarray(0, 16), k.subarray(16, 32), k1, false);
+    let mod = 0;
+    for (let b = 0; b < 16; b++) mod += e[b];
+    k = mod % 3 === 0 ? pdfSha256(e) : pdfSha512(e, mod % 3 === 1);
+    last = e[e.length - 1];
+  }
+  return k.slice(0, 32);
+}
+
+/** The file's key for this password, or null when it isn't the password. `enc` is the /Encrypt dictionary. Pure. */
+function pdfFileKey(enc, id, password) {
+  const O = pdfBytes(enc.O.s), U = pdfBytes(enc.U.s), R = enc.R;
+  if (enc.V >= 5) {
+    const pass = pdfBytes(unescape(encodeURIComponent(password))).slice(0, 127);
+    const u48 = U.slice(0, 48);
+    // the owner's password opens it too, as in any PDF reader
+    if (pdfSameBytes(pdfHashR6(pass, O.subarray(32, 40), R, u48), O, 32)) {
+      return pdfAesCbc(pdfHashR6(pass, O.subarray(40, 48), R, u48), new Uint8Array(16), pdfBytes(enc.OE.s), true);
+    }
+    if (!pdfSameBytes(pdfHashR6(pass, U.subarray(32, 40), R), U, 32)) return null;
+    return pdfAesCbc(pdfHashR6(pass, U.subarray(40, 48), R), new Uint8Array(16), pdfBytes(enc.UE.s), true);
+  }
+  const pad = pdfBytes(String.fromCharCode.apply(null, PDF_PASSWORD_PAD)), n = enc.V === 1 ? 5 : (enc.Length || 40) / 8;
+  const P = enc.P | 0, parts = [pdfConcat([pdfBytes(password), pad]).slice(0, 32), O.slice(0, 32), Uint8Array.from([P, P >> 8, P >> 16, P >> 24]), id];
+  if (R >= 4 && enc.EncryptMetadata === false) parts.push(Uint8Array.from([255, 255, 255, 255]));
+  let key = pdfMd5(pdfConcat(parts)).slice(0, n);
+  if (R >= 3) for (let i = 0; i < 50; i++) key = pdfMd5(key).slice(0, n);
+  let check = R >= 3 ? pdfMd5(pdfConcat([pad, id])) : pad;
+  check = pdfRc4(key, check);
+  if (R >= 3) for (let i = 1; i < 20; i++) check = pdfRc4(key.map(b => b ^ i), check);
+  return pdfSameBytes(check, U, R >= 3 ? 16 : 32) ? key : null;
+}
+
+/**
+ * The PDF's decrypter — (data, object number, generation) → data — or an Error that says what to do. `text` is the file
+ * as latin1 and `objs` its objects (pdfObjects, 09_pdfText.gs).
+ */
+function pdfDecrypter(text, objs, password) {
+  // the newest trailer that names it: "/Encrypt 142 0 R" (or the dictionary itself) and the file's /ID
+  const at = text.lastIndexOf('/Encrypt');
+  const ref = pdfParseValue(text, at + '/Encrypt'.length).v;
+  const enc = ref.ref !== undefined ? (objs[ref.ref] || {}).dict : ref;
+  const idAt = text.lastIndexOf('/ID');
+  const id = idAt === -1 ? null : pdfParseValue(text, idAt + 3).v;
+  if (!enc || !enc.Filter || enc.Filter.n !== 'Standard' || !enc.O || !enc.U) throw new Error('the PDF is password-protected in a way this tracker cannot open');
+  let cipher = 'RC4';
+  if (enc.V >= 4) {
+    const filter = enc.StmF && enc.CF && enc.CF[enc.StmF.n], cfm = filter && filter.CFM ? filter.CFM.n : 'None';
+    cipher = { V2: 'RC4', AESV2: 'AES128', AESV3: 'AES256' }[cfm];
+    if (cipher === 'RC4' || cipher === 'AES128') enc.Length = 128;
+  }
+  if (!cipher || [1, 2, 4, 5].indexOf(enc.V) === -1) throw new Error('the PDF is password-protected in a way this tracker cannot open (V' + enc.V + ')');
+  if (!password) throw new Error('the PDF is password-protected — save its password in ' + PDF_PASSWORD_HELP + ' (banks use your cédula)');
+  const idBytes = pdfBytes(Array.isArray(id) && id[0] && id[0].s || '');
+  const digits = password.replace(/[\s-]/g, '');   // "001-1234567-8": the banks ask for it without dashes
+  const key = pdfFileKey(enc, idBytes, digits) || (digits !== password ? pdfFileKey(enc, idBytes, password) : null);
+  if (!key) throw new Error('the saved password does not open this PDF — check it in ' + PDF_PASSWORD_HELP);
+  return (data, n, gen) => {
+    if (cipher === 'AES256') return pdfAesStream(key, data);
+    const salt = [n, n >> 8, n >> 16, gen, gen >> 8].concat(cipher === 'AES128' ? [0x73, 0x41, 0x6c, 0x54] : []);
+    const k = pdfMd5(pdfConcat([key, Uint8Array.from(salt)])).slice(0, Math.min(16, key.length + 5));
+    return cipher === 'AES128' ? pdfAesStream(k, data) : pdfRc4(k, data);
+  };
+}
+
+// ====================================================================================================
+// 13_promotions.gs
+// ====================================================================================================
+
+/**
+ * PROMOTIONS — v1.1.101
+ *
+ * The banks' temporary offers (a % back at a merchant or in a category, some days of the week, until a date) from two
+ * places: the shared list in the repository (data/promotions.json, PROMOTIONS_URL: BANESCO, BDI and LAFISE, read from the
+ * banks' sites by a scheduled task and reviewed in a pull request before it counts — v1.1.102), and the "Promotions"
+ * sheet, one row each, typed by hand. Each bank's page is read outside Apps Script: in December 2026 BANESCO's page has
+ * its promotions as text, LAFISE publishes a JSON file, BDI's are a picture; Popular's and BHD's refuse automated requests.
+ *
+ * The daily summary reads the sheet: the promotions of your banks running today, and, for yesterday's purchases, a
+ * promotion of another of your cards that would have given more back. Only your configured banks and cards count, and
+ * a promotion out of its dates is left out by itself.
+ */
+const PROMOTIONS_SHEET = 'Promotions';
+const PROMOTIONS_HEADERS = ['Bank', 'Card (empty = any)', 'Category', 'Merchant keyword', '% back', 'Days (empty = every day)',
+  'From', 'Until', 'Cap (RD$)', 'Notes / link'];
+const PROMO_COL = { BANK: 0, CARD: 1, CATEGORY: 2, MERCHANT: 3, RATE: 4, DAYS: 5, FROM: 6, UNTIL: 7, CAP: 8, NOTES: 9 };
+const PROMO_SUMMARY_MAX = 6;
+const PROMOTIONS_URL = 'https://raw.githubusercontent.com/joaquinganan/agentic-fin-tracker/main/data/promotions.json';
+
+// days by their first letters, Spanish or English: "Lunes", "mar", "Fri", "sáb"
+const PROMO_DAY_WORDS = [['DOM', 'SUN'], ['LUN', 'MON'], ['MAR', 'TUE'], ['MIE', 'WED'], ['JUE', 'THU'], ['VIE', 'FRI'], ['SAB', 'SAT']];
+function promoDayNumber(word) {
+  const w = String(word || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().slice(0, 3);
+  return PROMO_DAY_WORDS.findIndex(pair => pair.indexOf(w) !== -1);
+}
+
+/** "Mon", "martes y jueves", "Fri-Sun", "viernes a domingo" → the days (0 = Sunday), all seven when empty; null if not read. Pure. */
+function parsePromoDays(text) {
+  const t = String(text || '').trim();
+  if (!t) return [0, 1, 2, 3, 4, 5, 6];
+  const days = [];
+  const parts = t.split(/\s*(?:,|;|\/|\by\b|\band\b|&)\s*/i).filter(Boolean);
+  for (const part of parts) {
+    const range = part.split(/\s*(?:-|–|\ba\b|\bal\b|\bto\b)\s*/i).filter(Boolean);
+    const ends = range.map(promoDayNumber);
+    if (!ends.length || ends.length > 2 || ends.some(d => d === -1)) return null;
+    for (let d = ends[0]; ; d = (d + 1) % 7) { if (days.indexOf(d) === -1) days.push(d); if (d === ends[ends.length - 1]) break; }
+  }
+  return days.sort();
+}
+
+/** A date cell (a Date, or "yyyy-mm-dd") → "yyyy-mm-dd", '' when empty, null when it isn't a date. Pure. */
+function promoDay(value) {
+  if (value === '' || value === null || value === undefined) return '';
+  if (Object.prototype.toString.call(value) === '[object Date]') return isNaN(value) ? null : normalizeDateForCompare(value);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value).trim());
+  return m ? m[0] : null;
+}
+
+/**
+ * The sheet's values (with its header row) → { promotions, problems }. A row needs a bank, a % (15 or 0.15) and a
+ * category or a merchant keyword; days and dates must be readable. A row that isn't is named in `problems`. Pure.
+ */
+function parsePromotionRows(values) {
+  const out = { promotions: [], problems: [] };
+  (values || []).slice(1).forEach((r, i) => {
+    const row = i + 2, bank = String(r[PROMO_COL.BANK] || '').trim().toUpperCase();
+    if (!r.some(c => String(c === null || c === undefined ? '' : c).trim())) return;
+    let rate = Number(String(r[PROMO_COL.RATE]).replace('%', '').trim());
+    if (rate >= 1) rate /= 100;
+    const category = String(r[PROMO_COL.CATEGORY] || '').trim(), merchant = String(r[PROMO_COL.MERCHANT] || '').trim();
+    const days = parsePromoDays(r[PROMO_COL.DAYS]), from = promoDay(r[PROMO_COL.FROM]), until = promoDay(r[PROMO_COL.UNTIL]);
+    const problem = BANK_ORDER.indexOf(bank) === -1 ? 'the bank is not one of ' + BANK_ORDER.join(', ') :
+      !(rate > 0 && rate < 1) ? 'the % back is not a number between 0 and 100' :
+      !category && !merchant ? 'it needs a category or a merchant keyword' :
+      category && !DEFAULT_CATEGORIES[category] ? '"' + category + '" is not a category' :
+      days === null ? 'the days are not read (write them as "Mon", "martes", "Fri-Sun"…)' :
+      from === null || until === null ? 'a date is not yyyy-mm-dd' : '';
+    if (problem) { out.problems.push('row ' + row + ': ' + problem); return; }
+    out.promotions.push({ row: row, bank: bank, cards: String(r[PROMO_COL.CARD] || '').split(/\s*,\s*/).filter(Boolean),
+      categories: category ? [category] : [], merchants: merchant ? [merchant] : [], title: merchant || category,
+      rate: rate, days: days, from: from, until: until, cap: Number(r[PROMO_COL.CAP]) > 0 ? Number(r[PROMO_COL.CAP]) : null,
+      min: null, minPer: null, notes: String(r[PROMO_COL.NOTES] || '').trim() });
+  });
+  return out;
+}
+
+/**
+ * v1.1.102: the shared list (data/promotions.json, version 1) → { promotions, problems }, the same promotions as the
+ * sheet's. Each needs an id, one of the banks, a rate between 0 and 1, a category or merchant, and its dates. Pure.
+ */
+function parsePromotionJson(text) {
+  const out = { promotions: [], problems: [] };
+  let data;
+  try { data = JSON.parse(text); } catch (error) { out.problems.push('the shared list is not valid JSON'); return out; }
+  if (!data || data.version !== 1 || !Array.isArray(data.promotions)) { out.problems.push('the shared list is not version 1'); return out; }
+  const day = v => (v === null || v === undefined ? '' : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : null);
+  const list = v => (Array.isArray(v) ? v.map(x => String(x).trim()).filter(Boolean) : null);
+  data.promotions.forEach((p, i) => {
+    const id = String(p && p.id || '#' + (i + 1)), cards = list(p.cards), categories = list(p.categories), merchants = list(p.merchants);
+    const days = Array.isArray(p.days) && p.days.length ? p.days.map(Number) : [0, 1, 2, 3, 4, 5, 6];
+    const from = day(p.from), until = day(p.until);
+    const problem = BANK_ORDER.indexOf(String(p.bank)) === -1 ? 'unknown bank' : !(p.rate > 0 && p.rate < 1) ? 'rate is not between 0 and 1' :
+      !cards || !categories || !merchants ? 'cards, categories and merchants must be lists' :
+      !categories.length && !merchants.length ? 'no category or merchant' :
+      categories.some(c => !DEFAULT_CATEGORIES[c]) ? 'unknown category' : days.some(d => !(d >= 0 && d <= 6)) ? 'days are not 0-6' :
+      from === null || until === null || !until ? 'dates are not yyyy-mm-dd (until is required)' : '';
+    if (problem) { out.problems.push(id + ': ' + problem); return; }
+    out.promotions.push({ id: id, bank: p.bank, title: String(p.title || ''), cards: cards, categories: categories, merchants: merchants,
+      rate: Number(p.rate), days: days, from: from, until: until, min: Number(p.min) > 0 ? Number(p.min) : null,
+      minPer: p.minPer === 'purchase' ? 'purchase' : p.minPer ? 'period' : null, cap: Number(p.cap) > 0 ? Number(p.cap) : null,
+      notes: String(p.notes || ''), source: String(p.source || '') });
+  });
+  return out;
+}
+
+const promoCardKey = name => String(name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/**
+ * The card of yours a promotion is for ({bank, name}), or null when you don't have it. No cards listed: any of the bank's.
+ * A listed name matches a card whose name contains it ("Clásica" → "Visa Clásica"): BANESCO's promotions name
+ * Clásica, Gold, Platinum and Black, so its Super Cashback, which they exclude, gets none.
+ */
+function promoCard(promo, cards) {
+  const mine = (cards || []).filter(c => String(c.bank || '').toUpperCase() === promo.bank);
+  if (!(promo.cards || []).length) return mine[0] || null;
+  return mine.find(c => promo.cards.some(n => promoCardKey(n) && promoCardKey(c.name).indexOf(promoCardKey(n)) !== -1)) || null;
+}
+
+/** The promotions running on a day ("yyyy-mm-dd") for your cards, best first. Pure. */
+function activePromotions(promotions, dayKey, cards) {
+  const weekday = new Date(Number(dayKey.slice(0, 4)), Number(dayKey.slice(5, 7)) - 1, Number(dayKey.slice(8, 10)), 12).getDay();
+  return (promotions || []).filter(p => (!p.from || p.from <= dayKey) && (!p.until || dayKey <= p.until) && p.days.indexOf(weekday) !== -1)
+    .map(p => Object.assign({}, p, { cardOf: promoCard(p, cards) })).filter(p => p.cardOf).sort((a, b) => b.rate - a.rate);
+}
+
+/** Whether a promotion covers a purchase: its merchant keyword in the merchant, or its category. */
+function promoCovers(promo, item) {
+  const text = normalizeKeyword(item.merchant);
+  return promo.merchants.some(m => keywordMatches(text, m)) || promo.categories.indexOf(item.category) !== -1;
+}
+
+/** "Groceries · Mon, Thu · until 2026-12-31" — what a promotion covers and when. */
+function describePromotion(p) {
+  const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  return [p.title || p.merchants.concat(p.categories).join(', '), p.days.length === 7 ? '' : p.days.map(d => names[d]).join(', '),
+    p.until ? 'until ' + p.until : '', p.min ? 'min ' + summaryMoney(p.min) + (p.minPer === 'purchase' ? ' a purchase' : '') : '',
+    p.cap ? 'cap ' + summaryMoney(p.cap) : ''].filter(Boolean).join(' · ');
+}
+
+/**
+ * For the daily summary → { today: [text…], tips: [{text}] }: the promotions of your cards running today, and for each of
+ * yesterday's purchases, a promotion of yesterday that gives more than the card used did (its own promotions included). Pure.
+ */
+function promotionSummary(promotions, todayKey, dayKey, items, cards) {
+  const card = p => p.bank + (p.cardOf && p.cardOf.name ? ' ' + p.cardOf.name : '');
+  const today = activePromotions(promotions, todayKey, cards).slice(0, PROMO_SUMMARY_MAX)
+    .map(p => summaryPct(p.rate) + ' back with your ' + card(p) + ': ' + describePromotion(p));
+  const yesterday = activePromotions(promotions, dayKey, cards), tips = [], seen = {};
+  (items || []).forEach(it => {
+    if (it.type !== 'Transaction' || !(it.amount > 0) || seen[it.merchant]) return;
+    const used = Math.max.apply(null, [0].concat((cards || []).filter(c => c.bank === it.bank).map(c => c.rate || 0))
+      .concat(yesterday.filter(p => p.bank === it.bank && promoCovers(p, it)).map(p => p.rate)));
+    // a minimum per purchase that this one doesn't reach: no promotion (one for the whole period may still be reached)
+    const best = yesterday.find(p => promoCovers(p, it) && p.rate > used && !(p.minPer === 'purchase' && it.amount < p.min));
+    if (!best) return;
+    seen[it.merchant] = true;
+    const back = Math.min(it.amount * best.rate, best.cap || Infinity);
+    tips.push({ text: it.merchant + ' (' + summaryMoney(it.amount) + ' on ' + it.bank + '): a promotion gave ' + summaryPct(best.rate) +
+      ' back with your ' + card(best) + ' that day — about ' + summaryMoney(back) + '.' });
+  });
+  return { today: today, tips: tips };
+}
+
+/** The sheet's promotions ({ promotions, problems }), or none when there is no sheet. */
+function readPromotions(ss) {
+  const sheet = ss.getSheetByName(PROMOTIONS_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return { promotions: [], problems: [] };
+  return parsePromotionRows(sheet.getDataRange().getValues());
+}
+
+/** v1.1.102: the shared list, fetched (one request); an empty list when it can't be read — the summary goes on without it. */
+function fetchSharedPromotions() {
+  try {
+    const response = UrlFetchApp.fetch(PROMOTIONS_URL, { muteHttpExceptions: true });
+    if (response.getResponseCode() !== 200) { Logger.log('Promotions: the shared list answered ' + response.getResponseCode()); return []; }
+    const parsed = parsePromotionJson(response.getContentText());
+    if (parsed.problems.length) Logger.log('Promotions: ' + parsed.problems.length + ' not read from the shared list: ' + parsed.problems.slice(0, 5).join('; '));
+    return parsed.promotions;
+  } catch (error) {
+    Logger.log('Promotions: the shared list could not be fetched (' + String(error).replace(/https?:\S+/g, '') + ')');
+    return [];
+  }
+}
+
+/** Both sources: the sheet's rows and the shared list. */
+function allPromotions(ss) {
+  return readPromotions(ss).promotions.concat(fetchSharedPromotions());
+}
+
+/** 📊 Tracker › 🏷️ Promotions: opens the sheet, made with its header, lists and formats the first time. */
+function openPromotions() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(PROMOTIONS_SHEET);
+  if (!sheet) {
+    sheet = ss.insertSheet(PROMOTIONS_SHEET);
+    const width = PROMOTIONS_HEADERS.length;
+    sheet.getRange(1, 1, 1, width).setValues([PROMOTIONS_HEADERS]).setFontWeight('bold').setBackground('#1F3864').setFontColor('#FFFFFF');
+    sheet.setFrozenRows(1);
+    const rows = 200, list = (col, values) => sheet.getRange(2, col, rows, 1).setDataValidation(SpreadsheetApp.newDataValidation()
+      .requireValueInList(values, true).setAllowInvalid(false).build());
+    list(PROMO_COL.BANK + 1, BANK_ORDER);
+    list(PROMO_COL.CATEGORY + 1, Object.keys(DEFAULT_CATEGORIES).filter(isSpendingCategory));
+    sheet.getRange(2, PROMO_COL.FROM + 1, rows, 2).setNumberFormat('yyyy-mm-dd');
+    sheet.getRange(2, PROMO_COL.RATE + 1, rows, 1).setNumberFormat('0"%"');
+    [110, 150, 170, 170, 70, 170, 95, 95, 90, 360].forEach((w, i) => sheet.setColumnWidth(i + 1, w));
+    sheet.getRange(1, 1).setNote('One promotion per row: a % back at a merchant (its name as the bank writes it) or in a category, ' +
+      'on some days, between two dates. Only your banks and cards (Setup Wizard) count. The daily summary lists the ones running ' +
+      'today and says when a purchase would have earned more with another of your cards.');
+    ensureSheetOrder();
+  }
+  ss.setActiveSheet(sheet);
+  const problems = parsePromotionRows(sheet.getDataRange().getValues()).problems;
+  if (problems.length) safeAlert('🏷️ Some promotions are not read:\n\n' + problems.slice(0, 10).join('\n'));
+  return sheet;
 }

@@ -109,7 +109,11 @@ const BANK_PATTERNS = {
   POPULAR: {
     name: 'POPULAR',
     fromDomain: 'popularenlinea.com',
-    searchQuery: 'from:notificaciones@popularenlinea.com',
+    // v1.1.97: the checking account's monthly statement (a PDF locked with the cédula), "Cuenta: XXXX-000 | Fecha: …"
+    searchQuery: 'from:notificaciones@popularenlinea.com OR (from:estados@popularenlinea.com subject:"Cuenta: XXXX")',
+    statement: { subject: /^\s*Cuenta:\s*X{4}-\d{3}\s*\|/i, parse: parsePopularAccountStatement },
+    // the credit card's statement ("Cuenta: 5400-XXXX-XXXX-0000 | …") is not read: it has no totals to check it against
+    ignore: [/^\s*Cuenta:\s*\d{4}-X{4}-X{4}-\d{4}\s*\|/i],
     extractors: { consumo: extractPOPULARTransactions, transfer: extractPOPULARTransactions },
     keywords: ['POPULAR', 'BANCO POPULAR'],
     merchantPattern: /(?:en|en el)([^\n]{10,50})/i
@@ -131,6 +135,10 @@ const BANK_PATTERNS = {
       /Tipo de Transacci[óo]n\s+Transferencias?\b/i.test(text) ? 'Transfer' : null,   // v1.1.70
     // v1.1.62: "… Interbancaria - Completada" confirms a transfer already read from its "Comprobante" (same time)
     ignore: [/Transacci[óo]n Interbancaria\s*-\s*Completada/i],
+    // v1.1.97: the credit card statement (a PDF locked with the cédula): "Estado de Cuenta BDI VISA CLASICA BDI al corte …"
+    cardStatement: { subject: /Estado de Cuenta BDI\b.*\bal corte\b/i, parse: parseBDICardStatement },
+    // and the accounts': "Estado de Cuenta Digital BDI DOP - Octubre 2026." (or USD)
+    statement: { subject: /Estado de Cuenta Digital BDI\b/i, parse: parseBDIAccountStatement },
     strict: true,
     keywords: ['BDI', 'BDI DIGITAL', 'BANCO BDI'],
     merchantPattern: /(?:en|en el|hacia|a)([^\n]{10,50})/i
@@ -1581,7 +1589,7 @@ function extractLAFISEAnyIncoming(text) {
 function statementPdfText(blob) {
   const raw = blob.getBytes(), bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i++) bytes[i] = raw[i] & 255;
-  return pdfToText(bytes);
+  return pdfToText(bytes, pdfPassword());   // v1.1.97: used only when the PDF asks for one
 }
 
 /**
@@ -1864,7 +1872,7 @@ function parseBanescoCardStatement(text) {
   const flat = lines.join(' ');
   const out = { holder: '', currency: 'DOP', cut: '', rows: [], incoming: [], entries: [], problems: [] };
   const num = s => Number(String(s).replace(/,/g, ''));
-  const field = label => { const m = flat.match(new RegExp(label + ':\\s*(?:RD\\$\\s?)?([\\d,]+\\.\\d{2})', 'i')); return m ? num(m[1]) : null; };
+  const field = label => { const m = flat.match(new RegExp(label + ':\\s*(?:RD\\$\\s?)?(-?[\\d,]+\\.\\d{2})', 'i')); return m ? num(m[1]) : null; };
   const cut = flat.match(/Fecha de Corte:\s*(\d{1,2})\/([a-z]{3})[a-z]*\/(\d{4})/i);
   if (cut && SPANISH_MONTHS[cut[2].toLowerCase()]) {
     out.cut = cut[3] + '-' + String(SPANISH_MONTHS[cut[2].toLowerCase()]).padStart(2, '0') + '-' + cut[1].padStart(2, '0');
@@ -1888,6 +1896,7 @@ function parseBanescoCardStatement(text) {
     r.kind = r.direction === 'debit' ? 'purchase' : /^Abono A Su Cuenta\b|^Pago\b/i.test(r.description) ? 'payment' :
       /^Cashback\b/i.test(r.description) ? 'cashback' : 'refund';
   });
+  // v1.1.98: either balance can be negative (in the card holder's favor)
   const previous = field('Balance anterior'), closing = field('Balance al corte'), purchases = field('Consumos\\/D[ée]bitos'),
     payments = field('Pagos\\/Cr[ée]ditos'), fees = field('Comisiones'), interest = field('Intereses del corte');
   if (!out.cut) out.problems.push('the statement\'s cut date was not found');
@@ -1911,6 +1920,171 @@ function parseBanescoCardStatement(text) {
   }
   if (out.problems.length) return out;
   out.entries = cardStatementEntries(out.cut, out.rows, 'BANESCO cashback (statement)', true);
+  return out;
+}
+
+/**
+ * v1.1.97: BDI credit card statement (text of its PDF) → { cut, rows, entries, problems }, the same entries as QIK's. Each
+ * row is "dd/mm/yyyy dd/mm/yyyy <card> ****<reference> <concept> <amount>" and the rows end with "**Total Transacciones en
+ * RD$ Pesos** <amount>". Debits and credits are two columns, but the text has one amount per row: a credit is known by its
+ * concept (a payment, a cashback, a refund), and the rows must add up to the total line — or nothing is taken. One
+ * sample, with purchases only: the total line of a month with a payment is supposed to have both totals; if it has just one
+ * and the rows are of both kinds, the statement goes to Unrecognized. A card without movements has no rows and is at 0. Pure.
+ */
+const BDI_CARD_ROW_RE = /^(\d{2})\/(\d{2})\/(\d{4}) \d{2}\/\d{2}\/\d{4} \d[\d*-]{10,} (?:\*{2,}\d+ )?(.+?) -?([\d,]+\.\d{2})-?$/;
+const BDI_CARD_TOTAL_RE = /^\W*Total Transacciones en (RD|US)\$[^\d-]*-?([\d,]+\.\d{2})(?:\s+-?([\d,]+\.\d{2}))?$/i;
+function parseBDICardStatement(text) {
+  const lines = String(text || '').replace(/\u00a0/g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim());
+  const flat = lines.join(' ');
+  const out = { holder: '', currency: 'DOP', cut: '', rows: [], incoming: [], entries: [], problems: [] };
+  const num = s => Number(String(s).replace(/,/g, ''));
+  const cut = flat.match(/Fecha de Corte:\s*(\d{2})\/(\d{2})\/(\d{4})/i);
+  if (cut) out.cut = cut[3] + '-' + cut[2] + '-' + cut[1];
+  else out.problems.push('the statement\'s cut date was not found');
+  let pending = [], totals = 0;
+  lines.forEach(line => {
+    let m = line.match(BDI_CARD_ROW_RE);
+    if (m) {
+      const description = m[4].trim();
+      const kind = /^(?:Su )?(?:Pago|Abono)\b/i.test(description) ? 'payment' : /cash\s?back/i.test(description) ? 'cashback' :
+        /devoluci[óo]n|reembolso|reverso|cr[ée]dito/i.test(description) ? 'refund' : 'purchase';
+      pending.push({ day: m[3] + '-' + m[2] + '-' + m[1], description: description, amount: num(m[5]), currency: '',
+        direction: kind === 'purchase' ? 'debit' : 'credit', kind: kind });
+      return;
+    }
+    m = line.match(BDI_CARD_TOTAL_RE);
+    if (!m) return;
+    totals++;
+    const currency = m[1].toUpperCase() === 'US' ? 'USD' : 'DOP', two = m[3] !== undefined;
+    const sum = d => +pending.filter(r => r.direction === d).reduce((s, r) => s + r.amount, 0).toFixed(2);
+    const debits = sum('debit'), credits = sum('credit'), near = (a, b) => Math.abs(a - b) < 0.01;
+    const adds = two ? near(debits, num(m[2])) && near(credits, num(m[3])) : near(debits + credits, num(m[2])) && (!debits || !credits);
+    if (!adds) {
+      out.problems.push(currency + ' rows add up to ' + debits.toFixed(2) + ' in debits and ' + credits.toFixed(2) + ' in credits, the statement says ' +
+        m[2] + (two ? ' and ' + m[3] : ''));
+    }
+    pending.forEach(r => { r.currency = currency; out.rows.push(r); });
+    pending = [];
+  });
+  if (pending.length) out.problems.push(pending.length + ' row(s) without a total');
+  // a card without movements prints no total: read as empty only when its balances say so
+  if (!totals && !pending.length && !/Balance al corte:\s*0\.00\s+0\.00(?!\d)/i.test(flat)) out.problems.push('no transactions found');
+  if (out.problems.length) return out;
+  out.entries = cardStatementEntries(out.cut, out.rows, 'BDI cashback (statement)', true);
+  return out;
+}
+
+/**
+ * v1.1.97: BDI account statement (text of its PDF) → { currency, rows, incoming, outgoing, problems }, like BANESCO's
+ * savings. A row is "yyyy/mm/dd <description> [reference] <amount> <balance>": whether it is a withdrawal or a deposit is
+ * read from the balance, and all of them must match the totals line, or nothing is taken. Interest is two rows with the
+ * same name: the deposit, and the tax withheld from it (a fee). The other account's side of a currency exchange is an
+ * incoming transfer, as it doesn't say whose the money is. An account without movements has no rows. Pure.
+ */
+const BDI_ACCOUNT_ROW_RE = /^(\d{4})\/(\d{2})\/(\d{2}) (.+?)(?: \d{4,})? ([\d,]+\.\d{2}) (-?[\d,]+\.\d{2})$/;
+function parseBDIAccountStatement(text) {
+  const lines = String(text || '').replace(/\u00a0/g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim());
+  const flat = lines.join(' ');
+  const num = s => Number(String(s).replace(/,/g, '')), near = (a, b) => Math.abs(a - b) < 0.01;
+  const out = { holder: '', currency: /CTA\.[^\d]*D[ÓO]LARES/i.test(flat) ? 'USD' : 'DOP', rows: [], incoming: [], outgoing: [], problems: [] };
+  const initial = flat.match(/SALDO INICIAL (-?[\d,]+\.\d{2})/i);
+  // "Saldo Anterior  Total Retiros  Total Depósitos  Saldo Total" and, on the next line, the four (two without movements)
+  const at = lines.findIndex(l => /^Saldo Anterior Total Retiros/i.test(l));
+  const t = at === -1 ? [] : (lines[at + 1] || '').split(' ').filter(x => /^-?[\d,]+\.\d{2}$/.test(x)).map(num);
+  if (!initial || (t.length !== 4 && t.length !== 2)) { out.problems.push('the statement\'s totals were not found'); return out; }
+  const totals = t.length === 4 ? { debits: t[1], credits: t[2], closing: t[3] } : { debits: 0, credits: 0, closing: t[1] };
+  let prev = num(initial[1]), sumC = 0, sumD = 0;
+  lines.forEach(line => {
+    const m = line.match(BDI_ACCOUNT_ROW_RE);
+    if (!m) return;
+    const amount = num(m[5]), balance = num(m[6]), credit = near(prev + amount, balance);
+    if (!credit && !near(prev - amount, balance)) out.problems.push('row ' + m[3] + '/' + m[2] + ' "' + m[4] + '" does not follow the balance');
+    prev = balance;
+    if (credit) sumC += amount; else sumD += amount;
+    out.rows.push({ day: m[1] + '-' + m[2] + '-' + m[3], description: m[4], amount: amount, balance: balance, direction: credit ? 'credit' : 'debit' });
+  });
+  if (!near(sumC, totals.credits)) out.problems.push('credits add up to ' + sumC.toFixed(2) + ', the statement says ' + totals.credits.toFixed(2));
+  if (!near(sumD, totals.debits)) out.problems.push('debits add up to ' + sumD.toFixed(2) + ', the statement says ' + totals.debits.toFixed(2));
+  if (!near(prev, totals.closing)) out.problems.push('the last balance is ' + prev.toFixed(2) + ', the statement says ' + totals.closing.toFixed(2));
+  if (out.problems.length) return out;
+  out.rows.forEach(r => {
+    const d = r.description;
+    const base = { day: r.day, amount: r.amount, balance: r.balance, currency: out.currency, description: d, merchant: d, own: false };
+    if (r.direction === 'credit') { out.incoming.push(base); return; }
+    const fee = /INTERESES/i.test(d) ? 'Retención de intereses' : /IMPUESTO|COMISI[ÓO]N/i.test(d) ? 'BDI — impuesto y comisión de transferencia' : '';
+    if (fee) out.outgoing.push(Object.assign(base, { type: 'Transfer', merchant: fee, category: autoTransferCategory(fee, []) }));
+    else if (/\bPAGO\b.*\b(?:TARJETA|TC|TDC)\b/i.test(d)) out.outgoing.push(Object.assign(base, { type: 'Card Payment', category: EXCLUDE_CATEGORY }));
+    else out.outgoing.push(Object.assign(base, { type: 'Transfer', category: '' }));
+  });
+  return out;
+}
+
+/**
+ * v1.1.97: POPULAR checking account statement (text of its PDF) → { holder, currency, rows, incoming, outgoing, problems },
+ * like BANESCO's savings. A row is "ddMMM ddMMM <detail> [RD$ .00] <amount, negative when a debit> <balance>" (posting and
+ * transaction day, no year: the cut's, or the one before for a later month); a detail can go on to the next line, which
+ * adds nothing needed. Every row must follow the balance, and all of them the totals at the top, or nothing is taken.
+ * Debits are Transfers; "PagoTC"/"IB TC" a Card Payment; the weekly 0.15% tax ONE row at the cut date; a Código Cash
+ * withdrawal a purchase, as its email is (`card`: it pairs with that email when saved). Pure.
+ */
+const POPULAR_STMT_ROW_RE = /^\d{2}[A-Z]{3} (\d{2})([A-Z]{3}) (.+?) (-?[\d,]+\.\d{2}) (-?[\d,]+\.\d{2})$/;
+const POPULAR_MONTHS = { ENE: 1, JAN: 1, FEB: 2, MAR: 3, ABR: 4, APR: 4, MAY: 5, JUN: 6, JUL: 7, AGO: 8, AUG: 8, SEP: 9, SET: 9, OCT: 10, NOV: 11, DIC: 12, DEC: 12 };
+function parsePopularAccountStatement(text) {
+  const lines = String(text || '').replace(/\u00a0/g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim());
+  const flat = lines.join(' ');
+  const num = s => Number(String(s).replace(/,/g, '')), near = (a, b) => Math.abs(a - b) < 0.01;
+  const out = { holder: /^[A-ZÁÉÍÓÚÑÜ][A-ZÁÉÍÓÚÑÜ .]{4,}$/.test(lines[0] || '') ? lines[0] : '', currency: /MONTO US\$/i.test(flat) ? 'USD' : 'DOP',
+    rows: [], incoming: [], outgoing: [], problems: [] };
+  // the accented letters may be missing from the text ("DEP SITOS Y OTROS CR DITOS")
+  const total = re => { const m = flat.match(re); return m ? num(m[1]) : null; };
+  const opening = total(/BALANCE ANTERIOR (-?[\d,]+\.\d{2})/i), closing = total(/BALANCE AL CORTE (-?[\d,]+\.\d{2})/i);
+  const credits = total(/\+ DEP\S* ?\S* Y OTROS CR\S* ?\S* \d+ ([\d,]+\.\d{2})/i), debits = total(/- CHEQUES Y OTROS? D\S* ?\S* \d+ ([\d,]+\.\d{2})/i);
+  const paid = total(/\+ INTER\S* ?S PAGADO ([\d,]+\.\d{2})/i) || 0, charged = total(/- INTER\S* ?S CARGADO ([\d,]+\.\d{2})/i) || 0;
+  const cut = flat.match(/\b(\d{1,2}) de ([a-z]{3})[a-z]* de (\d{4})\b/i);
+  const cutMonth = cut ? SPANISH_MONTHS[cut[2].toLowerCase()] : 0;
+  if (!cutMonth) out.problems.push('the statement\'s date was not found');
+  if ([opening, closing, credits, debits].some(x => x === null)) out.problems.push('the statement\'s totals (balances, credits, debits) were not found');
+  if (out.problems.length) return out;
+  const two = n => String(n).padStart(2, '0'), cutDay = cut[3] + '-' + two(cutMonth) + '-' + two(cut[1]);
+  let prev = opening, sumC = 0, sumD = 0;
+  lines.forEach(line => {
+    const m = line.match(POPULAR_STMT_ROW_RE), month = m && POPULAR_MONTHS[m[2]];
+    if (!month) return;
+    const amount = num(m[4]), balance = num(m[5]), description = m[3].replace(/ RD\$(?: \.00)?$/, '').replace(/(Prestamo)(\d)/i, '$1 $2').trim();
+    if (!near(prev + amount, balance)) out.problems.push('row ' + m[1] + m[2] + ' "' + description + '" does not follow the balance');
+    prev = balance;
+    if (amount > 0) sumC += amount; else sumD -= amount;
+    out.rows.push({ day: (Number(cut[3]) - (month > cutMonth ? 1 : 0)) + '-' + two(month) + '-' + m[1], description: description,
+      amount: Math.abs(amount), balance: balance, direction: amount > 0 ? 'credit' : 'debit' });
+  });
+  if (!near(sumC, credits) && !near(sumC, credits + paid)) out.problems.push('credits add up to ' + sumC.toFixed(2) + ', the statement says ' + credits.toFixed(2));
+  if (!near(sumD, debits) && !near(sumD, debits + charged)) out.problems.push('debits add up to ' + sumD.toFixed(2) + ', the statement says ' + debits.toFixed(2));
+  if (!near(prev, closing)) out.problems.push('the last balance is ' + prev.toFixed(2) + ', the statement says ' + closing.toFixed(2));
+  if (out.problems.length) return out;
+  // "MB a 800000000 NAME", "MB desde 800000000 NAME": the name when there is one, or the whole detail
+  const nameOf = d => { const m = d.match(/^(?:MB|IB|APP)\b.*? (?:a|desde) \d{6,} (.*[A-Za-z]{2}.*)$/) || d.match(/^LBTR \d+ (.+)$/i); return m ? m[1].replace(/,/g, '').trim() : d; };
+  const isOwn = name => !!out.holder && sameHolder(name, out.holder);
+  let tax = 0;
+  out.rows.forEach(r => {
+    const d = r.description, name = nameOf(d), own = isOwn(name);
+    const base = { day: r.day, amount: r.amount, balance: r.balance, currency: out.currency, description: d, merchant: name, own: own };
+    if (r.direction === 'credit') { out.incoming.push(base); return; }
+    if (/\bIMPUESTO 0\.15\s?%/i.test(d)) { tax += r.amount; return; }
+    if (/^(?:PagoTC\b|IB TC\b)/i.test(d)) {
+      const masked = 'Pago TDC' + (/\*(\d{4})\b/.test(d) ? ' ****' + d.match(/\*(\d{4})\b/)[1] : '');
+      out.outgoing.push(Object.assign(base, { type: 'Card Payment', merchant: masked, description: masked, category: EXCLUDE_CATEGORY }));
+    } else if (/^COD CASH\b/i.test(d)) {
+      out.outgoing.push(Object.assign(base, { type: 'Transaction', merchant: CODIGO_CASH_MERCHANT, category: '', card: cutDay.replace(/-/g, '') }));
+    } else if (/\bPrestamo\b/i.test(d)) {
+      out.outgoing.push(Object.assign(base, { type: 'Transfer', merchant: 'Pago de préstamo', category: autoTransferCategory('Pago de préstamo', []) }));
+    } else {
+      out.outgoing.push(Object.assign(base, { type: 'Transfer', category: own ? EXCLUDE_CATEGORY : '' }));
+    }
+  });
+  if (tax > 0) {
+    out.outgoing.push({ day: cutDay, amount: Math.round(tax * 100) / 100, balance: 0, currency: out.currency, description: 'Imp. Art. 12 Ley 288-04',
+      type: 'Transfer', merchant: 'Impuesto 0.15% (Ley 288-04)', category: autoTransferCategory('Ley 288-04', []), own: false, tax: true });
+  }
   return out;
 }
 
@@ -1967,12 +2141,12 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
   outgoing.forEach(x => {
     let category = x.category;
     if (!category) category = findCustomRuleOverride(x.merchant, rawCustomRules) || findCustomRuleOverride(x.description, rawCustomRules) ||
-      autoTransferCategory(x.merchant, []);
+      (x.type === 'Transaction' ? categorizeTransaction(x.merchant) : autoTransferCategory(x.merchant, []));   // v1.1.97: x.card, a cash withdrawal
     const p = x.day.split('-').map(Number);
     const key = x.tax ? 'TAX:' + x.day + ':' + x.amount.toFixed(2) : x.day + ':' + x.amount.toFixed(2) + ':' + x.balance.toFixed(2);
     items.push({ date: new Date(p[0], p[1] - 1, p[2], 12), bank: bank, merchant: x.merchant, amount: x.amount, currency: x.currency,
       category: category || '', type: x.type, description: x.own ? x.merchant + OWN_ACCOUNT_SUFFIX : x.merchant,
-      reversal: false, timeKey: '', txRef: bank + ':STMT:OUT:' + key, subject: subject, timestamp: new Date().toISOString(),
+      reversal: false, timeKey: '', txRef: bank + ':STMT:' + (x.card || 'OUT') + ':' + key, subject: subject, timestamp: new Date().toISOString(),
       isCredit: false, isCashback: false, messageId: baseMessageId + '_out-' + key.replace(/[:.]/g, '-') });
   });
   Logger.log('Statement read | ' + bank + ' | ' + parsed.rows.length + ' rows, ' + received + ' incoming transfer(s), ' +

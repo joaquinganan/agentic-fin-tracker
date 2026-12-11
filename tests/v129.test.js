@@ -204,7 +204,11 @@ test('a run: HAPI emails and the bank deposit reach the ledger, Holdings is rebu
   // Holdings: formulas with live prices, and the position numbers from the ledger
   const hold = mock.ss.getSheetByName('Holdings');
   const cells = [...hold.cells.values()].map(String);
-  assert.ok(cells.some(c => c.includes('GOOGLEFINANCE("GOOGL","price")/320-1)>0.5')), 'GOOGL priced live, last known 320');
+  // v1.1.96: the sanity check (ABS(…/320-1)>0.5) is only written while the last price is ≤ 90 days old
+  // (SANITY_MAX_AGE_DAYS, v1.1.31) and this run uses the real today: the Sep 8 buy turned 91 days old on Dec 8 and the
+  // test began failing by itself. Either form prices GOOGL live with 320 as its fallback; the check is tested with fixed dates.
+  assert.ok(cells.some(c => /^=IFERROR\(/.test(c) && c.includes('GOOGLEFINANCE("GOOGL","price")') && c.endsWith(',320)')),
+    'GOOGL priced live, last known 320');
   const values = hold._rows(13);
   const googl = values.find(r => r[2] === 'GOOGL');
   assert.deepEqual([googl[1], googl[3], googl[5]], ['HAPI', 3.25, 900]);

@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.95** (3 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.102** (11 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -23,12 +23,12 @@
 Un sistema en **Google Apps Script** pegado a una hoja de Google Sheets. Lee las alertas bancarias de Gmail (bancos
 dominicanos), registra cada consumo y transferencia en la hoja **Transactions**, categoriza, arma un **Dashboard**, y
 envía un resumen diario y otro mensual por correo. También lleva inversiones (órdenes y dividendos de HAPI desde sus
-correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK y LAFISE) y tiene un panel **📘 Start here** que
+correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas— y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.95)
+## 2. Estado actual (v1.1.102)
 
-- **518 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **545 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -43,6 +43,8 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | `09_pdfText.gs` | Lector de PDF en JavaScript puro (inflate, fuentes, posiciones de texto). Sin Drive API. |
 | `10_ibkr.gs` | Interactive Brokers: conexión al Flex Web Service (🔗 Connect IBKR), lector del XML de Flex, reporte → Investment Ledger y comparación con IBKR. |
 | `11_split.gs` | ✂️ Split Transaction: un movimiento repartido en varias categorías (la fila queda como *Split*; las partes, `split:<id>:<n>`). |
+| `13_promotions.gs` | 🏷️ Promotions: la hoja de promociones, la lista compartida (`data/promotions.json`, descargada de `main`) y su uso en el resumen diario. |
+| `12_pdfDecrypt.gs` | PDF con contraseña: RC4 y AES en JavaScript puro, y la contraseña (cédula) en las *User Properties*. |
 
 ## 3. Instalar y actualizar
 
@@ -58,8 +60,8 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | LAFISE | Consumos (tres plantillas; "Voucher Digital por Consumo" solo HTML), pagos de tarjeta, transferencias enviadas (app "¡Transferencia exitosa!", solo HTML; "Aviso de transferencia en banco local": los fallidos se descartan; a una cuenta propia, Exclude), recibidas (Pagos al Instante; "¡Nuevo depósito!", solo HTML), **estado de cuenta de la tarjeta en PDF** (dólares y pesos) | bancolafise.com, digital@ y bancanet@notificaciones.lafise.com, notificacioneslafisedo@lafise.com.do, PagosAlInstanteMT103@lafise.com, info@lafise.com.do (solo el estado de cuenta) |
 | BANESCO | Consumos, transferencias enviadas y recibidas (el correo no nombra al remitente; dos plantillas, la nueva desde `canalesdigitales@`), **estado de cuenta de ahorros en PDF** (créditos y débitos; el impuesto de 0.15 % en una fila por mes) y **de la tarjeta** (`cardStatement`) | notificaciones@banesco.com.do, estadodecuenta@banesco.com.do, canalesdigitales@banesco.com.do (solo asuntos con "transferencia") |
 | BHD | Consumos (tabla con varias filas; "Denegada- …" es rechazada), transferencias | bhd.com.do |
-| POPULAR | Consumos (el comercio puede caer en la línea siguiente: el texto se corta a ~76 columnas), Código Cash | popularenlinea.com |
-| BDI | Consumos (solo filas APROBADA), transferencias interbancarias enviadas y recibidas, pago de tarjeta desde la cuenta, transferencia a otra cuenta BDI (a menudo un cambio de moneda) | bdi.com.do |
+| POPULAR | Consumos (el comercio puede caer en la línea siguiente: el texto se corta a ~76 columnas), Código Cash, **estado de la cuenta corriente en PDF** (con contraseña) | notificaciones@popularenlinea.com, estados@popularenlinea.com (solo "Cuenta: XXXX-…") |
+| BDI | Consumos (solo filas APROBADA), transferencias interbancarias enviadas y recibidas, pago de tarjeta desde la cuenta, transferencia a otra cuenta BDI (a menudo un cambio de moneda), **estados de la tarjeta y de las cuentas en PDF** (con contraseña) | bdi.com.do |
 | SCOTIABANK | Autorizaciones con tarjeta, Pagos al Instante recibidos, transferencias enviadas (a cuentas propias: a la tarjeta, pago de tarjeta; a un préstamo, gasto; a otra cuenta, Exclude) | alertas@scotiabank.com |
 | QIK | Consumos con tarjeta de crédito, retiros con Código CASH, **estado de cuenta de la tarjeta en PDF** | notificaciones@qik.do, no-reply-qik@qik.com.do |
 | BANRESERVAS | Transferencias enviadas (impuesto aparte) y recibidas, retiros TuEfectivo, pagos de préstamo desde la app, depósitos en oficina | NotificacionesTuBancoApp@banreservas.com, notificaciones@banreservas.com |
@@ -199,7 +201,10 @@ git push
   "⚠️ … please report this line". Si aparece, investigar con esa evidencia.
 - **Fechas en el harness de pruebas:** el script corre en otro *realm* de V8; un `Date` creado en Node no pasa
   `instanceof Date` dentro del script. Los stubs que devuelven fechas deben crearlas con el `Date` del contexto (v1.1.85:
-  `Utilities.parseDate` no lo hacía y una prueba de v1.1.67 empezó a fallar sola al pasar 35 días).
+  `Utilities.parseDate` no lo hacía y una prueba de v1.1.67 empezó a fallar sola al pasar 35 días). **El harness usa el
+  día real:** una prueba con fechas fijas de un fixture que pasa por una regla de "días desde…" (90 días de
+  `SANITY_MAX_AGE_DAYS`, 35 de Uber) se rompe sola con el calendario (v1.1.96: una de v1.1.29, el 8 de dic.). Pasar el día
+  como parámetro, o probar algo que no dependa de él.
 - **Pruebas en Windows:** desde v1.1.66, `.gitattributes` fija LF en todo el repo, como en CI. Antes, con
   `core.autocrlf=true`, el checkout quedaba en CRLF y fallaban pruebas que buscan `\n` en un fixture y `bundle:check`.
   Un checkout anterior a ese cambio sigue en CRLF hasta renovarlo (`git rm -r --cached -q .` y `git reset --hard`, con
@@ -212,6 +217,9 @@ git push
   las protecciones con `RUN_PROTECTION_MARK` (una del usuario se respeta); la que deja una corrida cortada la quita la
   siguiente o `onOpen` (más de 7 minutos). Una hoja nueva donde el usuario escriba filas que la corrida lea o reescriba
   debe entrar en `runProtectedSheets`.
+- **Contraseña de los PDF (v1.1.97):** va en `getUserProperties()` (solo la lee la cuenta que la guardó; las del script las
+  lee cualquier editor). Una contraseña puede ser la *de usuario* o la *de propietario* del PDF (BDI, cuentas): probar ambas. **Nunca** en la hoja, el registro, un error, `prefillJson` ni el repo. Una muestra cifrada se abre
+  en memoria, con la contraseña fuera del repo.
 - **IBKR:** el token y el Query ID van en las propiedades del script, nunca en una hoja, el registro ni el repo; el
   token viaja en la URL, así que **nunca registrar URLs de IBKR** (los errores de red solo nombran el host). La Flex
   Query debe tener Period = "Last 30 Calendar Days": el Web Service usa el período guardado en la query (uno de 1 día
@@ -240,16 +248,15 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
 (la versión entre paréntesis).
 
 **Por construir**
+- **Promociones (v1.1.101–102):** BANESCO, BDI y LAFISE en `data/promotions.json` (cómo se actualiza:
+  `tools/promotions-update.md`; la tarea programada abre un PR, nunca escribe en `main`). Popular y BHD rechazan las
+  lecturas automáticas (403): no se rodea el bloqueo; van a mano en la hoja. Falta: los reglamentos PDF de LAFISE
+  (tarjetas y topes; usan *object streams*, que `09_pdfText.gs` no lee) y "Which card for what" del Dashboard.
 - **Escala del ISR de 2027:** `DR_PAYROLL_PARAMS` (`01_main.gs`) solo tiene 2026. La Ley 30-26 cambia la escala desde
   2027 (exención hasta RD$480,000, un tramo nuevo de 27 %); mientras no haya entrada 2027, el modo automático usa la de
   2026 y el Wizard lo avisa (`stale`). Agregarla cuando DGII y TSS publiquen los valores, con su fuente.
-- **Estado de cuenta de Popular (cuenta corriente):** hay muestra (oct. 2026; `estados@popularenlinea.com`, asunto
-  "Cuenta: XXXX-<últimos 3> | Fecha: dd/mm/yyyy |"). El PDF está **cifrado con la cédula** (RC4 de 40 bits, *Standard
-  security handler* V1/R2: MD5 + RC4, se puede escribir en JS puro). Falta el descifrado, dónde guardar la cédula
-  (propiedades privadas del script, **nunca** la hoja, el registro ni el repo) y el lector del formato, que aún no se ha
-  visto descifrado (hace falta la cédula en un archivo local fuera del repo, leída sin imprimirla). Mientras tanto, sus
-  movimientos se pegan a mano en Incoming Transfers y Bank Transfers. Los demás PDF con contraseña van a Unrecognized
-  como *password-protected*.
+- **Estado de la tarjeta de Popular:** se abre con la cédula, pero no trae balance anterior ni totales con qué cuadrarlo
+  (v1.1.97); se filtra (`ignore`).
 - **Varias tarjetas por banco (v1.1.78):** el Wizard acepta hasta 4, pero Transactions no guarda con cuál se compró
   (los correos sí lo dicen; LAFISE nombra el producto y los últimos 4). "Which card for what" (`cashbackMatrixFor`)
   sigue escrito para los programas de LAFISE, BANESCO y BHD; otra combinación necesitaría una tabla generada del
@@ -263,7 +270,7 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   viejo y el asunto la marca como ingreso), una enviada entre cuentas propias o en dólares; comisiones o cargos en el
   estado de ahorros (agregarlos a `TRANSFER_FEE_RE`); estado de ahorros en dólares con el formato de sept. 2026
   (`US$` en cada monto se supone, v1.1.68); estado de la tarjeta con una fila en US$, comisiones o intereses (hoy van a
-  Unrecognized, v1.1.85); si Banesco avisa el cashback por correo.
+  Unrecognized, v1.1.85); el formato de la tarjeta anterior a oct. 2026 no se lee (v1.1.98); si Banesco avisa el cashback por correo.
 - **LAFISE:** estado de la tarjeta Visa Gold y un pago a la tarjeta en pesos (v1.1.79; con otro estado, revisar si el
   balance anterior "0.00" era un saldo a favor); un voucher que no sea "Compra" (devolución, reverso; hoy va a
   Unrecognized con el tipo, v1.1.83); "¡Nuevo depósito!" entre cuentas propias (si llega junto con "¡Transferencia
@@ -272,6 +279,8 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
 - **QIK:** un reembolso real en el estado y en qué total cuenta (v1.1.72); el estado de la **cuenta de ahorro** (para
   sus transferencias).
 - **IBKR:** un dividendo con su retención y una venta reales (v1.1.80; hoy según la documentación).
+- **BDI, estado de la tarjeta:** uno con un pago, cashback o consumos en US$ (v1.1.97; el texto no dice en qué columna va
+  cada monto: los créditos se reconocen por el concepto y, si no cuadra, va a Unrecognized).
 - **Otros sin muestra:** bienvenida de BDI (hoy se filtra por palabras), consumos de Scotiabank en DOP, consumos con
   débito de Banreservas y otros recibos de su app, correos de BHD con varias transacciones agrupadas, consumos de BHD
   sin comercio y transferencias recibidas en Popular leídas como enviadas (ambos vistos en otro archivo, oct. 2026), un

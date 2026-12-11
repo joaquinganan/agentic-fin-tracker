@@ -97,6 +97,18 @@ function startHereStatus(now) {
   add('Your data', 'unrecognized', waiting ? waiting + ' email(s) could not be read' : 'Every email was read', waiting ? 'warn' : 'done',
     waiting ? 'Each one says why and links to the email. Send it to get its format supported, or set its Status to Ignore.'
       : 'Emails the tracker cannot read are listed in Unrecognized.', waiting ? open('Open Unrecognized', 'Unrecognized') : null);
+  // v1.1.101: promotion rows the summary can't use
+  const promos = ss.getSheetByName(PROMOTIONS_SHEET) ? readPromotions(ss) : null;
+  if (promos && promos.problems.length) {
+    add('Your data', 'promotions', promos.problems.length + ' promotion(s) not read', 'warn', promos.problems.slice(0, 5).join('; ') +
+      '. Fix the row in Promotions; until then the daily summary leaves it out.', open('Open Promotions', PROMOTIONS_SHEET));
+  }
+  // v1.1.97: a statement waiting for its password (none saved, or not the right one)
+  if (waiting && unrec.getDataRange().getValues().some(r => r.indexOf('New') !== -1 && r.some(c => String(c).indexOf(PDF_PASSWORD_HELP) !== -1))) {
+    add('Your data', 'pdfPassword', 'A statement needs its password', 'warn',
+      (pdfPassword() ? 'The saved password does not open it' : 'Its PDF is locked') + ' — banks use your cédula. Type it in the Setup Wizard (PDF Statements); ' +
+      'the next update reads the statement.', { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
+  }
   const tx = ss.getSheetByName(TRANSACTIONS_SHEET);
   if (tx && tx.getLastRow() > 1) {
     const month = day(now).slice(0, 7);
