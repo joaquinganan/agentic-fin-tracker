@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('./harness');
+const { holdingRow, holdingRows } = require('./holdings_rows');   // v1.1.117: columns by name
 const { makeServices } = require('./sheets_mock');
 
 // fictitious portfolio, laid out as the broker's web screen copies (and as it pastes with links)
@@ -67,8 +68,8 @@ test('saving: a Snapshot row per position and the cash; the same account and day
   assert.deepEqual(rows().filter(r => r[2] === 'Snapshot').map(r => r[3]), ['NVDA']);
   assert.match(mock.ui.alerts.pop(), /replaced the 4 row\(s\) of that day's earlier snapshot/);
   assert.equal(rows().filter(r => r[2] === 'Buy').length, 1, 'other rows untouched');
-  const holdings = h.plain(mock.ss.getSheetByName('Holdings')._rows(13));
-  assert.ok(holdings.some(r => r[2] === 'NVDA' && r[3] === 3.1), 'Holdings rebuilt from it');
+  const holdings = holdingRows(h, mock.ss.getSheetByName('Holdings'));
+  assert.ok(holdings.some(r => r.ticker === 'NVDA' && r.qty === 3.1), 'Holdings rebuilt from it');
 });
 
 test('saving refuses an empty account, a future date and a paste with no positions', () => {

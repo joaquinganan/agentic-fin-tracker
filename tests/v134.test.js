@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('./harness');
+const { holdingRow, holdingRows } = require('./holdings_rows');   // v1.1.117: columns by name
 const { makeServices } = require('./sheets_mock');
 
 // A POPULAR "Código Cash" withdrawal: the consumo table without a merchant column (synthetic; format from a live
@@ -56,13 +57,14 @@ test('Holdings: dates are real dates with one format — units and balance entri
   const { h, mock } = holdingsBook();
   h.ctx.refreshHoldings();
   const sheet = mock.ss.getSheetByName('Holdings');
-  const rows = sheet._rows(8);
-  const fund = rows.find(r => r[1] === 'Liquidity fund'), pension = rows.find(r => r[1] === 'Pension fund');
-  for (const r of [fund, pension]) assert.equal(typeof r[4].getFullYear, 'function', r[1] + ': As of is a Date, not text');
-  const fundRow = rows.indexOf(fund) + 2;
-  assert.ok(sheet.styles.some(s => s.m === 'setNumberFormat' && s.v === 'yyyy-mm-dd' && s.rect.c1 === 5 && s.rect.r1 <= fundRow && s.rect.r2 >= fundRow));
-  const perf = rows.find(r => r[1] === 'All accounts');
-  assert.equal(typeof perf[2].getFullYear, 'function', 'Tracked since is a Date too');
+  // v1.1.117: Other accounts show the day in their text ("· Sep 27"); the date itself stays a real Date (hidden R)
+  const rows = holdingRows(h, sheet);
+  const fund = rows.find(r => r.ticker === 'Liquidity fund'), pension = rows.find(r => r.ticker === 'Pension fund');
+  for (const r of [fund, pension]) assert.equal(typeof r.sourceRaw.getFullYear, 'function', r.ticker + ': As of is a Date, not text');
+  assert.ok(sheet.styles.some(s => s.m === 'setNumberFormat' && s.v === 'yyyy-mm-dd' && s.rect.c1 === 18 && s.rect.r1 === fund.row));
+  assert.match(String(fund.weight), /^50 × 2,277.60 {2}· {2}Sep 27$/);
+  const perf = rows.find(r => r.value === 'All accounts');   // Performance: account in K, since in L
+  assert.equal(typeof perf.day.getFullYear, 'function', 'Tracked since is a Date too');
 });
 
 test('Holdings: the Dashboard look — title band, KPI cards, sections, chips, two charts; the return KPI points at Performance', () => {
@@ -70,18 +72,18 @@ test('Holdings: the Dashboard look — title band, KPI cards, sections, chips, t
   h.ctx.refreshHoldings();
   const sheet = mock.ss.getSheetByName('Holdings');
   const values = [...sheet.cells.values()].map(String);
-  for (const v of ['📈  Investments', 'PORTFOLIO VALUE', 'TODAY', 'UNREALIZED P/L', 'RETURN SINCE START', '🏦  Other accounts',
+  for (const v of ['📈  Holdings', 'PORTFOLIO VALUE', 'TODAY', 'UNREALIZED P/L', 'RETURN SINCE START', '🏦  Other accounts',
                    'TOTAL INVESTED', '📐  Performance', 'All accounts', 'Where it is']) assert.ok(values.includes(v), v);
   assert.ok(values.some(v => v.indexOf('📊  Positions') === 0), 'Positions (v1.1.110: its title says what is folded)');
-  assert.ok(sheet.styles.some(s => s.m === 'setBackground' && s.v === '#1F3864' && s.rect.r1 === 1 && s.rect.r2 === 2), 'navy title band');
+  assert.ok(sheet.styles.some(s => s.m === 'setBackground' && s.v === '#0F5257' && s.rect.r1 === 1 && s.rect.r2 === 2), 'teal title band (v1.1.117)');
   assert.ok(sheet.merges.length >= 6, 'title, subtitle and KPI cards are merged');
-  const kpiReturn = sheet.getRange(5, 11).getValue();   // v1.1.110: after the TODAY card; v1.1.115: K:M, never on a folded column
-  const allRow = sheet._rows(8).findIndex(r => r[1] === 'All accounts') + 2;
-  assert.equal(kpiReturn, '=H' + allRow, 'the RETURN SINCE START card shows the all-accounts return');
+  // v1.1.117: the return card on M:N reads the all-accounts return, a number kept in hidden W
+  const kpiReturn = sheet.getRange(5, 13).getValue();
+  const allRow = holdingRows(h, sheet).find(r => r.value === 'All accounts').row;
+  assert.equal(kpiReturn, '=W' + allRow, 'the RETURN SINCE START card shows the all-accounts return');
   const rules = sheet.cfRules;
-  assert.ok(rules.some(r => r.whenTextEqualTo === 'live') && rules.some(r => r.whenTextStartsWith === 'Coinbase') &&
-    rules.some(r => r.whenTextStartsWith === 'last known'), 'price-source chips');
-  assert.ok(rules.some(r => r.setGradientMaxpoint), 'weight colour scale');
+  assert.ok(rules.some(r => r.whenTextStartsWith === '✓') && rules.some(r => r.whenTextStartsWith === '⚠'), 'the price\'s sign: ✓ green, ⚠ amber');
+  assert.ok([...sheet.cells.values()].some(v => /^=SPARKLINE\(E\d+,\{"charttype","bar"/.test(String(v))), 'the weight as a bar');
   // v1.1.110: "Where it is" is ranked bars in cells, not a pie; one day of history draws no line yet
   assert.deepEqual(sheet.charts.map(c => c.cfg.type), [], 'one day of history: no chart');
 });

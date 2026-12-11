@@ -167,8 +167,8 @@ function refreshWith(withSplit, source) {
     [at(yesterday), 'HAPI', 'SOXX', 2, 300, 600, ''], [at(yesterday), 'TOTAL', '', '', '', 600, '']].forEach(r => history.appendRow(r));
   h.get('Utilities').sleep = () => {
     const s = mock.ss.getSheetByName('Holdings');
-    const row = s.getDataRange().getValues().findIndex(r => r[2] === 'SOXX') + 1;
-    s.getRange(row, 13).setValue(source);
+    const HC = h.get('HC'), row = s.getDataRange().getValues().findIndex(r => r[HC.ticker - 1] === 'SOXX') + 1;   // v1.1.117
+    s.getRange(row, HC.sourceRaw).setValue(source);
   };
   const res = h.plain(h.ctx.refreshHoldings());
   const soxx = h.plain(mock.ss.getSheetByName('Portfolio History').getDataRange().getValues())

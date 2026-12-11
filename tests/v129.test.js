@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load, fixture } = require('./harness');
+const { holdingRow, holdingRows } = require('./holdings_rows');   // v1.1.117: columns by name
 const { makeServices, fakeThread } = require('./sheets_mock');
 
 const HAPI = 'Hapi App <no-reply@hapi.trade>';
@@ -101,9 +102,9 @@ test('tiny prices keep their precision all the way into Holdings (v1.1.30)', () 
     [h.date(2026, 9, 26), 'HAPI', 'Snapshot', 'NVDA', 3.1, 180.5, 500, '', 'USD', 'manual', '', '']]);
   h.ctx.refreshHoldings();                                   // no Coinbase answer in this test → last known price
   const hold = mock.ss.getSheetByName('Holdings');
-  const shib = hold._rows(13).find(r => r[2] === 'SHIBUSD');
-  assert.equal(shib[6], 0.0000061234, 'not rounded to 0.000006');
-  assert.equal(shib[12], 'last known (Coinbase unavailable)');
+  const shib = holdingRow(h, hold, 'SHIBUSD');
+  assert.equal(shib.price, 0.0000061234, 'not rounded to 0.000006');
+  assert.equal(shib.sourceRaw, 'last known (Coinbase unavailable)');
   assert.ok([...hold.cells.values()].map(String).some(c => c.includes('GOOGLEFINANCE("NVDA","price")/180.5-1)')));
   assert.equal(h.ctx.formulaNumber(5e-9), '0.000000005', 'never scientific notation in a formula');
   assert.equal(h.ctx.formulaNumber(1234.5678), '1234.5678');
@@ -122,18 +123,18 @@ test('crypto is priced from Coinbase (GOOGLEFINANCE errors on crypto pairs); fai
   h.ctx.refreshHoldings();
   assert.deepEqual(mock.http.requests.slice().sort(), ['https://api.coinbase.com/v2/prices/ETH-USD/spot', 'https://api.coinbase.com/v2/prices/SHIB-USD/spot'],
     'one batch, crypto only — stocks stay on GOOGLEFINANCE');
-  const rows = mock.ss.getSheetByName('Holdings')._rows(13);
-  const eth = rows.find(r => r[2] === 'ETHUSD'), shib = rows.find(r => r[2] === 'SHIBUSD');
-  assert.equal(eth[6], 2750.12);
-  assert.match(eth[12], /^Coinbase · \d{4}-\d{2}-\d{2}/);
-  assert.equal(eth[7], '=D' + (rows.indexOf(eth) + 2) + '*G' + (rows.indexOf(eth) + 2), 'market value still a formula');
-  assert.deepEqual([shib[6], shib[12]], [0.0000061234, 'last known (Coinbase unavailable)']);
+  const hold = mock.ss.getSheetByName('Holdings');
+  const eth = holdingRow(h, hold, 'ETHUSD'), shib = holdingRow(h, hold, 'SHIBUSD');
+  assert.equal(eth.price, 2750.12);
+  assert.match(eth.sourceRaw, /^Coinbase · \d{4}-\d{2}-\d{2}/);
+  assert.equal(eth.value, '=I' + eth.row + '*J' + eth.row, 'market value still a formula (shares × price)');
+  assert.deepEqual([shib.price, shib.sourceRaw], [0.0000061234, 'last known (Coinbase unavailable)']);
   // Coinbase unreachable altogether: nothing breaks
   const m2 = makeServices(); const h2 = load({ services: m2.services });
   m2.http.responses['https://api.coinbase.com/v2/prices/ETH-USD/spot'] = new Error('DNS error');
   h2.ctx.getOrCreateLedgerSheet().getRange(2, 1, 1, 12).setValues([[h2.date(2026, 9, 26), 'HAPI', 'Snapshot', 'ETHUSD', 0.5, 2600, 1100, '', 'USD', 'manual', '', '']]);
   h2.ctx.refreshHoldings();
-  assert.equal(m2.ss.getSheetByName('Holdings')._rows(13).find(r => r[2] === 'ETHUSD')[6], 2600);
+  assert.equal(holdingRow(h2, m2.ss.getSheetByName('Holdings'), 'ETHUSD').price, 2600);
 });
 
 test('sanity check: only against a recent last known price — a real 50%+ move after months is not frozen (v1.1.31)', () => {
@@ -209,9 +210,8 @@ test('a run: HAPI emails and the bank deposit reach the ledger, Holdings is rebu
   // test began failing by itself. Either form prices GOOGL live with 320 as its fallback; the check is tested with fixed dates.
   assert.ok(cells.some(c => /^=IFERROR\(/.test(c) && c.includes('GOOGLEFINANCE("GOOGL","price")') && c.endsWith(',320)')),
     'GOOGL priced live, last known 320');
-  const values = hold._rows(13);
-  const googl = values.find(r => r[2] === 'GOOGL');
-  assert.deepEqual([googl[1], googl[3], googl[5]], ['HAPI', 3.25, 900]);
+  const googl = holdingRow(h, hold, 'GOOGL');
+  assert.deepEqual([googl.account, googl.qty, googl.cost], ['HAPI', 3.25, 900]);
   assert.ok(cells.some(c => /RATE_USD/.test(c)), 'DOP-equivalent through the Dashboard rate');
   assert.ok(mock.ss.getRangeByName('RATE_USD'), 'that named range exists');
   // a second run adds nothing

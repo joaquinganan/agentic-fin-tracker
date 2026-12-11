@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('./harness');
+const { holdingRow, holdingRows } = require('./holdings_rows');   // v1.1.117: columns by name
 const { makeServices } = require('./sheets_mock');
 
 function configured() {
@@ -63,10 +64,11 @@ test('Add Fund / Pension Balance: a new row every statement, the account is list
   assert.equal(ledger.filter(r => r[2] === 'Valuation').length, 3, 'rows are added, never overwritten');
   const accounts = mock.ss.getSheetByName('Investment Accounts')._rows(4).map(r => [r[0], r[1]]);
   assert.deepEqual(h.plain(accounts.filter(a => a[0] !== 'HAPI')), [['Liquidity fund', 'Fund'], ['Pension fund', 'Pension']], 'listed once each');
-  const holdings = mock.ss.getSheetByName('Holdings')._rows(8);
-  const fund = holdings.find(r => r[1] === 'Liquidity fund');
-  assert.equal(fund[2], 50 * 2277.6, 'the latest statement');
-  assert.ok(holdings.find(r => r[1] === 'Pension fund'));
+  // v1.1.117: Other accounts — the account in B, its value in D
+  const holdings = holdingRows(h, mock.ss.getSheetByName('Holdings'));
+  const fund = holdings.find(r => r.ticker === 'Liquidity fund');
+  assert.equal(fund.weightBar, 50 * 2277.6, 'the latest statement');
+  assert.ok(holdings.find(r => r.ticker === 'Pension fund'));
   assert.notEqual(lastToast(mock).timeout, -1);
   assert.match(mock.ui.alerts[mock.ui.alerts.length - 1], /Balance saved[\s\S]*Pension fund — DOP 800,000.00 as of 2026-08-31/);
   // invalid: nothing saved

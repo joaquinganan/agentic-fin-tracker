@@ -52,14 +52,14 @@ function holdings() {
 test('Holdings: the rate falls back to the one the build read; the cards sit off the folded columns', () => {
   const { sheet } = holdings();
   const cells = [...sheet.cells.entries()].map(([k, v]) => ({ r: +k.split(',')[0], c: +k.split(',')[1], v: String(v) }));
-  const usd = cells.find(x => /^=IF\(D\d+="DOP",IFERROR\(C\d+\/IFERROR\(1\*RATE_USD,/.test(x.v));
+  const usd = cells.find(x => /^=IF\(I\d+="DOP",IFERROR\(D\d+\/IFERROR\(1\*RATE_USD,/.test(x.v));   // v1.1.117: currency in I, value in D
   assert.ok(usd, 'Value (US$) with the fallback');
   assert.match(usd.v, /IFERROR\(1\*RATE_USD,\d+(\.\d+)?\)/, 'a number, not ""');
   const folded = c => sheet.getColumnGroupDepth(c) > 0;
   const cards = sheet.merges.filter(m => m.r1 === 4);   // merged across, row by row
   assert.ok(cards.length >= 5);
   for (const m of cards) for (let c = m.c1; c <= m.c2; c++) if (folded(c)) assert.ok(m.c2 - m.c1 >= 2 && !folded(m.c1), 'card at ' + m.c1 + ' starts on a folded column');
-  assert.ok(!folded(2) && !folded(3) && !folded(7) && !folded(9) && !folded(11) && !folded(14));
+  assert.ok([2, 4, 9, 11, 13, 15].every(c => !folded(c)), 'v1.1.117: B · D · I · K · M · O');
 });
 
 test("the BHD fund's statement goes to the user's only BHD fund account, whatever its name", () => {

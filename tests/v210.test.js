@@ -56,20 +56,21 @@ test('TODAY: the positions\' change of the day from the hidden changepct column;
   const { h, mock } = book();
   h.ctx.refreshHoldings();
   const sheet = mock.ss.getSheetByName('Holdings');
-  // v1.1.115: the cards moved off the folded columns (E:F, L): B · C:D · G:H · I:J · K:M · N:O
-  assert.equal(sheet.getRange(4, 3).getValue(), 'TODAY');
-  assert.match(String(sheet.getRange(5, 3).getValue()), /^=IFERROR\(SUMPRODUCT\(H\d+:H\d+,IFERROR\(T\d+:T\d+\/\(1\+T\d+:T\d+\),0\)\),""\)$/);
-  assert.equal(sheet.getRange(4, 11).getValue(), 'RETURN SINCE START');
-  assert.match(String(sheet.getRange(6, 14).getValue()), /^Fees US\$0\.00 · deposited RD\$0$/);
+  // v1.1.117 (deliberate): the mock's cards — B:C · D:E · I:J · K:L · M:N · O:P; the market value in K
+  assert.equal(sheet.getRange(4, 4).getValue(), 'TODAY');
+  assert.match(String(sheet.getRange(5, 4).getValue()), /^=IFERROR\(SUMPRODUCT\(K\d+:K\d+,IFERROR\(T\d+:T\d+\/\(1\+T\d+:T\d+\),0\)\),""\)$/);
+  assert.equal(sheet.getRange(4, 13).getValue(), 'RETURN SINCE START');
+  assert.match(String(sheet.getRange(6, 15).getValue()), /^fees US\$0\.00 · deposited RD\$0$/);
 });
 
 test('positions: Day (from T) and 30 days of prices — none for crypto, which GOOGLEFINANCE does not price', () => {
   const { h, mock } = book();
   h.ctx.refreshHoldings();
   const sheet = mock.ss.getSheetByName('Holdings'), cells = cellsOf(sheet);
-  const head = cells.find(x => x.v === 'Day'), row = t => cells.find(x => x.c === 3 && x.v === t).r;
-  assert.equal(head.c, 14);
-  assert.equal(sheet.getRange(row('GOOGL'), 14).getValue(), '=IF(T' + row('GOOGL') + '="","",T' + row('GOOGL') + ')');
+  // v1.1.117: Day in L, 30 days in O, the ticker in B
+  const head = cells.find(x => x.v === 'Day'), row = t => cells.find(x => x.c === 2 && x.v === t).r;
+  assert.equal(head.c, 12);
+  assert.equal(sheet.getRange(row('GOOGL'), 12).getValue(), '=IF(T' + row('GOOGL') + '="","",T' + row('GOOGL') + ')');
   assert.match(String(sheet.getRange(row('GOOGL'), 15).getValue()), /SPARKLINE\(GOOGLEFINANCE\("GOOGL","close",TODAY\(\)-30,TODAY\(\)\)/);
   assert.equal(sheet.getRange(row('ETHUSD'), 15).getValue(), '');
 });
@@ -79,9 +80,10 @@ test('folded: avg cost and cost basis, dividends, and the notes — and a rebuil
   h.ctx.refreshHoldings();
   h.ctx.refreshHoldings();
   const sheet = mock.ss.getSheetByName('Holdings');
-  assert.deepEqual([5, 6, 12].map(c => sheet.getColumnGroupDepth(c)), [1, 1, 1]);
-  assert.deepEqual([4, 7, 13].map(c => sheet.getColumnGroupDepth(c)), [0, 0, 0]);
-  assert.ok(sheet.colCollapsed.has(5) && sheet.colCollapsed.has(12));
+  // v1.1.117: avg cost, cost basis and dividends side by side (F:H), one group
+  assert.deepEqual([6, 7, 8].map(c => sheet.getColumnGroupDepth(c)), [1, 1, 1]);
+  assert.deepEqual([5, 9, 16].map(c => sheet.getColumnGroupDepth(c)), [0, 0, 0]);
+  assert.ok(sheet.colCollapsed.has(6));
   const notes = cellsOf(sheet).find(x => /^Positions start from each account/.test(String(x.v))).r;
   assert.equal(sheet.getRowGroupDepth(notes), 1);
   assert.ok(Object.keys(sheet.rowDepth).every(r => sheet.rowDepth[r] <= 1) && Object.keys(sheet.colDepth).every(c => sheet.colDepth[c] <= 1));
@@ -102,11 +104,12 @@ test('"Where it is": ranked bars of the accounts, largest first, with US$ and sh
   h.ctx.refreshHoldings();
   const sheet = mock.ss.getSheetByName('Holdings'), cells = cellsOf(sheet);
   const head = cells.find(x => x.v === 'Where it is');
-  const names = cells.filter(x => x.c === 10 && x.r > head.r && x.r <= head.r + 3).sort((a, b) => a.r - b.r).map(x => x.v);
+  // v1.1.117: at the left under Other accounts — the account in B, the bar in D, US$ in I, the share in J
+  const names = cells.filter(x => x.c === 2 && x.r > head.r && x.r <= head.r + 3).sort((a, b) => a.r - b.r).map(x => x.v);
   assert.ok(names.length >= 2, JSON.stringify(names));
-  const values = names.map((_, i) => sheet.getRange(head.r + 1 + i, 14).getValue());
+  const values = names.map((_, i) => sheet.getRange(head.r + 1 + i, 9).getValue());
   assert.deepEqual(values.slice().sort((a, b) => b - a), values, 'largest first');
-  assert.match(String(sheet.getRange(head.r + 1, 11).getValue()), /^=SPARKLINE\(N\d+,\{"charttype","bar"/);
-  const share = names.map((_, i) => sheet.getRange(head.r + 1 + i, 15).getValue()).reduce((s, x) => s + x, 0);
+  assert.match(String(sheet.getRange(head.r + 1, 4).getValue()), /^=SPARKLINE\(I\d+,\{"charttype","bar"/);
+  const share = names.map((_, i) => sheet.getRange(head.r + 1 + i, 10).getValue()).reduce((s, x) => s + x, 0);
   assert.ok(Math.abs(share - 1) < 1e-9);
 });

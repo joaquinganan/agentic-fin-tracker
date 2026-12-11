@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.116** (11 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.117** (11 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas— y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.116)
+## 2. Estado actual (v1.1.117)
 
-- **604 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **608 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -143,8 +143,10 @@ git push
   categorizan a mano. El catálogo de tarjetas lleva solo **condiciones públicas del producto**: la tasa es el cashback
   base; puntos, millas y promociones por día o con vencimiento van en la nota. Nunca límites de crédito, fechas de
   corte o de pago, ni costos de un titular (esos van en el Setup Wizard de cada quien).
-- **Holdings (v1.1.110):** las columnas B–M de posiciones son fijas (Portfolio History lee el valor de H; la espera de
-  precios lee "live" en M; T guarda el changepct oculto). Lo nuevo va de N en adelante; lo plegado son grupos de columnas.
+- **Holdings (v1.1.117):** cada columna está en un solo mapa, `HC` (`07_investments.gs`); nada lee una columna por número.
+  El texto del origen del precio ("live", "last known — possible 3-for-1 split") vive oculto en `HC.sourceRaw`: lo leen
+  la espera de precios y el aviso de splits; la columna visible le agrega ✓ / ⚠. Portfolio History lee el valor de
+  `HC.value`; T guarda el changepct oculto. Las pruebas leen las columnas por nombre (`tests/holdings_rows.js`).
 - **Dashboard (v1.1.116, la maqueta aprobada):** izquierda B:F, derecha H:K, auxiliares ocultos en M:R; el mapa anual
   vive en la pestaña **Year**, de la que el Dashboard lee sus números (`Year!$C$n:$N$n`), y Year lee año, mes y tasas
   por sus nombres (se construye justo después de los controles). Ingresos y deducciones y la tabla de meses son grupos

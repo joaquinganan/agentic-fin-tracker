@@ -2,6 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load, fixture } = require('./harness');
+const { holdingRow, holdingRows } = require('./holdings_rows');   // v1.1.117: columns by name
 const { makeServices, fakeThread } = require('./sheets_mock');
 
 function configured() {
@@ -87,6 +88,7 @@ test('balances: the same account and date again updates it; another date adds a 
   add('2026-01-01', '700000');                       // an earlier statement: the start
   const rows = h.plain(mock.ss.getSheetByName('Investment Ledger')._rows(12).filter(r => r[2] === 'Valuation'));
   assert.deepEqual(rows.map(r => [h.ctx.normalizeDateForCompare(r[0]), r[6]]).sort(), [['2026-01-01', 700000], ['2026-09-08', 760000]]);
-  const perf = mock.ss.getSheetByName('Holdings')._rows(8).find(r => r[1] === 'Pension fund' && typeof r[2] !== 'number');
-  assert.equal(h.ctx.normalizeDateForCompare(perf[2]), '2026-01-01', 'tracked since the earliest balance');
+  // v1.1.117: Performance — the account in K, since in L
+  const perf = holdingRows(h, mock.ss.getSheetByName('Holdings')).find(r => r.value === 'Pension fund');
+  assert.equal(h.ctx.normalizeDateForCompare(perf.day), '2026-01-01', 'tracked since the earliest balance');
 });

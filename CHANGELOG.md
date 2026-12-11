@@ -2,6 +2,25 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.117 (Dec 11, 2026) — Holdings of the approved mock
+- **Requested** (the mock redrawn "as Sheets allows", approved):
+  - a **teal band** naming the accounts and the latest statement; the page grey, every block white;
+  - six cards on columns never folded (B:C · D:E · I:J · K:L · M:N · O:P);
+  - **positions in the mock's order**: ticker, account, the **weight as a bar** and its %, the folded avg cost / cost
+    basis / dividends (F:H, one group), shares, price, market value, day, P/L, P/L %, 30 days, and the price with its
+    sign — **✓ live** / **⚠ last known…**. The source's own text stays in a hidden column: the live-price wait and the
+    split hint read it, unchanged;
+  - the TOTAL row says how many positions, and the day's change of all of them;
+  - **below, side by side**: Other accounts (value, units × unit price · as of, currency, US$) with TOTAL INVESTED and
+    **"Where it is"** at the left; **Performance** (account, since, start, net deposits, now · gain, return · annualized)
+    and **Value over time** at the right;
+  - the notes last, folded, with **every warning** — Performance's funding gaps included (they only reached the band).
+- Every column is in one map, `HC`: the live-price wait reads the source from `HC.sourceRaw`, the refresh reads the
+  market values from `HC.value` (Portfolio History records them as before). Tests read the columns by name
+  (`tests/holdings_rows.js`).
+- Tests: `tests/v217.test.js`. Tests that counted Holdings' columns (v129, v133, v134, v135, v148, v156, v181, v182,
+  v210, v215) read them by name now, on purpose.
+
 ### v1.1.116 (Dec 11, 2026) — the Dashboard of the approved mock, and a Year tab
 - **Requested** ("there are still many differences"; then the mock redrawn "as Sheets allows", approved): v1.1.109–114
   moved blocks and added columns but kept the year grid on the Dashboard, which held every column to a month's width.

@@ -10,7 +10,8 @@ const { makeServices } = require('./sheets_mock');
 let sheets = 0;
 function sourcesSheet(h, mock, values) {
   const s = mock.ss.insertSheet('S' + (++sheets));
-  s.getRange(5, 13, values.length, 1).setValues(values.map(v => [v]));
+  // v1.1.117: the source's own text is in its hidden column (HC.sourceRaw); the visible one adds ✓ / ⚠
+  s.getRange(5, h.get('HC').sourceRaw, values.length, 1).setValues(values.map(v => [v]));
   return s;
 }
 
@@ -19,7 +20,7 @@ test('waiting for live prices: stops as soon as they load; gives up early on a s
   const h = load({ services: mock.services });
   const s = sourcesSheet(h, mock, ['last known', 'live', 'Coinbase · 2026-09-29 06:04']);
   let sleeps = 0;
-  const live = h.plain(h.ctx.waitForLivePrices(s, 5, 3, { sleep: () => { sleeps++; s.getRange(5, 13).setValue('live'); } }));
+  const live = h.plain(h.ctx.waitForLivePrices(s, 5, 3, { sleep: () => { sleeps++; s.getRange(5, h.get('HC').sourceRaw).setValue('live'); } }));
   assert.deepEqual(live, [true, true, true]);
   assert.equal(sleeps, 1, 'one check after it loaded');
   const stuck = sourcesSheet(h, mock, ['last known — check symbol', 'last known']);
@@ -95,8 +96,8 @@ test('a refresh records the price GOOGLEFINANCE loads, not the ledger\'s it show
   // while it waits, GOOGLEFINANCE finishes loading: 170 instead of the ledger's 150
   h.get('Utilities').sleep = () => {
     const s = mock.ss.getSheetByName('Holdings');
-    const row = s.getDataRange().getValues().findIndex(r => r[2] === 'GOOGL') + 1;   // row 1 is index 0
-    s.getRange(row, 8).setValue(340); s.getRange(row, 13).setValue('live');
+    const HC = h.get('HC'), row = s.getDataRange().getValues().findIndex(r => r[HC.ticker - 1] === 'GOOGL') + 1;   // row 1 is index 0
+    s.getRange(row, HC.value).setValue(340); s.getRange(row, HC.sourceRaw).setValue('live');
   };
   h.ctx.refreshHoldings();
   const today = h.ctx.normalizeDateForCompare(new Date());
