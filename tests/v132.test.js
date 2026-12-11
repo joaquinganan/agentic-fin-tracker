@@ -152,7 +152,8 @@ test('Holdings: a Performance block, and the chart is replaced — not stacked �
   h.ctx.refreshHoldings();
   h.ctx.refreshHoldings();
   const sheet = mock.ss.getSheetByName('Holdings');
-  assert.deepEqual(sheet.charts.map(c => c.cfg.type).sort(), ['LINE', 'PIE'], 'one of each after two rebuilds — not stacked (v1.1.34: + allocation pie)');
+  // v1.1.110: the allocation is ranked bars in cells (no pie): one line chart after two rebuilds — not stacked
+  assert.deepEqual(sheet.charts.map(c => c.cfg.type), ['LINE'], 'one chart after two rebuilds — not stacked');
   const values = [...sheet.cells.values()].map(String);
   assert.ok(values.some(v => v.endsWith('Performance')) && values.includes('All accounts'), 'Performance section and its total row');
   assert.equal(mock.ss.getSheetByName('Portfolio History')._rows(6).filter(r => r[1] === 'TOTAL').length, 2, 'today recorded once');

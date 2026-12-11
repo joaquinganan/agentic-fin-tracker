@@ -71,6 +71,15 @@ class FakeRange {
   setBackgrounds(colors) { this._checkShape(colors, 'setBackgrounds'); this.sheet.styles.push({ m: 'setBackgrounds', rect: this._rect(), v: colors }); return this; }
   setFontColors(colors) { this._checkShape(colors, 'setFontColors'); this.sheet.styles.push({ m: 'setFontColors', rect: this._rect(), v: colors }); return this; }
   getSheet() { return this.sheet; }
+  // v1.1.110: column groups, the same way
+  shiftColumnGroupDepth(delta) {
+    for (let c = this.col; c <= this.getLastColumn(); c++) {
+      const d = (this.sheet.colDepth[c] || 0) + delta;
+      if (d < 0) throw new Error('Mock: column ' + c + ' has no group to remove');
+      this.sheet.colDepth[c] = d;
+    }
+    return this;
+  }
   // v1.1.109: row groups (fold with +). Like Sheets, a depth can't go below 0 — that throws.
   shiftRowGroupDepth(delta) {
     for (let r = this.row; r <= this.getLastRow(); r++) {
@@ -146,7 +155,7 @@ class FakeRange {
 class FakeSheet {
   constructor(ss, name) {
     Object.assign(this, { ss, name, maxRows: 1000, maxCols: 26, cells: new Map(), filter: null, frozenRows: 0,
-      hidden: [], hiddenRows: new Set(), merges: [], charts: [], cfRules: [], rowHeights: {}, widths: {}, styles: [], rowDepth: {}, collapsed: new Set(),
+      hidden: [], hiddenRows: new Set(), merges: [], charts: [], cfRules: [], rowHeights: {}, widths: {}, styles: [], rowDepth: {}, collapsed: new Set(), colDepth: {}, colCollapsed: new Set(),
       id: 1000 + ss.sheets.length });
   }
   /** A write into a cell hidden under a merge would be invisible in Sheets — treat it as a layout bug. */
@@ -159,6 +168,13 @@ class FakeSheet {
   }
   getParent() { return this.ss; }
   getRowGroupDepth(r) { return this.rowDepth[r] || 0; }
+  getColumnGroupDepth(c) { return this.colDepth[c] || 0; }
+  getColumnGroup(c, depth) {
+    if ((this.colDepth[c] || 0) < depth) return null;
+    let first = c; while (first > 1 && (this.colDepth[first - 1] || 0) >= depth) first--;
+    return { collapse: () => { this.colCollapsed.add(first); return this; }, expand: () => { this.colCollapsed.delete(first); return this; } };
+  }
+  setColumnGroupControlPosition(p) { this.colGroupControl = p; return this; }
   getRowGroup(r, depth) {
     if ((this.rowDepth[r] || 0) < depth) return null;
     let first = r; while (first > 1 && (this.rowDepth[first - 1] || 0) >= depth) first--;

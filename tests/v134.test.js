@@ -70,18 +70,20 @@ test('Holdings: the Dashboard look — title band, KPI cards, sections, chips, t
   h.ctx.refreshHoldings();
   const sheet = mock.ss.getSheetByName('Holdings');
   const values = [...sheet.cells.values()].map(String);
-  for (const v of ['📈  Investments', 'PORTFOLIO VALUE', 'UNREALIZED P/L', 'RETURN SINCE START', '📊  Positions', '🏦  Other accounts',
-                   'TOTAL INVESTED', '📐  Performance', 'All accounts']) assert.ok(values.includes(v), v);
+  for (const v of ['📈  Investments', 'PORTFOLIO VALUE', 'TODAY', 'UNREALIZED P/L', 'RETURN SINCE START', '🏦  Other accounts',
+                   'TOTAL INVESTED', '📐  Performance', 'All accounts', 'Where it is']) assert.ok(values.includes(v), v);
+  assert.ok(values.some(v => v.indexOf('📊  Positions') === 0), 'Positions (v1.1.110: its title says what is folded)');
   assert.ok(sheet.styles.some(s => s.m === 'setBackground' && s.v === '#1F3864' && s.rect.r1 === 1 && s.rect.r2 === 2), 'navy title band');
   assert.ok(sheet.merges.length >= 6, 'title, subtitle and KPI cards are merged');
-  const kpiReturn = sheet.getRange(5, 8).getValue();
+  const kpiReturn = sheet.getRange(5, 10).getValue();   // v1.1.110: after the TODAY card
   const allRow = sheet._rows(8).findIndex(r => r[1] === 'All accounts') + 2;
   assert.equal(kpiReturn, '=H' + allRow, 'the RETURN SINCE START card shows the all-accounts return');
   const rules = sheet.cfRules;
   assert.ok(rules.some(r => r.whenTextEqualTo === 'live') && rules.some(r => r.whenTextStartsWith === 'Coinbase') &&
     rules.some(r => r.whenTextStartsWith === 'last known'), 'price-source chips');
   assert.ok(rules.some(r => r.setGradientMaxpoint), 'weight colour scale');
-  assert.deepEqual(sheet.charts.map(c => c.cfg.type).sort(), ['PIE'], 'one day of history: allocation pie only');
+  // v1.1.110: "Where it is" is ranked bars in cells, not a pie; one day of history draws no line yet
+  assert.deepEqual(sheet.charts.map(c => c.cfg.type), [], 'one day of history: no chart');
 });
 
 test('the other investment tabs are styled: ledger chips, history day bands and TOTAL rows, account kinds', () => {

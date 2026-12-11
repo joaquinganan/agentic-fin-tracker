@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.109 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.110 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.109"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.110"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -4211,7 +4211,11 @@ function parseLAFISECardStatement(text) {
  * interest): a row in dollars, or fees or interest in the summary, sends the statement to Unrecognized. Pure.
  */
 const BANESCO_CARD_ROW_RE = /^(\d{2})\/(\d{2})\/(\d{4}) \d{2}\/\d{2}\/\d{4} (?:\d{3,} )?(.+?) (RD|US)\$\s?(\()?([\d,]+\.\d{2})\)?$/;
-const BANESCO_CARD_TOTAL_RE = /^Total transacciones en\b.*?\$\s?\(?([\d,]+\.\d{2})\)? (?:RD|US)?\$\s?\(?([\d,]+\.\d{2})\)?$/i;
+// v1.1.110: the layout before October 2026 (January–September seen): the description on the line BEFORE its row, the
+// amount without "RD$" ("29/08/2026 31/08/2026 109401 2,085.00", a credit "(14,462.80)"), and the total line's amounts
+// without "RD$" either
+const BANESCO_CARD_OLD_ROW_RE = /^(\d{2})\/(\d{2})\/(\d{4}) \d{2}\/\d{2}\/\d{4} \d{3,} (\()?([\d,]+\.\d{2})\)?$/;
+const BANESCO_CARD_TOTAL_RE = /^Total transacciones en\b.*?(?:(?:RD|US)\$\s?)?\(?([\d,]+\.\d{2})\)?\s+(?:(?:RD|US)\$\s?)?\(?([\d,]+\.\d{2})\)?$/i;
 // a line that goes on with the description before it: a few words, no amount, not a heading or footer
 const BANESCO_CARD_CONTINUATION_RE = /^(?!Total\b|Banesco\b|www\.|Fecha\b|Moneda\b|Detalle\b|Tus\b|Estado\b|P[áa]gina\b)[^\d$*:]{1,30}$/i;
 function parseBanescoCardStatement(text) {
@@ -4220,14 +4224,22 @@ function parseBanescoCardStatement(text) {
   const out = { holder: '', currency: 'DOP', cut: '', rows: [], incoming: [], entries: [], problems: [] };
   const num = s => Number(String(s).replace(/,/g, ''));
   const field = label => { const m = flat.match(new RegExp(label + ':\\s*(?:RD\\$\\s?)?(-?[\\d,]+\\.\\d{2})', 'i')); return m ? num(m[1]) : null; };
-  const cut = flat.match(/Fecha de Corte:\s*(\d{1,2})\/([a-z]{3})[a-z]*\/(\d{4})/i);
+  // v1.1.110: in the older layout the date comes a line later, after the holder's address
+  // — but never past "Paga antes del:" (that date is the payment's)
+  const cut = flat.match(/Fecha de Corte:(?:(?!Paga antes del).)*?(\d{1,2})\/([a-z]{3})[a-z]*\/(\d{4})/i);
   if (cut && SPANISH_MONTHS[cut[2].toLowerCase()]) {
     out.cut = cut[3] + '-' + String(SPANISH_MONTHS[cut[2].toLowerCase()]).padStart(2, '0') + '-' + cut[1].padStart(2, '0');
   }
   let total = null, last = null;
-  lines.forEach(line => {
+  lines.forEach((line, i) => {
     let m = line.match(BANESCO_CARD_TOTAL_RE);
     if (m) { total = { debits: num(m[1]), credits: num(m[2]) }; last = null; return; }
+    m = line.match(BANESCO_CARD_OLD_ROW_RE);
+    if (m) {   // v1.1.110: the older layout — its description is the line before
+      out.rows.push({ day: m[3] + '-' + m[2] + '-' + m[1], description: (lines[i - 1] || '').trim(), amount: num(m[5]), currency: 'DOP',
+        direction: m[4] ? 'credit' : 'debit' });
+      return;
+    }
     m = line.match(BANESCO_CARD_ROW_RE);
     if (m) {
       const credit = !!m[6], description = m[4].trim();
@@ -4244,7 +4256,9 @@ function parseBanescoCardStatement(text) {
       /^Cashback\b/i.test(r.description) ? 'cashback' : 'refund';
   });
   // v1.1.98: either balance can be negative (in the card holder's favor)
-  const previous = field('Balance anterior'), closing = field('Balance al corte'), purchases = field('Consumos\\/D[ée]bitos'),
+  // v1.1.110: the older layout puts the card's number between "Balance al corte:" and its amount
+  const closingMatch = flat.match(/Balance al corte:.*?(-?[\d,]+\.\d{2})/i);
+  const previous = field('Balance anterior'), closing = closingMatch ? num(closingMatch[1]) : null, purchases = field('Consumos\\/D[ée]bitos'),
     payments = field('Pagos\\/Cr[ée]ditos'), fees = field('Comisiones'), interest = field('Intereses del corte');
   if (!out.cut) out.problems.push('the statement\'s cut date was not found');
   if ([previous, closing, purchases, payments].some(x => x === null)) out.problems.push('the summary (balances, debits, credits) was not found');
@@ -9612,6 +9626,7 @@ function buildHoldingsSheet(h, prices) {
   let sheet = ss.getSheetByName(HOLDINGS_SHEET);
   if (sheet) {
     sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).breakApart();
+    removeSheetGroups(sheet);   // v1.1.110: the folded columns and notes of the last build
     sheet.clear();
     sheet.setConditionalFormatRules([]);
     sheet.getCharts().forEach(c => sheet.removeChart(c));   // sheet.clear() keeps embedded charts
@@ -9644,18 +9659,22 @@ function buildHoldingsSheet(h, prices) {
   sheet.getRange('B1:M1').merge().setValue('📈  Investments').setFontSize(20).setFontWeight('bold').setFontColor('#FFFFFF');
   sheet.getRange('B2:M2').merge().setValue('Holdings  ·  stocks and ETFs from GOOGLEFINANCE, crypto from Coinbase  ·  built ' +
     Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') + '  ·  amounts in US$').setFontColor(T.line);
-  sheet.setRowHeight(3, 10);
 
   // ---- 4-6 KPI cards (the return is filled in once the Performance block exists)
+  // v1.1.110: TODAY from each position's change of the day (the hidden column T: changepct, so value × c / (1 + c))
+  const dayRange = c => c + R.posFirst + ':' + c + R.posLast;
+  const dayUsd = 'SUMPRODUCT(' + dayRange('H') + ',IFERROR(' + dayRange('T') + '/(1+' + dayRange('T') + '),0))';
   const kpis = [
     { c: 2, label: 'PORTFOLIO VALUE', value: '=C' + R.grand, fmt: usd, note: '=IFERROR("RD$"&TEXT(C' + R.grand + '*RATE_USD,"#,##0")&" · DOP-equivalent","")' },
-    { c: 4, label: 'INVESTED (COST BASIS)', value: '=F' + R.posTotal, fmt: usd, note: 'Positions + cash, from the ledger' },
-    { c: 6, label: 'UNREALIZED P/L', value: '=I' + R.posTotal, fmt: '"+US$"#,##0.00;"−US$"#,##0.00',
+    { c: 4, label: 'TODAY', value: h.positions.length ? '=IFERROR(' + dayUsd + ',"")' : '—', fmt: '"▲ US$"#,##0.00;"▼ US$"#,##0.00;"US$"0.00',
+      note: h.positions.length ? '=IFERROR(TEXT(' + dayUsd + '/(H' + R.posTotal + '-' + dayUsd + '),"+0.00%;-0.00%")&" on positions","")' : 'No positions' },
+    { c: 6, label: 'INVESTED (COST BASIS)', value: '=F' + R.posTotal, fmt: usd, note: 'Positions + cash, from the ledger' },
+    { c: 8, label: 'UNREALIZED P/L', value: '=I' + R.posTotal, fmt: '"▲ US$"#,##0.00;"▼ US$"#,##0.00',
       note: '=IFERROR(TEXT(J' + R.posTotal + ',"+0.00%;-0.00%")&" on cost","")' },
-    { c: 8, label: 'RETURN SINCE START', value: '—', fmt: '+0.00%;-0.00%;0.00%', note: 'Deposits left out · Modified Dietz' },
-    { c: 10, label: 'DIVIDENDS ' + year, value: h.totals.dividendsYtd, fmt: usd, note: 'Fees ' + year + ': US$' + h.totals.feesYtd.toFixed(2) },
-    { c: 12, label: 'DEPOSITED ' + year, value: h.totals.contributionsYtd.DOP, fmt: '"RD$"#,##0',
-      note: h.totals.contributionsYtd.USD ? '+ US$' + h.totals.contributionsYtd.USD.toFixed(2) : 'From bank transfers' }
+    { c: 10, label: 'RETURN SINCE START', value: '—', fmt: '"▲ "0.00%;"▼ "0.00%;0.00%', note: 'Deposits left out · Modified Dietz' },
+    { c: 12, label: year + ' · DIVIDENDS', value: h.totals.dividendsYtd, fmt: usd,
+      note: 'Fees US$' + h.totals.feesYtd.toFixed(2) + ' · deposited RD$' + Math.round(h.totals.contributionsYtd.DOP).toLocaleString('en-US') +
+        (h.totals.contributionsYtd.USD ? ' + US$' + h.totals.contributionsYtd.USD.toFixed(2) : '') }
   ];
   sheet.setRowHeight(R.kpiLabel, 22); sheet.setRowHeight(R.kpiValue, 36); sheet.setRowHeight(R.kpiNote, 22);
   kpis.forEach(k => {
@@ -9666,11 +9685,11 @@ function buildHoldingsSheet(h, prices) {
     sheet.getRange(R.kpiValue, k.c).setValue(k.value).setFontSize(18).setFontWeight('bold').setFontColor(T.navy).setNumberFormat(k.fmt);
     sheet.getRange(R.kpiNote, k.c).setValue(k.note).setFontSize(8).setFontColor(T.muted);
   });
-  R.kpiReturnCol = 8;
+  R.kpiReturnCol = 10;   // v1.1.110: after TODAY
   sheet.setRowHeight(7, 12);
 
   // ---- positions
-  section(R.posHead, 2, 13, '📊  Positions');
+  section(R.posHead, 2, 15, '📊  Positions  ·  avg cost, cost basis and dividends: + above the columns');
   const heads = ['Account', 'Ticker', 'Shares', 'Avg cost', 'Cost basis', 'Price', 'Market value', 'Unrealized P/L', 'P/L %', 'Weight', 'Dividends', 'Price source'];
   tableHead(R.posCols, 2, heads);
   sheet.getRange(1, DAY_CHANGE_COL, sheet.getMaxRows(), 1).clearContent();
@@ -9699,6 +9718,19 @@ function buildHoldingsSheet(h, prices) {
   sheet.getRange(R.posFirst, 11, nRows, 1).setNumberFormat('0.0%');
   sheet.getRange(R.posFirst, 12, nRows, 1).setNumberFormat(usd);
   sheet.getRange(R.posFirst, 13, nRows, 1).setFontSize(8).setHorizontalAlignment('center');
+  // v1.1.110: the day's change (from the hidden T) and the last 30 days, after the table's fixed columns (B–M)
+  tableHead(R.posCols, 14, ['Day', '30 days']);
+  h.positions.forEach((p, i) => {
+    const r = R.posFirst + i;
+    sheet.getRange(r, 14).setFormula('=IF(T' + r + '="","",T' + r + ')');
+    if (!isCryptoPair(p.ticker)) {
+      sheet.getRange(r, 15).setFormula('=IFERROR(SPARKLINE(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","close",TODAY()-30,TODAY())' +
+        ',{"charttype","line";"color","' + T.accent + '";"linewidth",1.5}),"")');
+    }
+  });
+  sheet.getRange(R.posFirst, 14, nRows, 1).setNumberFormat('"▲ "0.00%;"▼ "0.00%;0.00%').setHorizontalAlignment('right');
+  stripe(R.posFirst, 14, R.posTotal - R.posFirst, 2);
+  totalRow(R.posTotal, 14, 2);
 
   // ---- other accounts (tracked by balance)
   section(R.valHead, 2, 7, '🏦  Other accounts');
@@ -9734,6 +9766,8 @@ function buildHoldingsSheet(h, prices) {
     .concat(h.warnings.map(w => '⚠️ ' + w));
   sheet.getRange(R.notes, 2, notes.length, 1).setValues(notes.map(n => [n])).setFontSize(8).setFontColor(T.muted);
   R.notesEnd = R.notes + notes.length - 1;
+  // v1.1.110: the warnings also in the band at the top (row 3), where they are seen
+  setHoldingsBanner(sheet, h.warnings);
 
   // ---- conditional looks: P/L colours, price-source chips, weight scale
   const rows = n => sheet.getRange(R.posFirst, n, nRows, 1);
@@ -9744,7 +9778,9 @@ function buildHoldingsSheet(h, prices) {
     rule().whenTextEqualTo('live').setBackground('#E8F5E9').setFontColor('#2E7D32').setRanges([rows(13)]).build(),
     rule().whenTextStartsWith('Coinbase').setBackground('#E0F2F1').setFontColor('#00695C').setRanges([rows(13)]).build(),
     rule().whenTextStartsWith('last known').setBackground('#FFF4D6').setFontColor('#92400E').setRanges([rows(13)]).build(),
-    rule().setGradientMinpoint('#FFFFFF').setGradientMaxpoint('#C9D7EF').setRanges([sheet.getRange(R.posFirst, 11, nRows - 1, 1)]).build()
+    rule().setGradientMinpoint('#FFFFFF').setGradientMaxpoint('#C9D7EF').setRanges([sheet.getRange(R.posFirst, 11, nRows - 1, 1)]).build(),
+    rule().whenNumberGreaterThan(0).setFontColor(T.good).setRanges([rows(14)]).build(),   // v1.1.110: the day
+    rule().whenNumberLessThan(0).setFontColor(T.bad).setRanges([rows(14)]).build()
   ]);
 
   // ---- columns
@@ -9752,9 +9788,52 @@ function buildHoldingsSheet(h, prices) {
   sheet.setColumnWidth(2, 170);
   for (let c = 3; c <= 12; c++) sheet.setColumnWidth(c, 108);
   sheet.setColumnWidth(13, 200);
+  sheet.setColumnWidth(14, 80);
+  sheet.setColumnWidth(15, 120);
+  // v1.1.110: folded — avg cost and cost basis (E:F), dividends (L), and the notes under the tables
+  sheet.setColumnGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
+  [[5, 2], [12, 1]].forEach(([c, n]) => {
+    sheet.getRange(1, c, 1, n).shiftColumnGroupDepth(1);
+    const g = sheet.getColumnGroup(c, 1);
+    if (g) g.collapse();
+  });
+  sheet.setRowGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
+  sheet.getRange(R.notes, 1, notes.length, 1).shiftRowGroupDepth(1);
+  const notesGroup = sheet.getRowGroup(R.notes, 1);
+  if (notesGroup) notesGroup.collapse();
   sheet.setFrozenRows(2);
   sheet.setHiddenGridlines(true);
   return { sheet: sheet, rows: R };
+}
+
+/** v1.1.110: removes a sheet's row and column groups (a rebuild makes its own). */
+function removeSheetGroups(sheet) {
+  for (let r = 1; r <= Math.min(sheet.getMaxRows(), 600); r++) {
+    const d = sheet.getRowGroupDepth(r);
+    if (d > 0) sheet.getRange(r, 1).shiftRowGroupDepth(-d);
+  }
+  for (let c = 1; c <= Math.min(sheet.getMaxColumns(), 30); c++) {
+    const d = sheet.getColumnGroupDepth(c);
+    if (d > 0) sheet.getRange(1, c).shiftColumnGroupDepth(-d);
+  }
+}
+
+/** v1.1.110: the warnings band at the top of Holdings (row 3): the first one, and how many more are below. */
+const HOLDINGS_BANNER_ROW = 3;
+function setHoldingsBanner(sheet, warnings) {
+  holdingsBannerShown = (warnings || []).slice();
+  const band = sheet.getRange(HOLDINGS_BANNER_ROW, 2, 1, 14);
+  band.merge();
+  sheet.getRange(HOLDINGS_BANNER_ROW, 2).setNote('');
+  if (!(warnings || []).length) { band.setValue('').setBackground(null); sheet.setRowHeight(HOLDINGS_BANNER_ROW, 10); return; }
+  band.setValue('⚠️  ' + warnings[0] + (warnings.length > 1 ? '   (+' + (warnings.length - 1) + ' more under the tables)' : ''))
+    .setBackground('#FFF4E0').setFontColor('#7A4F00').setFontSize(9).setWrap(true);
+  sheet.getRange(HOLDINGS_BANNER_ROW, 2).setNote(warnings.join('\n\n'));
+  sheet.setRowHeight(HOLDINGS_BANNER_ROW, 30);
+}
+let holdingsBannerShown = [];   // what the band shows in this execution (the Performance block adds its own after)
+function addHoldingsBanner(sheet, more) {
+  setHoldingsBanner(sheet, holdingsBannerShown.concat(more || []));
 }
 
 function styleLedgerSheet(sheet) {
@@ -10551,13 +10630,14 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
     ' — unless that came from cash already in the account, deposits are missing and show up as gain. Add them: 📊 Tracker › ➕ Add Balance or Deposit.');
   if (gaps.length) {
     sheet.getRange(totalRow + 1, 2, gaps.length, 1).setValues(gaps.map(g => [g])).setFontSize(9).setFontColor('#B45309').setFontWeight('bold');
+    addHoldingsBanner(sheet, gaps.map(g => g.replace(/^⚠️ /, '')));   // v1.1.110
   }
   const signed = sheet.getRange(first, 7, body.length, 2);
   sheet.setConditionalFormatRules(sheet.getConditionalFormatRules().concat([
     SpreadsheetApp.newConditionalFormatRule().whenNumberGreaterThan(0).setFontColor(T.good).setRanges([signed]).build(),
     SpreadsheetApp.newConditionalFormatRule().whenNumberLessThan(0).setFontColor(T.bad).setRanges([signed]).build()]));
 
-  // charts: value over time (line) and where it is (pie), side by side
+  // value over time (line chart) and where it is (ranked bars, v1.1.110), side by side
   const chartRow = totalRow + 3 + gaps.length;
   const col = 16;   // P:S, hidden helper tables
   const totals = historyValues.slice(1).filter(r => r[0] && r[1] === HISTORY_TOTAL)
@@ -10573,20 +10653,24 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
     sheet.insertChart(sheet.newChart().setChartType(Charts.ChartType.LINE)
       .addRange(sheet.getRange(1, col, totals.length + 1, 2)).setNumHeaders(1)
       .setPosition(chartRow + 1, 2, 0, 0).setOption('title', 'Portfolio value (US$)').setOption('legend', { position: 'none' })
-      .setOption('colors', [T.accent]).setOption('width', 620).setOption('height', 280).build());
+      .setOption('colors', [T.accent]).setOption('width', 600).setOption('height', 280).build());
   } else {
     sheet.getRange(chartRow + 1, 2, 1, 5).merge().setValue('The value chart appears once there are two days of history.')
       .setFontSize(9).setFontColor(T.muted);
   }
   if (alloc.length) {
-    sheet.getRange(1, col + 2, 1, 2).setValues([['Account', 'Value (US$)']]);
-    ensureRowCapacity(sheet, alloc.length + 1);
-    sheet.getRange(2, col + 2, alloc.length, 2).setValues(alloc.map(a => [a.account, +a.value.toFixed(2)]));
-    sheet.insertChart(sheet.newChart().setChartType(Charts.ChartType.PIE)
-      .addRange(sheet.getRange(1, col + 2, alloc.length + 1, 2)).setNumHeaders(1)
-      .setPosition(chartRow + 1, 8, 20, 0).setOption('title', 'Allocation by account').setOption('pieHole', 0.45)
-      .setOption('colors', [T.navy, T.accent, '#0F766E', '#7FA6E8', '#C9D7EF', '#A6A6A6'])
-      .setOption('width', 460).setOption('height', 280).build());
+    // v1.1.110: "Where it is" as ranked bars (one hue, largest first) beside the value chart, instead of a pie
+    const total = alloc.reduce((s, a) => s + a.value, 0), first = chartRow + 1, last = first + alloc.length - 1;
+    ensureRowCapacity(sheet, last + 2);
+    sheet.getRange(first - 1, 10, 1, 6).setValues([['Where it is', '', '', '', 'US$', 'Share']])
+      .setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft);
+    sheet.getRange(first, 10, alloc.length, 1).setValues(alloc.map(a => [a.account])).setFontWeight('bold');
+    sheet.getRange(first, 11, alloc.length + 1, 3).mergeAcross();
+    sheet.getRange(first, 11, alloc.length, 1).setFormulas(alloc.map((a, i) => ['=SPARKLINE(N' + (first + i) + ',{"charttype","bar";"max",MAX(N' +
+      first + ':N' + last + ');"color1","' + T.accent + '"})']));
+    sheet.getRange(first, 14, alloc.length, 2).setValues(alloc.map(a => [+a.value.toFixed(2), total > 0 ? a.value / total : 0]));
+    sheet.getRange(first, 14, alloc.length, 1).setNumberFormat('"US$"#,##0');
+    sheet.getRange(first, 15, alloc.length, 1).setNumberFormat('0%');
   }
   sheet.hideColumns(col, 4);
   return chartRow;

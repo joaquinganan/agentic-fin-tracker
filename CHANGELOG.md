@@ -2,6 +2,24 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.110 (Dec 11, 2026) — a more compact Holdings; BANESCO's older card statements
+- **Reported:** BANESCO card statements from January to September 2026, read again by date range, went to Unrecognized
+  ("the statement's cut date was not found"). Until October Banesco used another layout: each description on the line
+  BEFORE its row, amounts without "RD$" ("29/08/2026 31/08/2026 109401 2,085.00", a credit in parentheses), and the cut
+  date and the closing balance a line after their labels. Both layouts are read now (January, April, August, September
+  and October checked against their totals); a missing cut date never takes the payment date that follows it.
+- **Holdings (requested, the second half of the redesign):**
+  - a **warnings band** at the top (row 3): the first warning — including Performance's funding gaps — and how many more;
+  - six cards: value, **TODAY** (each position's change of the day, from the hidden changepct column), invested, unrealized
+    P/L, return since start, and the year's dividends with fees and deposits;
+  - positions gain **Day** and **30 days** (a SPARKLINE of GOOGLEFINANCE's closes; none for crypto) after the fixed
+    columns B–M, which Portfolio History and the live-price wait read as before;
+  - **folded** (+ above the columns): avg cost and cost basis, dividends; and the notes under the tables;
+  - **"Where it is"**: ranked bars of the accounts with US$ and share, instead of the allocation pie.
+  - A rebuild removes the previous build's groups first.
+- Tests: `tests/v210.test.js`; the mock spreadsheet has column groups. v132 and v134 follow the cards and the pie's
+  replacement on purpose.
+
 ### v1.1.109 (Dec 11, 2026) — a more compact Dashboard, and a Cards sheet
 - **Requested:** a more compact Dashboard without losing anything it shows. Agreed on a mock-up first; this is its
   first half (Holdings comes next).

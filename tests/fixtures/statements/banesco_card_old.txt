@@ -1,0 +1,35 @@
+Tus Finanzas
+Estado de Tarjeta de Crédito
+Agosto2026
+CLIENTE EJEMPLO RD$
+Balance al corte:
+Nº de Tarjeta: 4000 **** **** 0000 -500.00
+Pago mínimo:
+Supercashback Visa 0.00
+Fecha de corte:
+Calle Ejemplo 1 11/AGO/2026
+Paga antes del:
+Santo Domingo 06/SEP/2026
+Resumen de tu cuenta
+RD$ RD$
+Balance anterior: -1,000.00 Límite de crédito: 20,000.00
+Consumos/Débitos: 3,700.00 Monto Disponible: 20,500.00
+Pagos/Créditos: 3,200.00 Saldo Prom. Capital M. Actual: 1,000.00
+Comisiones: 0.00 Saldo Prom. Capital M. Anterior: 0.00
+Intereses del corte: 0.00
+Detalle de tus transacciones
+CLIENTE EJEMPLO
+Nº de Tarjeta: 4000 **** **** 0000
+Transacciones en RD$ Pesos Dominicanos
+Fecha Fecha No. de
+Transacción Aplicación Referencia Descripción de Movimientos Débito Crédito
+Supermercado Ejemplo Norte
+20/07/2026 21/07/2026 100001 2,500.00
+Electricidad Ejemplo
+04/08/2026 05/08/2026 100002 1,200.00
+Abono A Su Cuenta
+08/08/2026 08/08/2026 100003 (3,000.00)
+Cashback Supermercado Y Licor
+11/08/2026 11/08/2026 9000000001 (200.00)
+Total transacciones en RD$ Pesos Dominicanos 3,700.00 3,200.00
+* Las transacciones en moneda extranjera son procesadas a la tasa de venta de ventanilla del día.

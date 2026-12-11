@@ -1864,7 +1864,11 @@ function parseLAFISECardStatement(text) {
  * interest): a row in dollars, or fees or interest in the summary, sends the statement to Unrecognized. Pure.
  */
 const BANESCO_CARD_ROW_RE = /^(\d{2})\/(\d{2})\/(\d{4}) \d{2}\/\d{2}\/\d{4} (?:\d{3,} )?(.+?) (RD|US)\$\s?(\()?([\d,]+\.\d{2})\)?$/;
-const BANESCO_CARD_TOTAL_RE = /^Total transacciones en\b.*?\$\s?\(?([\d,]+\.\d{2})\)? (?:RD|US)?\$\s?\(?([\d,]+\.\d{2})\)?$/i;
+// v1.1.110: the layout before October 2026 (January–September seen): the description on the line BEFORE its row, the
+// amount without "RD$" ("29/08/2026 31/08/2026 109401 2,085.00", a credit "(14,462.80)"), and the total line's amounts
+// without "RD$" either
+const BANESCO_CARD_OLD_ROW_RE = /^(\d{2})\/(\d{2})\/(\d{4}) \d{2}\/\d{2}\/\d{4} \d{3,} (\()?([\d,]+\.\d{2})\)?$/;
+const BANESCO_CARD_TOTAL_RE = /^Total transacciones en\b.*?(?:(?:RD|US)\$\s?)?\(?([\d,]+\.\d{2})\)?\s+(?:(?:RD|US)\$\s?)?\(?([\d,]+\.\d{2})\)?$/i;
 // a line that goes on with the description before it: a few words, no amount, not a heading or footer
 const BANESCO_CARD_CONTINUATION_RE = /^(?!Total\b|Banesco\b|www\.|Fecha\b|Moneda\b|Detalle\b|Tus\b|Estado\b|P[áa]gina\b)[^\d$*:]{1,30}$/i;
 function parseBanescoCardStatement(text) {
@@ -1873,14 +1877,22 @@ function parseBanescoCardStatement(text) {
   const out = { holder: '', currency: 'DOP', cut: '', rows: [], incoming: [], entries: [], problems: [] };
   const num = s => Number(String(s).replace(/,/g, ''));
   const field = label => { const m = flat.match(new RegExp(label + ':\\s*(?:RD\\$\\s?)?(-?[\\d,]+\\.\\d{2})', 'i')); return m ? num(m[1]) : null; };
-  const cut = flat.match(/Fecha de Corte:\s*(\d{1,2})\/([a-z]{3})[a-z]*\/(\d{4})/i);
+  // v1.1.110: in the older layout the date comes a line later, after the holder's address
+  // — but never past "Paga antes del:" (that date is the payment's)
+  const cut = flat.match(/Fecha de Corte:(?:(?!Paga antes del).)*?(\d{1,2})\/([a-z]{3})[a-z]*\/(\d{4})/i);
   if (cut && SPANISH_MONTHS[cut[2].toLowerCase()]) {
     out.cut = cut[3] + '-' + String(SPANISH_MONTHS[cut[2].toLowerCase()]).padStart(2, '0') + '-' + cut[1].padStart(2, '0');
   }
   let total = null, last = null;
-  lines.forEach(line => {
+  lines.forEach((line, i) => {
     let m = line.match(BANESCO_CARD_TOTAL_RE);
     if (m) { total = { debits: num(m[1]), credits: num(m[2]) }; last = null; return; }
+    m = line.match(BANESCO_CARD_OLD_ROW_RE);
+    if (m) {   // v1.1.110: the older layout — its description is the line before
+      out.rows.push({ day: m[3] + '-' + m[2] + '-' + m[1], description: (lines[i - 1] || '').trim(), amount: num(m[5]), currency: 'DOP',
+        direction: m[4] ? 'credit' : 'debit' });
+      return;
+    }
     m = line.match(BANESCO_CARD_ROW_RE);
     if (m) {
       const credit = !!m[6], description = m[4].trim();
@@ -1897,7 +1909,9 @@ function parseBanescoCardStatement(text) {
       /^Cashback\b/i.test(r.description) ? 'cashback' : 'refund';
   });
   // v1.1.98: either balance can be negative (in the card holder's favor)
-  const previous = field('Balance anterior'), closing = field('Balance al corte'), purchases = field('Consumos\\/D[ée]bitos'),
+  // v1.1.110: the older layout puts the card's number between "Balance al corte:" and its amount
+  const closingMatch = flat.match(/Balance al corte:.*?(-?[\d,]+\.\d{2})/i);
+  const previous = field('Balance anterior'), closing = closingMatch ? num(closingMatch[1]) : null, purchases = field('Consumos\\/D[ée]bitos'),
     payments = field('Pagos\\/Cr[ée]ditos'), fees = field('Comisiones'), interest = field('Intereses del corte');
   if (!out.cut) out.problems.push('the statement\'s cut date was not found');
   if ([previous, closing, purchases, payments].some(x => x === null)) out.problems.push('the summary (balances, debits, credits) was not found');
