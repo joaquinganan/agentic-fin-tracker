@@ -354,7 +354,9 @@ bank's), category or merchant, % back, days ("Tue", "Fri-Sun"), validity and cap
 says when yesterday's purchase would have earned more with another of your cards. Only your banks and cards count;
 expired ones are ignored. Since v1.1.102, **BANESCO, BDI and LAFISE** promotions arrive by themselves: the tracker
 downloads a shared, reviewed list from the repository and uses only those your card qualifies for (BANESCO's exclude
-the Super Cashback, for example). Popular's and BHD's are typed by hand.
+the Super Cashback, for example). Popular's and BHD's are typed by hand. They go **by month** (v1.1.106): the monthly
+email of the 1st lists the month that starts, the daily email says once when a bank publishes next month, and the
+Dashboard shows them to the end of the month, or of the next one once published.
 
 **Your cards in the summaries** (v1.1.104): the daily email lists **card payments** due within 3 days (the amount from
 BDI's and BANESCO's statements; for others, the day in the Setup Wizard), how far each category is from its cycle

@@ -2,6 +2,20 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.106 (Dec 11, 2026) — promotions by month
+- **Requested:** banks publish a month's promotions at a time (not always on the same day), and a month ahead is what
+  helps to plan. The shared list now records, per bank, the last month it published (`banks`, `data/promotions.json`);
+  the scheduled task runs every Monday and on days 1–5 of each month, and compares with the file.
+- **Daily summary:** "New promotions published" — once, when a bank publishes a new month ("BANESCO published its
+  January promotions: 5 for your cards"). The first time, what is already there is only noted. The shared list is
+  fetched once per run.
+- **Monthly summary (on the 1st):** "Promotions in <month>" — the month that starts, by card, with when each runs
+  ("Thu–Sun", "Dec 11–13").
+- **Dashboard:** the block lists the promotions of your cards from today to the end of the month — or of the next one,
+  once a bank has published it — with when (up to 20 rows).
+- BDI also publishes monthly promotions; where is not confirmed yet, and the task looks for them.
+- Tests: `tests/v206.test.js`; the v1.1.104 Dashboard test follows the new columns.
+
 ### v1.1.105 (Dec 11, 2026) — "Which card for what" built from the programs' terms, for your cards
 - **Requested:** the Dashboard's table was written by hand for LAFISE, BANESCO and BHD (and the LAFISE Visa Gold's apart),
   whatever cards you had. It is now built from `CARD_PROGRAMS` (`14_rewards.gs`), the same terms the summaries compute

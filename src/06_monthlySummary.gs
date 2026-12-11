@@ -114,6 +114,10 @@ function computeMonthlySummary(values, opts) {
   m.missed = { total: missed.total };
   m.missedList = missed.list;
   m.recurring = recurringCharges(recentRows, monthKey);
+  // v1.1.106: the promotions of your cards in the month that starts (the email goes out on its 1st), to plan with
+  const nextStart = rewardsDayKey(new Date(month.getFullYear(), month.getMonth() + 1, 1, 12));
+  m.monthPromotions = periodPromotions(opts.promotions || [], nextStart, promoMonthEnd(nextStart), opts.cards || []);
+  m.nextMonth = new Date(month.getFullYear(), month.getMonth() + 1, 1, 12);
 
   // year to date (same year, up to this month)
   const year = String(month.getFullYear());
@@ -277,6 +281,21 @@ function buildMonthlySummaryEmail(m, opts) {
       '<div style="font-size:12px;color:' + EK.muted + ';padding-top:6px">≈ ' + summaryEscape(summaryMoney(m.subscriptionsTotal * 12)) +
       ' a year at this rate.</div>'));
     T.push('', 'Subscriptions: ' + summaryMoney(m.subscriptionsTotal) + ' (' + m.subscriptions.map(x => x.merchant).join(', ') + ')');
+  }
+
+  // v1.1.106: the promotions of your cards in the month that starts, one group per card
+  if ((m.monthPromotions || []).length) {
+    const groups = [];
+    m.monthPromotions.forEach(w => {
+      let g = groups.find(x => x.card === w.card);
+      if (!g) groups.push(g = { card: w.card, items: [] });
+      g.items.push(summaryPct(w.promo.rate) + ' back · ' + describePromotion(w.promo).replace(/ · until [A-Z][a-z]{2} \d+/, '') + ' · ' + w.when);
+    });
+    const title = 'Promotions in ' + SUMMARY_MONTHS_FULL[m.nextMonth.getMonth()];
+    rows.push(ekSection(title, groups.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy + ';margin:4px 0 6px">💳 ' +
+      summaryEscape(g.card) + '</div>' + ekNotes(g.items.map(t => ({ tone: 'good', text: t })))).join('')));
+    T.push('', title + ':');
+    groups.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
   }
 
   // v1.1.104: charges that repeat every month (any category), new ones and price changes marked

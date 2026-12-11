@@ -243,6 +243,8 @@ function computeDailySummary(values, opts) {
   s.dues = dueNotices(opts.cards || [], opts.cardDues || {}, rewardRows.filter(r => r.type === 'Card Payment').map(r => ({ day: r.day, bank: r.bank,
     amount: Math.abs(r.amount) })).concat(opts.extraPayments || []), todayKey);
   s.weekPromotions = today.getDay() === 1 ? weekPromotions(opts.promotions || [], todayKey, opts.cards || []) : [];
+  // v1.1.106: a bank that published a new month's promotions, said once
+  s.publications = publicationNotes(newlyPublished(opts.sharedBanks || {}, opts.publishedSeen || {}, todayKey), opts.promotions || [], opts.cards || []);
   return s;
 }
 
@@ -674,6 +676,10 @@ function buildDailySummaryEmail(s, opts) {
     T.push('', 'Recommendations:', ...recs.map(r => '  • ' + r.text));
   }
   if (sec.cashback) {
+    if ((s.publications || []).length) {   // v1.1.106
+      rows.push(ekSection('New promotions published', ekNotes(s.publications)));
+      T.push('', 'New promotions published:', ...s.publications.map(x => '  • ' + x.text));
+    }
     // v1.1.104: on Mondays, the week's promotions (with their days) in place of today's
     if ((s.weekPromotions || []).length) {
       const groups = [];
@@ -916,6 +922,7 @@ function deliverDailySummary(now) {
       today: now || new Date(), rates: rates, netIncomeDop: computeNetIncomeDop(config, rates), cards: readDashboardCards(ss),
       lastRun: readLastRun(), now: now || new Date(), investments: investments,
       promotions: (() => { try { return allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); return []; } })(),   // v1.1.101-102
+      sharedBanks: fetchSharedList().banks, publishedSeen: readPublishedSeen(),   // v1.1.106 (the list is fetched once)
       cardDues: readCardDues(),   // v1.1.104
       ibkrToken: ibkrTokenWarning(now || new Date()),   // v1.1.89
       notSent: summaryNotSentNotice(previous, now || new Date())   // v1.1.90
@@ -929,6 +936,7 @@ function deliverDailySummary(now) {
     GmailApp.sendEmail(to, mail.subject, mail.text, { htmlBody: mail.html, name: 'Financial Tracker' });
     lap('send');
     recordSummaryRun({ started: run.started, sent: new Date().toISOString() });
+    rememberPublished(fetchSharedList().banks);   // v1.1.106: announced once — and the first time, only noted
     Logger.log('📬 Daily summary sent to ' + to + ' — ' + mail.subject);
     return { to: to, subject: mail.subject };
   } catch (error) {

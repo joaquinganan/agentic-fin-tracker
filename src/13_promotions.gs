@@ -81,10 +81,16 @@ function parsePromotionRows(values) {
  * sheet's. Each needs an id, one of the banks, a rate between 0 and 1, a category or merchant, and its dates. Pure.
  */
 function parsePromotionJson(text) {
-  const out = { promotions: [], problems: [] };
+  const out = { promotions: [], problems: [], banks: {} };
   let data;
   try { data = JSON.parse(text); } catch (error) { out.problems.push('the shared list is not valid JSON'); return out; }
   if (!data || data.version !== 1 || !Array.isArray(data.promotions)) { out.problems.push('the shared list is not version 1'); return out; }
+  // v1.1.106: per bank, the last month whose promotions it published ("yyyy-mm") and when its site was last checked
+  out.banks = {};
+  Object.keys(data.banks || {}).forEach(b => {
+    const x = data.banks[b] || {};
+    if (BANK_ORDER.indexOf(b) !== -1 && /^\d{4}-\d{2}$/.test(String(x.published || ''))) out.banks[b] = { published: x.published, checked: String(x.checked || '') };
+  });
   const day = v => (v === null || v === undefined ? '' : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : null);
   const list = v => (Array.isArray(v) ? v.map(x => String(x).trim()).filter(Boolean) : null);
   data.promotions.forEach((p, i) => {
@@ -180,15 +186,25 @@ function readPromotions(ss) {
 
 /** v1.1.102: the shared list, fetched (one request); an empty list when it can't be read — the summary goes on without it. */
 function fetchSharedPromotions() {
+  return fetchSharedList().promotions;
+}
+
+/** v1.1.106: the shared list → { promotions, banks } (banks: the month each bank last published), fetched once per
+ *  execution — the daily summary reads it for today's promotions and for a month newly published. */
+let sharedListCache = null;
+function fetchSharedList() {
+  if (sharedListCache) return sharedListCache;
+  const none = { promotions: [], banks: {} };
   try {
     const response = UrlFetchApp.fetch(PROMOTIONS_URL, { muteHttpExceptions: true });
-    if (response.getResponseCode() !== 200) { Logger.log('Promotions: the shared list answered ' + response.getResponseCode()); return []; }
+    if (response.getResponseCode() !== 200) { Logger.log('Promotions: the shared list answered ' + response.getResponseCode()); return none; }
     const parsed = parsePromotionJson(response.getContentText());
     if (parsed.problems.length) Logger.log('Promotions: ' + parsed.problems.length + ' not read from the shared list: ' + parsed.problems.slice(0, 5).join('; '));
-    return parsed.promotions;
+    sharedListCache = { promotions: parsed.promotions, banks: parsed.banks };
+    return sharedListCache;
   } catch (error) {
     Logger.log('Promotions: the shared list could not be fetched (' + String(error).replace(/https?:\S+/g, '') + ')');
-    return [];
+    return none;
   }
 }
 

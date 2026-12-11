@@ -196,7 +196,9 @@ tope. El resumen diario muestra las de hoy y te avisa cuando una compra de ayer 
 tarjetas. Solo cuentan tus bancos y tarjetas del Setup Wizard, y las vencidas se ignoran solas.
 Desde v1.1.102 las de **BANESCO, BDI y LAFISE** llegan solas: el tracker descarga una lista compartida del repositorio,
 revisada antes de publicarse, y solo usa las que aplican a tu tarjeta (las de BANESCO, por ejemplo, excluyen la Super
-Cashback). Las de Popular y BHD se escriben a mano.
+Cashback). Las de Popular y BHD se escriben a mano. Van **por mes** (desde v1.1.106): el resumen mensual del día 1
+trae las del mes que empieza, el diario avisa una vez cuando un banco publica el mes siguiente, y el Dashboard las
+muestra hasta fin de mes, o hasta el mes siguiente si ya está publicado.
 
 **Tus tarjetas en los resúmenes** (desde v1.1.104): el diario avisa los **pagos de tarjeta** que vencen en 3 días (con
 el monto del estado de cuenta de BDI y Banesco; de los demás, el día del Setup Wizard), cuánto te falta para el

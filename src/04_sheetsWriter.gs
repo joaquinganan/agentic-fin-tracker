@@ -1952,12 +1952,12 @@ function buildOrRefreshDashboard() {
     .setFontStyle('italic').setFontColor(T.muted);
   sheet.setRowHeights(R.notesFirst, mx.notes.length, 32);
 
-  // ---- promotions this week (v1.1.104): B card · C:F promotion · G % · H:I days · J until · K:O terms
-  section(R.promosHead, 2, 15, '🏷️  Promotions of your cards this week (BANESCO, BDI and LAFISE by themselves; others in 🏷️ Promotions)');
-  sheet.getRange(R.promosCols, 2, 1, 14).setValues([['Card', 'Promotion', '', '', '', '% back', 'Days', '', 'Until', 'Terms', '', '', '', '']])
+  // ---- promotions (v1.1.104; by month v1.1.106): B card · C:F promotion · G % · H:J when · K:O terms
+  section(R.promosHead, 2, 15, '🏷️  Promotions of your cards this month, and the next once published (BANESCO, BDI and LAFISE by themselves; others in 🏷️ Promotions)');
+  sheet.getRange(R.promosCols, 2, 1, 14).setValues([['Card', 'Promotion', '', '', '', '% back', 'When', '', '', 'Terms', '', '', '', '']])
     .setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
     .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
-  [[3, 4], [8, 2], [11, 5]].forEach(([c, w]) => sheet.getRange(R.promosCols, c, DASH_PROMOS_ROWS + 1, w).mergeAcross());
+  [[3, 4], [8, 3], [11, 5]].forEach(([c, w]) => sheet.getRange(R.promosCols, c, DASH_PROMOS_ROWS + 1, w).mergeAcross());
   stripe(R.promosFirst, 2, DASH_PROMOS_ROWS, 14);
   sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14).setFontSize(9);
   sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 1).setFontWeight('bold');

@@ -288,30 +288,117 @@ function weekPromotions(promotions, startKey, cards) {
   })).sort((a, b) => b.promo.rate - a.promo.rate);
 }
 
-/* ---------- Dashboard: "Promotions this week" ---------- */
-const DASH_PROMOS_NAME = 'DASH_PROMOS';
-const DASH_PROMOS_ROWS = 10;
+/* ---------- v1.1.106: promotions by month — banks publish a month's at a time ---------- */
+const PROMO_DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const PROMO_PLURAL_DAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
+const PUBLISHED_SEEN_PROPERTY = 'PROMOTIONS_MONTHS_SEEN';
 
-/** The rows of the Dashboard's block → [[card, promotion, %, days, until, terms]]; a single row saying none, otherwise. */
-function dashboardPromotionRows(promotions, todayKey, cards) {
-  const week = weekPromotions(promotions, todayKey, cards).slice(0, DASH_PROMOS_ROWS);
-  if (!week.length) return [['No promotion of your cards this week', '', '', '', '', '']];
-  return week.map(w => [w.card, w.promo.title || w.promo.merchants.concat(w.promo.categories).join(', '), w.promo.rate, w.days,
-    w.promo.until ? promoShortDay(w.promo.until) : '', [w.promo.min ? 'min ' + summaryMoney(w.promo.min) + (w.promo.minPer === 'purchase' ? ' a purchase' : '') : '',
+/** The last day ("yyyy-mm-dd") of the month of `key`. */
+function promoMonthEnd(key) {
+  const y = Number(key.slice(0, 4)), m = Number(key.slice(5, 7)) - 1;
+  return rewardsDayKey(new Date(y, m, rewardsDaysIn(y, m), 12));
+}
+
+/**
+ * When a promotion runs between two days → "Mondays", "Thu–Sun", "every day" (running all along, on some or all days
+ * of the week), otherwise its dates in the window: "Dec 11–13", "Dec 1", or "Dec 23–30, some days". Pure.
+ */
+function promoWhen(promo, fromKey, toKey) {
+  const all = (!promo.from || promo.from <= fromKey) && (!promo.until || promo.until >= toKey);
+  const d = promo.days;
+  if (all) {
+    if (d.length === 7) return 'every day';
+    if (d.length === 1) return PROMO_PLURAL_DAYS[d[0]];
+    // consecutive days of the week, perhaps across the weekend (Thu, Fri, Sat, Sun)
+    const order = d.slice().sort((a, b) => ((a - d[0] + 7) % 7) - ((b - d[0] + 7) % 7));
+    const start = order.find(x => d.indexOf((x + 6) % 7) === -1);
+    if (start !== undefined) {
+      const run = [];
+      for (let x = start; d.indexOf(x) !== -1 && run.length < 7; x = (x + 1) % 7) run.push(x);
+      if (run.length === d.length && run.length > 2) return PROMO_DAY_NAMES[run[0]] + '–' + PROMO_DAY_NAMES[run[run.length - 1]];
+    }
+    return d.map(x => PROMO_DAY_NAMES[x]).join(', ');
+  }
+  const first = promo.from && promo.from > fromKey ? promo.from : fromKey, last = promo.until && promo.until < toKey ? promo.until : toKey;
+  const sameMonth = first.slice(0, 7) === last.slice(0, 7);
+  const range = first === last ? promoShortDay(first) : promoShortDay(first) + '–' + (sameMonth ? Number(last.slice(8, 10)) : promoShortDay(last));
+  return range + (d.length === 7 ? '' : ', ' + d.map(x => PROMO_DAY_NAMES[x]).join(', '));
+}
+
+/** The promotions of your cards running some day between `fromKey` and `toKey` → [{card, promo, when, first}], by the
+ *  day each starts (in the window), then the best. */
+function periodPromotions(promotions, fromKey, toKey, cards) {
+  const days = [];
+  for (let d = new Date(Number(fromKey.slice(0, 4)), Number(fromKey.slice(5, 7)) - 1, Number(fromKey.slice(8, 10)), 12); rewardsDayKey(d) <= toKey;
+    d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12)) days.push(rewardsDayKey(d));
+  const seen = {};
+  days.forEach(k => activePromotions(promotions, k, cards).forEach(p => {
+    const id = (p.id || p.row) + '|' + p.bank;
+    if (!seen[id]) seen[id] = { promo: p, first: k };
+  }));
+  return Object.keys(seen).map(id => seen[id]).map(x => ({ card: x.promo.bank + (x.promo.cardOf && x.promo.cardOf.name ? ' ' + x.promo.cardOf.name : ''),
+    promo: x.promo, first: x.first, when: promoWhen(x.promo, fromKey, toKey) }))
+    .sort((a, b) => (a.first < b.first ? -1 : a.first > b.first ? 1 : b.promo.rate - a.promo.rate));
+}
+
+/**
+ * The banks that published a month you haven't been told about → [{bank, month}], this month or later. `seen`: the
+ * month last announced per bank. With nothing seen yet (the first time), nothing: what is already there isn't news. Pure.
+ */
+function newlyPublished(banks, seen, todayKey) {
+  if (!seen || !Object.keys(seen).length) return [];
+  return Object.keys(banks || {}).filter(b => banks[b].published >= todayKey.slice(0, 7) && banks[b].published > (seen[b] || ''))
+    .map(b => ({ bank: b, month: banks[b].published }));
+}
+function readPublishedSeen() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(PUBLISHED_SEEN_PROPERTY) || '{}') || {}; } catch (error) { return {}; }
+}
+function rememberPublished(banks) {
+  try {
+    const seen = readPublishedSeen();
+    Object.keys(banks || {}).forEach(b => { if (banks[b].published > (seen[b] || '')) seen[b] = banks[b].published; });
+    PropertiesService.getScriptProperties().setProperty(PUBLISHED_SEEN_PROPERTY, JSON.stringify(seen));
+  } catch (error) { Logger.log('Promotions: months seen not kept: ' + error); }
+}
+
+/** "BANESCO published its January promotions: 5 for your cards." per newly published bank → [{tone, text}]. */
+function publicationNotes(published, promotions, cards) {
+  return (published || []).map(x => {
+    const from = x.month + '-01', count = periodPromotions((promotions || []).filter(p => p.bank === x.bank), from, promoMonthEnd(from), cards).length;
+    return { tone: 'info', text: x.bank + ' published its ' + SUMMARY_MONTHS_FULL[Number(x.month.slice(5, 7)) - 1] + ' promotions: ' +
+      (count ? count + ' for your cards — they are on the Dashboard.' : 'none for your cards.') };
+  });
+}
+
+/* ---------- Dashboard: the promotions of your cards, this month (and the next once published) — v1.1.104, by month v1.1.106 ---------- */
+const DASH_PROMOS_NAME = 'DASH_PROMOS';
+const DASH_PROMOS_ROWS = 20;
+
+/** The rows of the Dashboard's block → [[card, promotion, %, when, terms]] from today to the end of this month, or of the
+ *  next one when some bank has published it; a single row saying none, otherwise. Pure. */
+function dashboardPromotionRows(promotions, todayKey, cards, banks) {
+  const next = promoMonthEnd(rewardsDayKey(new Date(Number(todayKey.slice(0, 4)), Number(todayKey.slice(5, 7)), 1, 12)));
+  const until = Object.keys(banks || {}).some(b => banks[b].published >= next.slice(0, 7)) ? next : promoMonthEnd(todayKey);
+  const list = periodPromotions(promotions, todayKey, until, cards).slice(0, DASH_PROMOS_ROWS);
+  if (!list.length) return [['No promotion of your cards this month', '', '', '', '']];
+  return list.map(w => [w.card, w.promo.title || w.promo.merchants.concat(w.promo.categories).join(', '), w.promo.rate,
+    promoWhen(w.promo, w.first.slice(0, 7) === todayKey.slice(0, 7) ? todayKey : w.first.slice(0, 7) + '-01', promoMonthEnd(w.first)),
+    [w.promo.min ? 'min ' + summaryMoney(w.promo.min) + (w.promo.minPer === 'purchase' ? ' a purchase' : '') : '',
       w.promo.cap ? 'cap ' + summaryMoney(w.promo.cap) : ''].filter(Boolean).join(' · ')]);
 }
 
 /** Writes the block's rows (the daily run and the Dashboard build). Nothing when the Dashboard has no block yet. */
-function refreshDashboardPromotions(promotions) {
+function refreshDashboardPromotions(promotions, banks) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const range = ss.getRangeByName(DASH_PROMOS_NAME);
   if (!range) return 0;
   const config = getConfig();
   const cards = config && Array.isArray(config.cards) ? resolveCards(config.cards).map(c => ({ bank: c.bank, rate: c.cashback, name: c.name })) : [];
-  const rows = dashboardPromotionRows(promotions || allPromotions(ss), rewardsDayKey(new Date()), cards);
+  const shared = promotions ? { banks: banks || {} } : fetchSharedList();
+  const rows = dashboardPromotionRows(promotions || readPromotions(ss).promotions.concat(shared.promotions), rewardsDayKey(new Date()), cards, shared.banks);
   const sheet = range.getSheet(), first = range.getRow();
-  // B card · C:F promotion · G % · H:I days · J until · K:O terms — each value in the first cell of its merge
-  [2, 3, 7, 8, 10, 11].forEach((col, i) => {
+  // B card · C:F promotion · G % · H:J when · K:O terms — each value in the first cell of its merge
+  [2, 3, 7, 8, 11].forEach((col, i) => {
     sheet.getRange(first, col, DASH_PROMOS_ROWS, 1).clearContent();
     sheet.getRange(first, col, rows.length, 1).setValues(rows.map(r => [r[i]]));
   });

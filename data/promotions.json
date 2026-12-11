@@ -1,6 +1,20 @@
 {
  "version": 1,
  "updated": "2026-12-11",
+ "banks": {
+  "BANESCO": {
+   "published": "2026-12",
+   "checked": "2026-12-11"
+  },
+  "BDI": {
+   "published": "2026-12",
+   "checked": "2026-12-11"
+  },
+  "LAFISE": {
+   "published": "2026-12",
+   "checked": "2026-12-11"
+  }
+ },
  "promotions": [
   {
    "id": "banesco-ochoa-2026-12",
