@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.104** (11 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.105** (11 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas— y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.104)
+## 2. Estado actual (v1.1.105)
 
-- **557 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **561 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -44,7 +44,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | `10_ibkr.gs` | Interactive Brokers: conexión al Flex Web Service (🔗 Connect IBKR), lector del XML de Flex, reporte → Investment Ledger y comparación con IBKR. |
 | `11_split.gs` | ✂️ Split Transaction: un movimiento repartido en varias categorías (la fila queda como *Split*; las partes, `split:<id>:<n>`). |
 | `13_promotions.gs` | 🏷️ Promotions: la hoja de promociones, la lista compartida (`data/promotions.json`, descargada de `main`) y su uso en el resumen diario. |
-| `14_rewards.gs` | Reglas de cada programa de tarjeta (`CARD_PROGRAM_RULES`): avance del ciclo, pagos que vencen, cashback perdido, cobros recurrentes, promociones de la semana (resúmenes y Dashboard). |
+| `14_rewards.gs` | Términos de cada programa de tarjeta (`CARD_PROGRAMS`), de los que salen "Which card for what" (v1.1.105) y avance del ciclo, pagos que vencen, cashback perdido, cobros recurrentes, promociones de la semana (resúmenes y Dashboard). |
 | `12_pdfDecrypt.gs` | PDF con contraseña: RC4 y AES en JavaScript puro, y la contraseña (cédula) en las *User Properties*. |
 
 ## 3. Instalar y actualizar
@@ -252,8 +252,9 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
 - **Promociones (v1.1.101–102):** BANESCO, BDI y LAFISE en `data/promotions.json` (cómo se actualiza:
   `tools/promotions-update.md`; la tarea programada abre un PR, nunca escribe en `main`). Popular y BHD rechazan las
   lecturas automáticas (403): no se rodea el bloqueo; van a mano en la hoja. Falta: los reglamentos PDF de LAFISE
-  (tarjetas y topes; usan *object streams*, que `09_pdfText.gs` no lee) y "Which card for what" del Dashboard, que sigue
-  escrita a mano: debería generarse de `CARD_PROGRAM_RULES` (v1.1.104), que ya tiene los mismos términos como reglas.
+  (tarjetas y topes; usan *object streams*, que `09_pdfText.gs` no lee) y usarlas en "Which card for what".
+- **Programas de tarjeta (v1.1.105):** una tarjeta nueva del catálogo con cashback necesita su entrada en `CARD_PROGRAMS`
+  (y, si paga un tipo de gasto nuevo, una fila en `SPENDING_KINDS`): de ahí salen la tabla y los cálculos de los resúmenes.
 - **Pagos de tarjeta (v1.1.104):** el monto y la fecha salen del estado de BDI y BANESCO; LAFISE y QIK dan solo el día
   del Setup Wizard (su PDF separa etiquetas y valores). Al agregar un lector de estado de tarjeta, que devuelva `due`.
 - **Escala del ISR de 2027:** `DR_PAYROLL_PARAMS` (`01_main.gs`) solo tiene 2026. La Ley 30-26 cambia la escala desde

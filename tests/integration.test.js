@@ -205,14 +205,15 @@ test('Dashboard: every formula passes the lint; KPIs and tables point at the rig
   assert.equal(dash.charts[0].cfg.type, 'COLUMN');
   assert.equal(dash.cfRules.length, 11);
   const all = [...dash.cells.values()];
-  // "Which card for what": the three programs side by side (v1.1.22)
-  const row = name => h.plain(h.get('CASHBACK_MATRIX')).find(r => r[0] === name);
+  // "Which card for what": with no card set up, the three programs side by side (v1.1.22; v1.1.105: built from CARD_PROGRAMS)
+  const mx = h.plain(h.ctx.cardMatrix(null)), row = name => mx.rows.find(r => r.kind === name);
+  assert.deepEqual(mx.columns.map(c => c.header), ['LAFISE 10/10', 'BANESCO SuperCashBack', 'BHD Visa Mi País']);
   // v1.1.70: each kind of spending names the tracker's category for it
   assert.ok(all.includes('Supermarkets\n→ Groceries') && all.includes('Taxi apps (Uber, DiDi)\n→ Ride apps & taxis') && all.includes('4121'));
-  for (const r of h.plain(h.get('CASHBACK_MATRIX')).slice(0, -1)) assert.ok(h.plain(h.ctx.getCategories()).includes(r[6]), r[0]);
-  assert.equal(row('Supermarkets')[5], 'BANESCO');
-  assert.equal(row('Pharmacies')[5], 'BHD');
-  assert.match(row('Restaurants')[2], /10% if ≥ RD\$5,000/);
+  for (const r of mx.rows.slice(0, -1)) assert.ok(h.plain(h.ctx.getCategories()).includes(r.category), r.kind);
+  assert.equal(row('Supermarkets').best, 'BANESCO');
+  assert.equal(row('Pharmacies').best, 'BHD');
+  assert.match(row('Restaurants').cells[0], /10% if ≥ RD\$5,000/);
   assert.ok(all.includes('Kids') && !all.includes('Exclude') && !all.includes('Investments & savings'),
     'custom-only category row, never Exclude nor Investments & savings');
 });

@@ -26,10 +26,10 @@ test('cycle progress: how far from a LAFISE minimum, a BANESCO cap reached; only
     row('2026-11-25', 'BANESCO', 'SUPER EJEMPLO', 'Groceries', 72000), row('2026-12-03', 'BANESCO', 'EDE EJEMPLO', 'Utilities', 1000)];
   const p = plain(ctx.cycleProgress(rows, [LAFISE, BANESCO], '2026-12-10')).map(x => x.text);
   assert.deepEqual(p.length, 3);
-  assert.match(p[0], /^LAFISE Clásica Mastercard · Personal care: RD\$1,400 of RD\$1,500 this cycle\. RD\$100 more by Dec 20 and it all earns 10% \(at least RD\$150 back\)/);
-  assert.match(p[1], /^LAFISE Clásica Mastercard · Fuel & vehicle: RD\$3,200 of RD\$5,000/, 'Nov 15 was the cycle before; POPULAR is not LAFISE');
-  assert.match(p[2], /^BANESCO Super Cashback · Groceries: cap reached \(RD\$5,000 back, RD\$72,000 spent\)\. Until Dec 18 another card/);
-  assert.ok(!p.some(t => /Utilities/.test(t)), 'RD$70 back is far from its cap');
+  assert.match(p[0], /^LAFISE Clásica Mastercard · Salons & barbershops: RD\$1,400 of RD\$1,500 this cycle\. RD\$100 more by Dec 20 and it all earns 10% \(at least RD\$150 back\)/);
+  assert.match(p[1], /^LAFISE Clásica Mastercard · Gas stations: RD\$3,200 of RD\$5,000/, 'Nov 15 was the cycle before; POPULAR is not LAFISE');
+  assert.match(p[2], /^BANESCO Super Cashback · Supermarkets: cap reached \(RD\$5,000 back, RD\$72,000 spent\)\. Until Dec 18 another card/);
+  assert.ok(!p.some(t => /Electricity/.test(t)), 'RD$70 back is far from its cap');
   assert.deepEqual(plain(ctx.cycleProgress(rows, [LAFISE, Object.assign({}, LAFISE, { name: 'Visa Gold', product: 'LAFISE_VISA_GOLD' })], '2026-12-10')), [],
     'two cards of one bank: purchases can\'t be told apart');
 });

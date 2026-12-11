@@ -68,47 +68,41 @@ test('monthly "cashback left on the table" with two cards from one bank: the bet
   assert.equal(m.missedList[0].best, 'BHD Better');   // v1.1.104: one entry per purchase
 });
 
-test('"Which card for what" follows your LAFISE card', () => {
+// v1.1.105: "Which card for what" is built from CARD_PROGRAMS for the cards you set up (it was a hand-written table per
+// LAFISE card): a column per card, so the Clásica and the Gold side by side, each named by its card.
+test('"Which card for what" follows your LAFISE card (v1.1.105: a column per card)', () => {
   const h = load();
-  const mx = cards => h.plain(h.ctx.cashbackMatrixFor(cards === undefined ? null : { cards: cards }));
-  const row = (m, name) => m.rows.find(r => r[0] === name);
+  const mx = cards => h.plain(h.ctx.cardMatrix(cards === undefined ? null : { cards: cards }));
+  const row = (m, name) => m.rows.find(r => r.kind === name);
   const categories = h.plain(h.ctx.getCategories());
 
-  // no configuration, no LAFISE card, the Clásica: the table as before
-  for (const m of [mx(), mx([]), mx([CLASICA])]) {
-    assert.equal(m.header, 'LAFISE 10/10');
-    assert.deepEqual(m.rows, h.plain(h.get('CASHBACK_MATRIX')));
-    assert.deepEqual(m.notes, h.plain(h.get('CASHBACK_NOTES')));
-  }
+  for (const m of [mx(), mx([])]) assert.deepEqual(m.columns.map(c => c.header), ['LAFISE 10/10', 'BANESCO SuperCashBack', 'BHD Visa Mi País']);
+  assert.deepEqual(mx([CLASICA]).columns.map(c => c.header), ['LAFISE 10/10']);
 
   const gold = mx([GOLD]);
-  assert.equal(gold.header, 'LAFISE Visa Gold 10/10');
-  assert.equal(row(gold, 'Supermarkets')[2], '10% if ≥ RD$10,000 · cap RD$4,000');
-  assert.match(row(gold, 'Supermarkets')[5], /^LAFISE once the cycle reaches RD\$10,000; otherwise BANESCO/);
-  assert.match(row(gold, 'Restaurants')[2], /≥ RD\$3,000 \(with fast food\)/);
+  assert.deepEqual(gold.columns.map(c => [c.header, c.label]), [['LAFISE Visa Gold 10/10', 'LAFISE']]);
+  assert.equal(row(gold, 'Supermarkets').cells[0], '10% if ≥ RD$10,000 · cap RD$4,000');
+  assert.equal(row(gold, 'Supermarkets').best, 'LAFISE (pays nothing below RD$10,000)');
+  assert.match(row(gold, 'Restaurants').cells[0], /≥ RD\$3,000 \(with fast food\) · cap RD\$1,000 \(shared\)/);
   for (const name of ['Amazon', 'Insurance', 'Laundries']) assert.ok(row(gold, name), name);
   assert.ok(!row(gold, 'Taxi apps (Uber, DiDi)') && !row(gold, 'Gyms'), 'not in the Gold\'s program');
   assert.match(gold.notes[0], /^LAFISE Visa Gold 10\/10 .*Total cap RD\$10,000\/month/);
-  assert.equal(gold.notes.length, h.get('CASHBACK_NOTES').length);
 
-  const both = mx([CLASICA, GOLD]);
-  assert.equal(both.header, 'LAFISE 10/10 (Clásica · Gold)');
-  assert.equal(row(both, 'Restaurants')[2], 'Clásica: 10% if ≥ RD$5,000 · cap RD$1,000\nGold: 10% if ≥ RD$3,000 (with fast food) · cap RD$1,000 (shared)');
-  assert.equal(row(both, 'Supermarkets')[2], 'Gold: 10% if ≥ RD$10,000 · cap RD$4,000', 'only the Gold earns there');
-  assert.equal(row(both, 'Gas stations')[2], '10% if ≥ RD$5,000 · cap RD$1,000', 'same terms: once');
-  assert.match(row(both, 'Taxi apps (Uber, DiDi)')[2], /^Clásica: 10% if ≥ RD\$3,000/);
-  assert.match(row(both, 'Taxi apps (Uber, DiDi)')[5], /^LAFISE/);
-  assert.equal(both.rows.filter(r => /^Everything else/.test(r[0])).length, 1);
-  assert.equal(both.notes.length, h.get('CASHBACK_NOTES').length + 1, 'both programs\' notes');
+  const both = mx([CLASICA, GOLD, { bank: 'BANESCO', product: 'BANESCO_SUPERCASHBACK' }]);
+  assert.deepEqual(both.columns.map(c => c.label), ['LAFISE Clásica Mastercard', 'LAFISE Visa Gold', 'BANESCO'], 'two of one bank: named by the card');
+  assert.deepEqual(row(both, 'Supermarkets').cells, ['—', '10% if ≥ RD$10,000 · cap RD$4,000', '7% · cap RD$5,000 (shared with liquor)']);
+  assert.equal(row(both, 'Supermarkets').best, 'LAFISE Visa Gold once the cycle reaches RD$10,000; otherwise BANESCO');
+  assert.match(row(both, 'Taxi apps (Uber, DiDi)').best, /^LAFISE Clásica Mastercard/);
+  assert.equal(both.notes.length, 4, 'each program\'s note and the MCC note');
 
   for (const m of [gold, both]) {
-    assert.ok(/^Everything else/.test(m.rows[m.rows.length - 1][0]), 'the catch-all row stays last');
-    for (const r of m.rows.slice(0, -1)) assert.ok(categories.includes(r[6]), r[0] + ' → ' + r[6]);
-    assert.equal(new Set(m.rows.map(r => r[0])).size, m.rows.length, 'each kind of spending once');
+    assert.equal(m.rows[m.rows.length - 1].kind, 'Everything else', 'the catch-all row stays last');
+    for (const r of m.rows.slice(0, -1)) assert.ok(categories.includes(r.category), r.kind + ' → ' + r.category);
+    assert.equal(new Set(m.rows.map(r => r.kind)).size, m.rows.length, 'each kind of spending once');
   }
 });
 
-test('the Dashboard shows the table of your LAFISE card, and gives room to cells naming both', () => {
+test('the Dashboard shows a column per card you have, its pick tinted', () => {
   let { h, mock } = configured();
   h.ctx.saveSetupConfig(input([GOLD]));
   let dash = mock.ss.getSheetByName('Dashboard');
@@ -121,10 +115,9 @@ test('the Dashboard shows the table of your LAFISE card, and gives room to cells
   h.ctx.saveSetupConfig(input([CLASICA, GOLD]));
   dash = mock.ss.getSheetByName('Dashboard');
   all = [...dash.cells.values()];
-  assert.ok(all.includes('LAFISE 10/10 (Clásica · Gold)'));
-  const tall = Object.keys(dash.rowHeights).filter(r => dash.rowHeights[r] === 56).length;
-  const combined = h.plain(h.ctx.cashbackMatrixFor({ cards: [CLASICA, GOLD] })).rows.filter(r => /\n/.test(r[2])).length;
-  assert.ok(combined > 0 && tall === combined, tall + ' tall rows for ' + combined + ' cells naming both cards');
+  assert.ok(all.includes('LAFISE 10/10') && all.includes('LAFISE Visa Gold 10/10'));
+  const tints = dash.cfRules.map(r => String(r.whenFormulaSatisfied || '')).filter(t => /^=LEFT\(\$H/.test(t));
+  assert.equal(tints.length, 2, 'two cards: the pick in column H, one tint rule per card');
 });
 
 test('Setup Wizard: a row per card, "+ Another card" per bank, and the same card twice refused before saving', () => {

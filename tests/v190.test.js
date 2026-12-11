@@ -101,11 +101,13 @@ test('a summary that failed records the step and the error; the next one (sent b
 test('summaryNotSentNotice: nothing for a sent, missing or unreadable record', () => {
   const h = load();
   const now = new Date();
+  // v1.1.105: measured from `now` — ago() reads the clock again, a millisecond later, and 6 minutes became 5.99 (flaky)
+  const before = minutes => new Date(now.getTime() - minutes * 60000).toISOString();
   assert.equal(h.ctx.summaryNotSentNotice(null, now), null);
-  assert.equal(h.ctx.summaryNotSentNotice({ started: ago(600), sent: ago(599) }, now), null);
+  assert.equal(h.ctx.summaryNotSentNotice({ started: before(600), sent: before(599) }, now), null);
   assert.equal(h.ctx.summaryNotSentNotice({ started: 'not a date' }, now), null);
-  assert.equal(h.ctx.summaryNotSentNotice({ started: ago(5.9) }, now), null);
-  assert.equal(h.plain(h.ctx.summaryNotSentNotice({ started: ago(6) }, now)).tone, 'warn');
+  assert.equal(h.ctx.summaryNotSentNotice({ started: before(5.9) }, now), null);
+  assert.equal(h.plain(h.ctx.summaryNotSentNotice({ started: before(6) }, now)).tone, 'warn');
 });
 
 test('Start here: the daily email step warns, with a button to send it now; back to done once one is sent', () => {

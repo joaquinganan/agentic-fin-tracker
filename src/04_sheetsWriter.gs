@@ -1361,7 +1361,7 @@ function resolveCards(cards) {
       closeDay: Number(c.closeDay) || null,
       dueDay: Number(c.dueDay) || null,
       note: p ? p.note : '',
-      product: c.product   // v1.1.104: its program's rules (CARD_PROGRAM_RULES)
+      product: c.product   // v1.1.104: its program's rules (CARD_PROGRAMS)
     };
   });
 }
@@ -1398,100 +1398,9 @@ function upgradeCardNotes(cards) {
 }
 
 /**
- * v1.1.22: "Which card for what" — the three cashback programs side by side,
- * one row per kind of spending. Sources: LAFISE 10/10 terms (Visa Clásica /
- * Mastercard Standard), BANESCO SuperCashBack reglamento (table 1), BHD Visa
- * Mi País product page (a summary — the full terms may add caps or minimums).
- * Reference only; nothing is computed from it yet. "≥" means the whole
- * category earns nothing that cycle below that amount (LAFISE all-or-nothing).
- * [spending, MCC, LAFISE, BANESCO, BHD, best per the terms, the tracker's category for it (v1.1.70)]
+ * v1.1.22–v1.1.104: "Which card for what" was written here by hand (CASHBACK_MATRIX, and the Visa Gold's since v1.1.78).
+ * v1.1.105: it is built from the programs' terms in CARD_PROGRAMS (14_rewards.gs) for the cards you set up — cardMatrix().
  */
-const CASHBACK_MATRIX = [
-  ['Supermarkets', '5411', '—', '7% · cap RD$5,000 (shared with liquor)', 'Stars', 'BANESCO', 'Groceries'],
-  ['Pharmacies', '—', '—', '—', '5%', 'BHD', 'Health & pharmacy'],
-  ['Electricity, water, public services', '4900, 9399', '— (excluded)', '7% · cap RD$2,000', 'Stars', 'BANESCO', 'Utilities'],
-  ['Restaurants', '5812', '10% if ≥ RD$5,000 · cap RD$1,000', '—', '5%', 'LAFISE once the cycle reaches RD$5,000; otherwise BHD', 'Restaurants & cafés'],
-  ['Fast food', '5814', '10% if ≥ RD$2,000 · cap RD$1,000', '7% · cap RD$500', '5%', 'LAFISE once the cycle reaches RD$2,000; otherwise BANESCO', 'Restaurants & cafés'],
-  ['Gas stations', '5541, 5542', '10% if ≥ RD$5,000 · cap RD$1,000', '—', 'Stars', 'LAFISE (pays nothing below RD$5,000)', 'Fuel & vehicle'],
-  ['Telecommunications', '4814, 4899', '10% if ≥ RD$3,000 · cap RD$1,000', '—', 'Stars', 'LAFISE (pays nothing below RD$3,000)', 'Phone & internet'],
-  ['Taxi apps (Uber, DiDi)', '4121', '10% if ≥ RD$3,000 · cap RD$500', '—', 'Stars', 'LAFISE (pays nothing below RD$3,000)', 'Ride apps & taxis'],
-  ['Salons & barbershops', '7230', '10% if ≥ RD$1,500 · cap RD$500', '7% · cap RD$1,000 (with spa)', 'Stars', 'LAFISE once the cycle reaches RD$1,500; otherwise BANESCO', 'Personal care'],
-  ['Gyms', '7997', '10% if ≥ RD$1,500 · cap RD$500', '—', 'Stars', 'LAFISE (only if the gym takes cards)', 'Gym'],
-  ['Streaming', '5815, 5968', '10% if ≥ US$10 · cap RD$500', '—', 'Stars', 'LAFISE', 'Subscriptions'],
-  ['Cinema', '7832, 7922', '10% if ≥ RD$1,000 · cap RD$500', '—', 'Stars', 'LAFISE', 'Leisure & going out'],
-  ['Couriers', '4215', '10% if ≥ RD$1,000 · cap RD$500', '—', 'Stars', 'LAFISE', 'Shopping & home'],
-  ['Liquor stores', '5921', '—', '7% (supermarket cap)', 'Stars', 'BANESCO', 'Groceries'],
-  ['Spa', '7298', '—', '7% (salon cap)', 'Stars', 'BANESCO', 'Personal care'],
-  ['Ferretería Listo · Tiendas Corripio', '—', '—', '—', '8% · 6% (incl. 3% off at checkout)', 'BHD', 'Shopping & home'],
-  ['Everything else (vet, clothing, Amazon…)', '—', '—', '—', 'Stars', 'BHD (Stars — value not in the terms shared)', 'Pets, Shopping & home and the rest']
-];
-const CASHBACK_NOTES = [
-  'LAFISE 10/10 — all or nothing per category: below the minimum in a billing cycle that category earns RD$0. ' +
-    'Total cap RD$7,000/month. Credited on the next statement. Excludes cash advances, taxes & public services, fees, gambling, balance transfers.',
-  'BANESCO SuperCashBack — no minimum spend; caps are per month (supermarkets + liquor share one cap, salons + spa share another). ' +
-    'Credited at the statement cut; the program closes the day before, so cut-day purchases count next month.',
-  'BHD Visa Mi País — from the product page: caps, minimums and the value of BHD Stars are not stated there. ' +
-    'Only purchases with the credit card count (the Visa Débito Intl earns nothing).',
-  'All three programs pay by the merchant\'s MCC, which bank emails don\'t include — the tracker\'s categories are an approximation. ' +
-    'Cashback arrives as a statement credit, never by email.'
-];
-
-/**
- * v1.1.78: the same table for the LAFISE Visa Gold (its 10/10 terms): supermarkets, Amazon, insurance and laundries
- * earn; restaurants and fast food share one minimum and one cap; taxi apps, gyms and couriers don't (they fall under
- * "Everything else"). Same columns as CASHBACK_MATRIX; rows with the same name are the same kind of spending.
- */
-const CASHBACK_MATRIX_LAFISE_GOLD = [
-  ['Supermarkets', '5411', '10% if ≥ RD$10,000 · cap RD$4,000', '7% · cap RD$5,000 (shared with liquor)', 'Stars', 'LAFISE once the cycle reaches RD$10,000; otherwise BANESCO', 'Groceries'],
-  ['Pharmacies', '—', '—', '—', '5%', 'BHD', 'Health & pharmacy'],
-  ['Electricity, water, public services', '4900, 9399', '— (excluded)', '7% · cap RD$2,000', 'Stars', 'BANESCO', 'Utilities'],
-  ['Restaurants', '5812', '10% if ≥ RD$3,000 (with fast food) · cap RD$1,000 (shared)', '—', '5%', 'LAFISE once the cycle reaches RD$3,000; otherwise BHD', 'Restaurants & cafés'],
-  ['Fast food', '5814', '10% if ≥ RD$3,000 (with restaurants) · cap RD$1,000 (shared)', '7% · cap RD$500', '5%', 'LAFISE once the cycle reaches RD$3,000; otherwise BANESCO', 'Restaurants & cafés'],
-  ['Gas stations', '5541, 5542', '10% if ≥ RD$5,000 · cap RD$1,000', '—', 'Stars', 'LAFISE (pays nothing below RD$5,000)', 'Fuel & vehicle'],
-  ['Telecommunications', '4814, 4899', '10% if ≥ RD$1,500 · cap RD$500', '—', 'Stars', 'LAFISE (pays nothing below RD$1,500)', 'Phone & internet'],
-  ['Amazon', 'name "AMAZON"', '10% if ≥ US$100 · cap RD$1,000', '—', 'Stars', 'LAFISE (pays nothing below US$100)', 'Shopping & home'],
-  ['Insurance', '6300', '10% if ≥ RD$1,500 · cap RD$500', '—', 'Stars', 'LAFISE (if the insurer takes the card)', 'Insurance'],
-  ['Salons & barbershops', '7230', '10% if ≥ RD$500 · cap RD$500', '7% · cap RD$1,000 (with spa)', 'Stars', 'LAFISE once the cycle reaches RD$500; otherwise BANESCO', 'Personal care'],
-  ['Laundries', '7210, 7211, 7216', '10% if ≥ RD$500 · cap RD$500', '—', 'Stars', 'LAFISE (pays nothing below RD$500)', 'Shopping & home'],
-  ['Streaming', '5815, 5968', '10% if ≥ RD$500 · cap RD$500', '—', 'Stars', 'LAFISE', 'Subscriptions'],
-  ['Cinema', '7832, 7922', '10% if ≥ RD$1,000 · cap RD$500', '—', 'Stars', 'LAFISE', 'Leisure & going out'],
-  ['Liquor stores', '5921', '—', '7% (supermarket cap)', 'Stars', 'BANESCO', 'Groceries'],
-  ['Spa', '7298', '—', '7% (salon cap)', 'Stars', 'BANESCO', 'Personal care'],
-  ['Ferretería Listo · Tiendas Corripio', '—', '—', '—', '8% · 6% (incl. 3% off at checkout)', 'BHD', 'Shopping & home'],
-  ['Everything else (vet, clothing, taxi apps, gyms…)', '—', '—', '—', 'Stars', 'BHD (Stars — value not in the terms shared)', 'Pets, Shopping & home and the rest']
-];
-const CASHBACK_NOTE_LAFISE_GOLD = 'LAFISE Visa Gold 10/10 — all or nothing per category: below the minimum in a billing cycle ' +
-  'that category earns RD$0. Total cap RD$10,000/month. Amazon counts by the merchant name ("AMAZON"), not its MCC. ' +
-  'Credited on the next statement. Excludes cash advances, taxes & government services, fees, gambling, balance transfers.';
-
-/**
- * v1.1.78: "Which card for what" follows the LAFISE card you set up — { header, rows, notes }. The Visa Gold alone:
- * its table. Both cards: each kind of spending once, the LAFISE cell naming each card where their terms differ, and
- * the pick of the card that earns there (the Gold's where both do). Otherwise (the Clásica, no LAFISE card, no
- * configuration yet): the Clásica's table, as before.
- */
-function cashbackMatrixFor(config) {
-  const products = (config && Array.isArray(config.cards) ? config.cards : []).map(c => c && c.product);
-  const gold = products.indexOf('LAFISE_VISA_GOLD') !== -1, clasica = products.indexOf('LAFISE_CLASICA') !== -1;
-  if (!gold) return { header: 'LAFISE 10/10', rows: CASHBACK_MATRIX, notes: CASHBACK_NOTES };
-  if (!clasica) return { header: 'LAFISE Visa Gold 10/10', rows: CASHBACK_MATRIX_LAFISE_GOLD,
-    notes: [CASHBACK_NOTE_LAFISE_GOLD].concat(CASHBACK_NOTES.slice(1)) };
-  const earns = cell => !/^—/.test(cell);
-  const byName = {};
-  CASHBACK_MATRIX.forEach(r => { byName[r[0]] = r; });
-  const rows = CASHBACK_MATRIX_LAFISE_GOLD.slice(0, -1).map(g => {
-    const c = byName[g[0]];
-    if (!c || c[2] === g[2]) return g;
-    const lafise = earns(c[2]) && earns(g[2]) ? 'Clásica: ' + c[2] + '\nGold: ' + g[2] : (earns(g[2]) ? 'Gold: ' + g[2] : 'Clásica: ' + c[2]);
-    return [g[0], g[1], lafise, g[3], g[4], earns(g[2]) ? g[5] : c[5], g[6]];
-  });
-  const names = CASHBACK_MATRIX_LAFISE_GOLD.map(r => r[0]);
-  const onlyClasica = CASHBACK_MATRIX.slice(0, -1).filter(r => names.indexOf(r[0]) === -1)
-    .map(r => [r[0], r[1], 'Clásica: ' + r[2]].concat(r.slice(3)));
-  const rest = ['Everything else (vet, clothing…)'].concat(CASHBACK_MATRIX_LAFISE_GOLD[CASHBACK_MATRIX_LAFISE_GOLD.length - 1].slice(1));
-  return { header: 'LAFISE 10/10 (Clásica · Gold)', rows: rows.concat(onlyClasica, [rest]),
-    notes: [CASHBACK_NOTES[0], CASHBACK_NOTE_LAFISE_GOLD].concat(CASHBACK_NOTES.slice(1)) };
-}
 
 /**
  * v1.1.70: "Money that moves but isn't spent" — what the Dashboard leaves out of spending, by kind, for the month.
@@ -1674,7 +1583,7 @@ function buildOrRefreshDashboard() {
   R.gridLastCat = R.gridFirst + n - 1; R.gridTransfers = R.gridLastCat + 1; R.gridTotal = R.gridTransfers + 1;
   R.gridPct = R.gridTotal + 1; R.gridFixed = R.gridPct + 1; R.gridVar = R.gridFixed + 1;
   const cardRows = dashboardCardRows(config, inputs.cards);       // v1.1.27: from the Setup Wizard
-  const mx = cashbackMatrixFor(config);                             // v1.1.78: follows your LAFISE card
+  const mx = cardMatrix(config);                                    // v1.1.105: from your cards' programs (14_rewards.gs)
   R.cardsHead = R.gridVar + 2; R.cardsCols = R.cardsHead + 1; R.cardsFirst = R.cardsCols + 1;
   R.cardsLast = R.cardsFirst + cardRows.length - 1; R.cardsHint = R.cardsLast + 1;
   R.mxHead = R.cardsHint + 2; R.mxCols = R.mxHead + 1; R.mxFirst = R.mxCols + 1;
@@ -2012,30 +1921,31 @@ function buildOrRefreshDashboard() {
     .setFontSize(8).setFontStyle('italic').setFontColor(T.muted);
   setNamedRangeSafe(ss, DASH_NAMES.cards, sheet.getRange(R.cardsFirst, 2, cardRows.length, 5));
 
-  // ---- which card for what (v1.1.22 — replaces the LAFISE-only table of v1.1.21)
+  // ---- which card for what — v1.1.105: from your cards' programs (CARD_PROGRAMS, 14_rewards.gs), 1 to 4 columns
   section(R.mxHead, 2, 15, '🧭  Which card for what — cashback by kind of spending (per each program\'s terms)');
-  // B spending · C MCC · D:E LAFISE · F:G BANESCO · H:I BHD · J:O best per the terms
-  sheet.getRange(R.mxCols, 2, 1, 14).setValues([['Spending', 'MCC', mx.header, '', 'BANESCO SuperCashBack', '',
-    'BHD Visa Mi País', '', 'Best per the terms', '', '', '', '', '']])
+  // B spending · C MCC · two columns per card from D · the pick in the rest, to O
+  const mxCards = mx.columns.length, bestCol = 4 + 2 * mxCards;
+  const head = ['Spending', 'MCC'];
+  mx.columns.forEach(c => head.push(c.header, ''));
+  head.push('Best per the terms');
+  while (head.length < 14) head.push('');
+  sheet.getRange(R.mxCols, 2, 1, 14).setValues([head])
     .setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
     .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
   const mxRows = mx.rows.length + 1;                       // header + data
-  sheet.getRange(R.mxCols, 4, mxRows, 2).mergeAcross();
-  sheet.getRange(R.mxCols, 6, mxRows, 2).mergeAcross();
-  sheet.getRange(R.mxCols, 8, mxRows, 2).mergeAcross();
-  sheet.getRange(R.mxCols, 10, mxRows, 6).mergeAcross();
+  mx.columns.forEach((c, i) => sheet.getRange(R.mxCols, 4 + 2 * i, mxRows, 2).mergeAcross());
+  sheet.getRange(R.mxCols, bestCol, mxRows, 16 - bestCol).mergeAcross();
   mx.rows.forEach((row, i) => {
     const r = R.mxFirst + i;
-    [[2, row[0] + '\n→ ' + row[6]], [3, row[1]], [4, row[2]], [6, row[3]], [8, row[4]], [10, row[5]]]   // v1.1.70: + category
+    [[2, row.kind + '\n→ ' + row.category], [3, row.mcc]].concat(row.cells.map((t, k) => [4 + 2 * k, t])).concat([[bestCol, row.best]])
       .forEach(([c, v]) => sheet.getRange(r, c).setValue(v));
   });
   stripe(R.mxFirst, 2, mx.rows.length, 14);
   sheet.getRange(R.mxFirst, 2, mx.rows.length, 1).setFontWeight('bold').setFontSize(9).setWrap(true);
   sheet.getRange(R.mxFirst, 3, mx.rows.length, 1).setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('center');
-  sheet.getRange(R.mxFirst, 4, mx.rows.length, 6).setFontSize(9).setWrap(true).setHorizontalAlignment('center');
-  sheet.getRange(R.mxFirst, 10, mx.rows.length, 1).setFontSize(9).setWrap(true).setFontWeight('bold').setFontColor(T.navy);
+  if (mxCards) sheet.getRange(R.mxFirst, 4, mx.rows.length, 2 * mxCards).setFontSize(9).setWrap(true).setHorizontalAlignment('center');
+  sheet.getRange(R.mxFirst, bestCol, mx.rows.length, 1).setFontSize(9).setWrap(true).setFontWeight('bold').setFontColor(T.navy);
   sheet.setRowHeights(R.mxFirst, mx.rows.length, 32);
-  mx.rows.forEach((row, i) => { if (/\n/.test(row[2])) sheet.setRowHeight(R.mxFirst + i, 56); });   // v1.1.78: both LAFISE cards
   sheet.getRange(R.notesFirst, 2, mx.notes.length, 14).mergeAcross();
   sheet.getRange(R.notesFirst, 2, mx.notes.length, 1).setValues(mx.notes.map(t => ['•  ' + t]));
   sheet.getRange(R.notesFirst, 2, mx.notes.length, 14).setWrap(true).setFontSize(8)
@@ -2071,14 +1981,12 @@ function buildOrRefreshDashboard() {
     // v1.1.70: the categories only — a group's subtotal would turn every category pale next to it
     cf().setGradientMinpoint('#FFFFFF').setGradientMaxpoint(T.heat)
       .setRanges(groupRows.map(r => rng(r + 1, 3, lines[r - R.gridFirst].cats, 12))).build(),
-    // v1.1.22: in "Which card for what", tint the cell of the card named first in the pick
-    cf().whenFormulaSatisfied(`=LEFT($J${R.mxFirst},6)="LAFISE"`).setBackground('#E2EFDA')
-      .setRanges([rng(R.mxFirst, 4, mx.rows.length, 1)]).build(),
-    cf().whenFormulaSatisfied(`=LEFT($J${R.mxFirst},7)="BANESCO"`).setBackground('#E2EFDA')
-      .setRanges([rng(R.mxFirst, 6, mx.rows.length, 1)]).build(),
-    cf().whenFormulaSatisfied(`=LEFT($J${R.mxFirst},3)="BHD"`).setBackground('#E2EFDA')
-      .setRanges([rng(R.mxFirst, 8, mx.rows.length, 1)]).build()
-  ]);
+    // v1.1.22: in "Which card for what", tint the cell of the card named first in the pick (v1.1.105: one rule per card)
+  ].concat(mx.columns.map((c, i) => {
+    const pick = String.fromCharCode(64 + 4 + 2 * mx.columns.length);   // the pick's column letter
+    return cf().whenFormulaSatisfied(`=LEFT($${pick}${R.mxFirst},${c.label.length})="${c.label}"`).setBackground('#E2EFDA')
+      .setRanges([rng(R.mxFirst, 4 + 2 * i, mx.rows.length, 1)]).build();
+  })));
 
   // ---- finish
   sheet.setFrozenRows(5);                // title + controls stay visible; never freeze columns (v1.1.6)

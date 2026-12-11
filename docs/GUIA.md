@@ -337,7 +337,7 @@ Los correos de un banco que el tracker aún no sabe leer aparecen en **Unrecogni
 
 **Cambiar de tarjeta** (por ejemplo, de la Clásica a la Visa Gold de LAFISE) no requiere empezar de cero: abre el
 **Setup Wizard** (viene lleno con tu configuración), cambia la tarjeta en la fila del banco y guarda. El Dashboard se
-reconstruye con la tarjeta nueva, y "Which card for what" muestra los términos de la tarjeta LAFISE que tengas.
+reconstruye con la tarjeta nueva, y "Which card for what" muestra una columna por cada tarjeta tuya (hasta 4), con lo que paga cada programa (desde v1.1.105).
 
 Los `.eml` tienen tus datos: compártelos solo en privado, **nunca** en el repositorio público.
 

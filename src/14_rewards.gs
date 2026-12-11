@@ -1,5 +1,5 @@
 /**
- * CARD REWARDS IN THE SUMMARIES — v1.1.104
+ * CARD REWARDS IN THE SUMMARIES — v1.1.104; "Which card for what" from the same terms — v1.1.105
  *
  * What each card program pays, as rules the summaries can compute with (the Dashboard's "Which card for what" is the
  * same terms written for people): how far this billing cycle is from a minimum or a cap, the card payments coming up,
@@ -11,43 +11,83 @@
  * purchases are told apart by bank, not by card, so a bank with two of your cards is left out of the cycle's progress.
  */
 
-/** Program rules by card product (CARD_PRODUCTS). A rule: categories or merchants (or all: '*'), rate, and the
- *  minimum spend of the billing cycle below which that rule pays nothing (LAFISE 10/10), and its cap per cycle. */
-const CARD_PROGRAM_RULES = {
-  LAFISE_CLASICA: [
-    { label: 'Restaurants & cafés', categories: ['Restaurants & cafés'], rate: 0.10, min: 5000, cap: 1000, note: 'fast food from RD$2,000' },
-    { label: 'Fuel & vehicle', categories: ['Fuel & vehicle'], rate: 0.10, min: 5000, cap: 1000 },
-    { label: 'Phone & internet', categories: ['Phone & internet'], rate: 0.10, min: 3000, cap: 1000 },
-    { label: 'Ride apps & taxis', categories: ['Ride apps & taxis'], rate: 0.10, min: 3000, cap: 500 },
-    { label: 'Personal care', categories: ['Personal care'], rate: 0.10, min: 1500, cap: 500 },
-    { label: 'Gym', categories: ['Gym'], rate: 0.10, min: 1500, cap: 500 },
-    { label: 'Subscriptions', categories: ['Subscriptions'], rate: 0.10, min: 600, cap: 500, note: 'US$10 minimum' },
-    { label: 'Cinema', merchants: ['CINE', 'CINEMA', 'CINEMAS'], rate: 0.10, min: 1000, cap: 500 }
-  ],
-  LAFISE_VISA_GOLD: [
-    { label: 'Groceries', categories: ['Groceries'], rate: 0.10, min: 10000, cap: 4000 },
-    { label: 'Restaurants & cafés', categories: ['Restaurants & cafés'], rate: 0.10, min: 3000, cap: 1000 },
-    { label: 'Fuel & vehicle', categories: ['Fuel & vehicle'], rate: 0.10, min: 5000, cap: 1000 },
-    { label: 'Phone & internet', categories: ['Phone & internet'], rate: 0.10, min: 1500, cap: 500 },
-    { label: 'Amazon', merchants: ['AMAZON'], rate: 0.10, min: 6000, cap: 1000, note: 'US$100 minimum' },
-    { label: 'Insurance', categories: ['Insurance'], rate: 0.10, min: 1500, cap: 500 },
-    { label: 'Personal care', categories: ['Personal care'], rate: 0.10, min: 500, cap: 500 },
-    { label: 'Subscriptions', categories: ['Subscriptions'], rate: 0.10, min: 500, cap: 500 },
-    { label: 'Cinema', merchants: ['CINE', 'CINEMA', 'CINEMAS'], rate: 0.10, min: 1000, cap: 500 }
-  ],
-  BANESCO_SUPERCASHBACK: [
-    { label: 'Groceries', categories: ['Groceries'], rate: 0.07, cap: 5000 },
-    { label: 'Utilities', categories: ['Utilities'], rate: 0.07, cap: 2000 },
-    { label: 'Personal care', categories: ['Personal care'], rate: 0.07, cap: 1000 }
-  ],
-  BHD_MIPAIS: [
-    { label: 'Ferretería Listo', merchants: ['FERRETERIA LISTO'], rate: 0.08 },
-    { label: 'Tiendas Corripio', merchants: ['CORRIPIO'], rate: 0.06 },
-    { label: 'Health & pharmacy', categories: ['Health & pharmacy'], rate: 0.05 },
-    { label: 'Restaurants & cafés', categories: ['Restaurants & cafés'], rate: 0.05 }
-  ],
-  QIK_MASTERCARD: [{ label: 'Everything', categories: ['*'], rate: 0.01 }]
+/**
+ * Each card program's terms (CARD_PRODUCTS), the one source of v1.1.105's "Which card for what" and of the summaries'
+ * computations. A rule names the kind of spending it pays (a row of SPENDING_KINDS), how a purchase is recognized
+ * (categories or merchants; '*' for all; none: it only shows in the table, as when two kinds share one category), its
+ * rate, the minimum spend of the billing cycle below which the kind pays nothing (LAFISE 10/10), its cap per cycle, and
+ * the words the table adds ("(shared with liquor)"). `rest`: what everything else earns (BHD Stars).
+ */
+const CARD_PROGRAMS = {
+  LAFISE_CLASICA: { header: 'LAFISE 10/10', rules: [
+    { kind: 'Restaurants', categories: ['Restaurants & cafés'], rate: 0.10, min: 5000, cap: 1000, note: 'fast food from RD$2,000' },
+    { kind: 'Fast food', rate: 0.10, min: 2000, cap: 1000 },
+    { kind: 'Gas stations', categories: ['Fuel & vehicle'], rate: 0.10, min: 5000, cap: 1000 },
+    { kind: 'Telecommunications', categories: ['Phone & internet'], rate: 0.10, min: 3000, cap: 1000 },
+    { kind: 'Taxi apps (Uber, DiDi)', categories: ['Ride apps & taxis'], rate: 0.10, min: 3000, cap: 500 },
+    { kind: 'Salons & barbershops', categories: ['Personal care'], rate: 0.10, min: 1500, cap: 500 },
+    { kind: 'Gyms', categories: ['Gym'], rate: 0.10, min: 1500, cap: 500 },
+    { kind: 'Streaming', categories: ['Subscriptions'], rate: 0.10, min: 600, minText: 'US$10', cap: 500, note: 'US$10 minimum' },
+    { kind: 'Cinema', merchants: ['CINE', 'CINEMA', 'CINEMAS'], rate: 0.10, min: 1000, cap: 500 },
+    { kind: 'Couriers', rate: 0.10, min: 1000, cap: 500 },
+    { kind: 'Electricity, water, public services', excluded: true }
+  ], notes: ['LAFISE 10/10 — all or nothing per category: below the minimum in a billing cycle that category earns RD$0. ' +
+    'Total cap RD$7,000/month. Credited on the next statement. Excludes cash advances, taxes & public services, fees, gambling, balance transfers.'] },
+  LAFISE_VISA_GOLD: { header: 'LAFISE Visa Gold 10/10', rules: [
+    { kind: 'Supermarkets', categories: ['Groceries'], rate: 0.10, min: 10000, cap: 4000 },
+    { kind: 'Restaurants', categories: ['Restaurants & cafés'], rate: 0.10, min: 3000, minNote: ' (with fast food)', cap: 1000, capNote: ' (shared)' },
+    { kind: 'Fast food', rate: 0.10, min: 3000, minNote: ' (with restaurants)', cap: 1000, capNote: ' (shared)' },
+    { kind: 'Gas stations', categories: ['Fuel & vehicle'], rate: 0.10, min: 5000, cap: 1000 },
+    { kind: 'Telecommunications', categories: ['Phone & internet'], rate: 0.10, min: 1500, cap: 500 },
+    { kind: 'Amazon', merchants: ['AMAZON'], rate: 0.10, min: 6000, minText: 'US$100', cap: 1000, note: 'US$100 minimum' },
+    { kind: 'Insurance', categories: ['Insurance'], rate: 0.10, min: 1500, cap: 500 },
+    { kind: 'Salons & barbershops', categories: ['Personal care'], rate: 0.10, min: 500, cap: 500 },
+    { kind: 'Laundries', rate: 0.10, min: 500, cap: 500 },
+    { kind: 'Streaming', categories: ['Subscriptions'], rate: 0.10, min: 500, cap: 500 },
+    { kind: 'Cinema', merchants: ['CINE', 'CINEMA', 'CINEMAS'], rate: 0.10, min: 1000, cap: 500 },
+    { kind: 'Electricity, water, public services', excluded: true }
+  ], notes: ['LAFISE Visa Gold 10/10 — all or nothing per category: below the minimum in a billing cycle that category earns RD$0. ' +
+    'Total cap RD$10,000/month. Amazon counts by the merchant name ("AMAZON"), not its MCC. Credited on the next statement. ' +
+    'Excludes cash advances, taxes & government services, fees, gambling, balance transfers.'] },
+  BANESCO_SUPERCASHBACK: { header: 'BANESCO SuperCashBack', rules: [
+    { kind: 'Supermarkets', categories: ['Groceries'], rate: 0.07, cap: 5000, capNote: ' (shared with liquor)' },
+    { kind: 'Liquor stores', merchants: ['LICOR', 'LICORERIA', 'LICORMART'], rate: 0.07, text: '7% (supermarket cap)' },
+    { kind: 'Electricity, water, public services', categories: ['Utilities'], rate: 0.07, cap: 2000 },
+    { kind: 'Fast food', rate: 0.07, cap: 500 },
+    { kind: 'Salons & barbershops', categories: ['Personal care'], rate: 0.07, cap: 1000, capNote: ' (with spa)' },
+    { kind: 'Spa', rate: 0.07, text: '7% (salon cap)' }
+  ], notes: ['BANESCO SuperCashBack — no minimum spend; caps are per month (supermarkets + liquor share one cap, salons + spa share another). ' +
+    'Credited at the statement cut; the program closes the day before, so cut-day purchases count next month.'] },
+  BHD_MIPAIS: { header: 'BHD Visa Mi País', rest: 'Stars', rules: [
+    { kind: 'Pharmacies', categories: ['Health & pharmacy'], rate: 0.05 },
+    { kind: 'Restaurants', categories: ['Restaurants & cafés'], rate: 0.05 },
+    { kind: 'Fast food', rate: 0.05 },
+    { kind: 'Ferretería Listo', merchants: ['FERRETERIA LISTO'], rate: 0.08, text: '8% (incl. 3% off at checkout)' },
+    { kind: 'Tiendas Corripio', merchants: ['CORRIPIO'], rate: 0.06, text: '6% (incl. 3% off at checkout)' }
+  ], notes: ['BHD Visa Mi País — from the product page: caps, minimums and the value of BHD Stars are not stated there. ' +
+    'Only purchases with the credit card count (the Visa Débito Intl earns nothing).'] },
+  BHD_LIFEMILES: { header: 'BHD Visa LifeMiles', rest: 'Miles', rules: [] },
+  SCOTIABANK_AMEX_GOLD: { header: 'Scotiabank Amex Gold', rest: 'Points', rules: [] },
+  QIK_MASTERCARD: { header: 'QIK Mastercard', rules: [{ kind: 'Everything else', categories: ['*'], rate: 0.01 }],
+    notes: ['QIK Mastercard — 1% on every purchase, no cap, credited weekly.'] }
 };
+// the rows of "Which card for what", in order: [kind, MCC, the tracker's category for it]
+const SPENDING_KINDS = [
+  ['Supermarkets', '5411', 'Groceries'], ['Liquor stores', '5921', 'Groceries'], ['Pharmacies', '—', 'Health & pharmacy'],
+  ['Electricity, water, public services', '4900, 9399', 'Utilities'], ['Restaurants', '5812', 'Restaurants & cafés'],
+  ['Fast food', '5814', 'Restaurants & cafés'], ['Gas stations', '5541, 5542', 'Fuel & vehicle'],
+  ['Telecommunications', '4814, 4899', 'Phone & internet'], ['Taxi apps (Uber, DiDi)', '4121', 'Ride apps & taxis'],
+  ['Salons & barbershops', '7230', 'Personal care'], ['Spa', '7298', 'Personal care'], ['Gyms', '7997', 'Gym'],
+  ['Streaming', '5815, 5968', 'Subscriptions'], ['Cinema', '7832, 7922', 'Leisure & going out'], ['Couriers', '4215', 'Shopping & home'],
+  ['Amazon', 'name "AMAZON"', 'Shopping & home'], ['Insurance', '6300', 'Insurance'], ['Laundries', '7210, 7211, 7216', 'Shopping & home'],
+  ['Ferretería Listo', '—', 'Shopping & home'], ['Tiendas Corripio', '—', 'Shopping & home'],
+  ['Everything else', '—', 'the rest']
+];
+const CARD_MATRIX_MAX_CARDS = 4;
+// with no card set up yet, the table shows these three programs (as before v1.1.105)
+const CARD_MATRIX_DEFAULT = ['LAFISE_CLASICA', 'BANESCO_SUPERCASHBACK', 'BHD_MIPAIS'];
+const CARD_MATRIX_MCC_NOTE = 'All programs pay by the merchant\'s MCC, which bank emails don\'t include — the tracker\'s categories are an ' +
+  'approximation. Cashback arrives as a statement credit, never by email.';
 const REWARDS_PROGRESS_MAX = 4;
 const CARD_DUE_PROPERTY = 'CARD_STATEMENT_DUE';
 const CARD_DUE_NOTICE_DAYS = 3;
@@ -55,9 +95,9 @@ const CARD_DUE_NOTICE_DAYS = 3;
 /** A card's rules: its program's; for an "other" card, one rule for everything at the rate typed; for a card with no
  *  product (an older Dashboard's card table), its rate where the daily tips use it (CARD_TIP_RULES), as before. */
 function cardRules(card) {
-  if (card.product && CARD_PROGRAM_RULES[card.product]) return CARD_PROGRAM_RULES[card.product];
+  if (card.product && CARD_PROGRAMS[card.product]) return CARD_PROGRAMS[card.product].rules.filter(r => !r.excluded).map(r => Object.assign({ label: r.kind }, r));
   if (!(card.rate > 0)) return [];
-  if (card.product) return [{ label: 'Everything', categories: ['*'], rate: card.rate }];
+  if (card.product) return [{ label: 'Everything else', kind: 'Everything else', categories: ['*'], rate: card.rate }];
   return CARD_TIP_RULES.filter(r => r.bank === card.bank).map(r => ({ label: r.label, test: r.test, rate: card.rate }));
 }
 
@@ -277,4 +317,62 @@ function refreshDashboardPromotions(promotions) {
   });
   sheet.getRange(first, 7, DASH_PROMOS_ROWS, 1).setNumberFormat('0%');
   return rows.length;
+}
+
+/* ---------- Dashboard: "Which card for what", from the programs (v1.1.105) ---------- */
+
+/** What a program pays for a kind of spending → { text, rate, min } (rate 0 and text "—" when nothing). */
+function programCell(program, kind) {
+  const rule = program.rules.find(r => r.kind === kind), all = program.rules.find(r => (r.categories || []).indexOf('*') !== -1);
+  if (rule && rule.excluded) return { text: '— (excluded)', rate: 0 };
+  const r = rule || all;   // a rule for everything pays where no other one does
+  if (!r) return { text: program.rest || '—', rate: 0, rest: !!program.rest };
+  if (r.text) return { text: r.text, rate: r.rate, min: r.min || 0 };
+  return { text: summaryPct(r.rate) + (r.min ? ' if ≥ ' + (r.minText || summaryMoney(r.min)) + (r.minNote || '') : '') +
+    (r.cap ? ' · cap ' + summaryMoney(r.cap) + (r.capNote || '') : ''), rate: r.rate, min: r.min || 0, minText: r.minText };
+}
+
+/**
+ * "Which card for what" for your cards → { columns: [{label, bank}], rows: [{kind, mcc, category, cells: [text], best}],
+ * notes }. One column per card of yours whose program is known (up to CARD_MATRIX_MAX_CARDS; the default three with no
+ * card set up), a row per kind of spending some program pays, "Everything else" last. The pick: the highest rate; a
+ * minimum per cycle says so, with the best card without one as the fallback. Pure.
+ */
+function cardMatrix(config) {
+  const cards = config && Array.isArray(config.cards) ? config.cards.filter(c => c && c.product && c.product !== 'none') : [];
+  // an "Other card…" with a cashback typed in the Setup Wizard: that rate on everything
+  const other = c => ({ header: c.bank + ' ' + (c.name || 'card'), rules: [{ kind: 'Everything else', categories: ['*'], rate: Number(c.cashback) / 100 }] });
+  const programs = cards.length ? cards.map(c => c.product === 'other' ? (Number(c.cashback) > 0 ? { p: 'other', program: other(c), bank: c.bank, name: c.name } : null)
+      : CARD_PROGRAMS[c.product] ? { p: c.product, program: CARD_PROGRAMS[c.product], bank: CARD_PRODUCTS[c.product].bank, name: CARD_PRODUCTS[c.product].name } : null)
+      .filter(Boolean).filter((x, i, all) => x.p === 'other' || all.findIndex(y => y.p === x.p) === i)
+    : CARD_MATRIX_DEFAULT.map(p => ({ p: p, program: CARD_PROGRAMS[p], bank: CARD_PRODUCTS[p].bank, name: CARD_PRODUCTS[p].name }));
+  const known = programs.slice(0, CARD_MATRIX_MAX_CARDS);
+  const columns = known.map(x => ({ program: x.program, bank: x.bank,
+    // two cards of one bank are named by the card
+    label: known.filter(y => y.bank === x.bank).length > 1 ? x.bank + ' ' + x.name : x.bank }));
+  const rows = SPENDING_KINDS.filter(k => k[0] === 'Everything else' || columns.some(c => c.program.rules.some(r => r.kind === k[0])))
+    .map(([kind, mcc, category]) => {
+      const cells = columns.map(c => programCell(c.program, kind));
+      const paying = cells.map((x, i) => ({ x: x, c: columns[i] })).filter(o => o.x.rate > 0);
+      let best;
+      if (paying.length) {
+        const top = paying.slice().sort((a, b) => b.x.rate - a.x.rate || (a.x.min || 0) - (b.x.min || 0))[0];
+        const fallback = paying.filter(o => o !== top && !o.x.min).sort((a, b) => b.x.rate - a.x.rate)[0];
+        const minText = top.x.minText || summaryMoney(top.x.min);
+        best = !top.x.min ? top.c.label : fallback ? top.c.label + ' once the cycle reaches ' + minText + '; otherwise ' + fallback.c.label
+          : top.c.label + ' (pays nothing below ' + minText + ')';
+      } else {
+        const rest = cells.map((x, i) => ({ x: x, c: columns[i] })).find(o => o.x.rest);
+        best = rest ? rest.c.label + ' (' + rest.x.text + ' — value not in the terms shared)' : '—';
+      }
+      return { kind: kind, mcc: mcc, category: category, cells: cells.map(x => x.text), best: best };
+    });
+  const cardsWithout = cards.filter(c => !CARD_PROGRAMS[c.product] && !(c.product === 'other' && Number(c.cashback) > 0))
+    .map(c => (CARD_PRODUCTS[c.product] ? CARD_PRODUCTS[c.product].bank + ' ' + CARD_PRODUCTS[c.product].name : c.bank + ' ' + (c.name || 'card')));
+  const notes = [].concat.apply([], columns.map(c => c.program.notes || []))
+    .concat(programs.length > known.length ? ['Only ' + CARD_MATRIX_MAX_CARDS + ' cards fit here; the summaries count all of them.'] : [])
+    .concat(cardsWithout.length ? [cardsWithout.join(', ') + ': no program in the tracker (no base cashback, or one not known) — ' +
+      'its promotions are in the block below.'] : [])
+    .concat([CARD_MATRIX_MCC_NOTE]);
+  return { columns: columns.map(c => ({ label: c.label, header: c.program.header, bank: c.bank })), rows: rows, notes: notes };
 }

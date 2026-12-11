@@ -2,6 +2,21 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.105 (Dec 11, 2026) — "Which card for what" built from the programs' terms, for your cards
+- **Requested:** the Dashboard's table was written by hand for LAFISE, BANESCO and BHD (and the LAFISE Visa Gold's apart),
+  whatever cards you had. It is now built from `CARD_PROGRAMS` (`14_rewards.gs`), the same terms the summaries compute
+  with: a column per card you set up in the Wizard (up to 4, two of one bank named by the card; with no card set up,
+  the three programs as before), a row per kind of spending some program pays (`SPENDING_KINDS`, with its MCC and the
+  tracker's category), "Everything else" last. The pick: the highest rate; a minimum per cycle is named, with the best
+  card without one as the fallback. An "Other card" with a cashback typed in the Wizard gets a column (that rate on
+  everything); a card with no program in the tracker (BDI's Visa: no base cashback) is named in a note, its promotions
+  being in the block below. The tint of the picked card follows the columns.
+- The table's content didn't change for the three programs (checked row by row); `CASHBACK_MATRIX`, its Gold version
+  and `cashbackMatrixFor` are gone. The summaries' messages now name the kind of spending ("Gas stations", not
+  "Fuel & vehicle").
+- Tests: `tests/v205.test.js`; v178 and the integration test rewritten for the new table (on purpose). A v1.1.90 test
+  that failed now and then is fixed: it read the clock twice, so "6 minutes ago" was sometimes 5.99.
+
 ### v1.1.104 (Dec 11, 2026) — card rewards in the summaries; promotions on the Dashboard
 - **Requested:** make the summaries more useful. New file `14_rewards.gs`: each card program's terms as rules the
   summaries compute with (`CARD_PROGRAM_RULES`: LAFISE 10/10 Clásica and Gold, BANESCO SuperCashBack, BHD Mi País, QIK).
