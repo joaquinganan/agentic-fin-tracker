@@ -2,6 +2,23 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.113 (Dec 11, 2026) — the Dashboard looks like the approved mock
+- **Reported:** "I don't see the Dashboard looking like the mock." v1.1.109–112 moved blocks and added columns, but kept
+  the old look. Now, as close to the mock as a sheet allows:
+  - **panels on a grey page**: every block is white on a light grey background, so the blocks read as cards;
+  - the **Month, Year and rates** sit inside the navy band;
+  - the KPIs in the mock's order — net income, spent, **% of income spent against how much of the month has gone**
+    ("month 35% gone · ✓ on track", the bar green, orange when ahead of pace), remaining, and **to review** with how
+    many transfers have no category;
+  - each category's **bar measures this month against its usual month**: blue up to the smaller of the two, then grey
+    up to the usual month (under it) or red past it (over it) — a sheet's bar can't draw the mock's marker line;
+    "Usual month" replaces "Monthly avg"; Type is still written (the fixed/variable sums read it) but unseen;
+  - **Spending by month** comes first, across the page, in its own panel; the month table is folded under it (+);
+  - **Not spending** as bars (what each line is moved to its note); **Fixed vs. variable** as one split bar with the
+    amounts and shares under it; a card's ⚠ in orange.
+- Not possible in a sheet: rounded corners, chips, the marker line in a bar.
+- Tests: `tests/v211.test.js` (+4); v209 and the integration test follow the folded month table and the new rule.
+
 ### v1.1.112 (Dec 11, 2026) — "#VALUE!" under SPENT and in the income title; the right column's titles
 - **Reported (screenshot):** SPENT's note and the "Income & deductions" title showed `#VALUE!`. Both used
   `TEXT(x,"RD$#,##0")`, and in a TEXT format the D is the day of a date. Now `"RD$"&TEXT(x,"#,##0")` (the title since

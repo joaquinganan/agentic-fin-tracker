@@ -344,7 +344,7 @@ function makeServices(options) {
     const rule = { ranges: [] };
     const b = {};
     ['whenNumberLessThan', 'whenNumberGreaterThan', 'whenFormulaSatisfied', 'whenTextEqualTo',
-     'setGradientMinpoint', 'setGradientMaxpoint', 'setBackground', 'setFontColor', 'setBold', 'setItalic', 'whenTextStartsWith']
+     'setGradientMinpoint', 'setGradientMaxpoint', 'setBackground', 'setFontColor', 'setBold', 'setItalic', 'whenTextStartsWith', 'whenTextContains']
       .forEach(m => { b[m] = v => { rule[m] = v; return b; }; });
     b.setRanges = ranges => { rule.ranges = ranges; return b; };
     b.build = () => rule;

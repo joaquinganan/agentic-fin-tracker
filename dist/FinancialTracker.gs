@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.112 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.113 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.112"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.113"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -6506,12 +6506,21 @@ const DASH_MOVEMENTS = [
   ['🚫 Purchases left out', 'Transactions!$L:$L,"Transaction",Transactions!$F:$F,"' + EXCLUDE_CATEGORY + '"', 'Uber holds, Exclude by hand']
 ];
 
+const DASH_CHART_ROWS = 14;   // v1.1.113: the rows the month chart takes
+const DASH_BAR_WIDTH = 170;  // v1.1.113: column E, the category bars
+/** v1.1.113: the width in pixels of columns c1..c2 (the chart spans the page). */
+function dashWidth(sheet, c1, c2) {
+  let w = 0;
+  for (let c = c1; c <= c2; c++) w += Number(sheet.getColumnWidth(c)) || 86;
+  return w;
+}
 const DASH_CHART_COL = 17;   // v1.1.111: Q:R, hidden — the two series of "Spending by month"
 
 const DASH_THEME = {
   navy: '#1F3864', blue: '#2E5395', accent: '#4472C4', soft: '#F3F6FB', stripe: '#F7F9FC', line: '#D9E1F2',
   input: '#FFF2CC', inputBorder: '#F4B183', muted: '#7F7F7F', total: '#DDEBF7', heat: '#F4B183',
-  highlight: '#FFD966', good: '#548235', warn: '#C55A11', bad: '#C00000', grey: '#A6A6A6'
+  highlight: '#FFD966', good: '#548235', warn: '#C55A11', bad: '#C00000', grey: '#A6A6A6',
+  page: '#EEF2F7', panel: '#FFFFFF', usual: '#DCE3EE', over: '#E9A8A8', band: '#C9D7EF'   // v1.1.113: panels on a grey page
 };
 
 /**
@@ -6681,7 +6690,9 @@ function buildOrRefreshDashboard() {
   R.moveHead = Math.max(R.bankLast, R.bankHead) + 2; R.moveFirst = R.moveHead + 1;   // v1.1.70: money that moves
   R.moveLast = R.moveFirst + DASH_MOVEMENTS.length - 1;
   R.monthsHead = Math.max(R.netDop, R.moveLast) + 2;
-  R.monthsCols = R.monthsHead + 1; R.monthsFirst = R.monthsCols + 1; R.monthsLast = R.monthsFirst + 11;
+  // v1.1.113: the chart first (DASH_CHART_ROWS rows of room), the month table folded under it
+  R.chartFirst = R.monthsHead + 1;
+  R.monthsCols = R.chartFirst + DASH_CHART_ROWS; R.monthsFirst = R.monthsCols + 1; R.monthsLast = R.monthsFirst + 11;
   R.gridHead = R.monthsLast + 2; R.gridCols = R.gridHead + 1; R.gridFirst = R.gridCols + 1;
   R.gridLastCat = R.gridFirst + n - 1; R.gridTransfers = R.gridLastCat + 1; R.gridTotal = R.gridTransfers + 1;
   R.gridPct = R.gridTotal + 1; R.gridFixed = R.gridPct + 1; R.gridVar = R.gridFixed + 1;
@@ -6693,13 +6704,15 @@ function buildOrRefreshDashboard() {
     .map(([cur, r]) => `SUMIFS(Transactions!$D:$D,${criteria},Transactions!$E:$E,"${cur}")` + (r ? `*${r}` : ''))
     .join('+');
   const periodCrit = `Transactions!$A:$A,">="&${PERIOD},Transactions!$A:$A,"<"&EDATE(${PERIOD},1)`;
+  // v1.1.113: how much of the month on show has gone — 1 once it is over, 0 before it starts
+  const ELAPSED = `MAX(0,MIN(1,(TODAY()-${PERIOD}+1)/DAY(EOMONTH(${PERIOD},0))))`;
   const spend = `Transactions!$L:$L,"<>Card Payment",Transactions!$L:$L,"<>Cashback"`;
 
   // ---- helpers for the look
   const section = (row, c1, c2, text) => {
     put(sheet.getRange(row, c1, 1, c2 - c1 + 1).merge(), text);
-    sheet.getRange(row, c1, 1, c2 - c1 + 1).setFontWeight('bold').setFontSize(11).setFontColor(T.navy)
-      .setBorder(null, null, true, null, null, null, T.accent, border.SOLID_MEDIUM);
+    sheet.getRange(row, c1, 1, c2 - c1 + 1).setFontWeight('bold').setFontSize(11).setFontColor(T.navy).setBackground(T.panel)
+      .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
     // v1.1.112: a title of the right column shares its row with a category: a taller row would stretch the category too
     if (c1 < 10) sheet.setRowHeight(row, 28);
   };
@@ -6713,7 +6726,8 @@ function buildOrRefreshDashboard() {
 
   // ---- canvas
   const used = sheet.getRange(1, 1, R.notesLast + 1, 16);
-  used.setFontFamily('Roboto').setFontSize(10).setVerticalAlignment('middle');
+  used.setFontFamily('Roboto').setFontSize(10).setVerticalAlignment('middle')
+    .setBackground(T.page);   // v1.1.113: a grey page — every block paints itself white on it, a panel
   sheet.setColumnWidth(1, 18);
   // v1.1.24: column B fits its longest label. autoResizeColumns() can't be used
   // here — merged section titles and notes anchored in B would stretch it.
@@ -6721,13 +6735,14 @@ function buildOrRefreshDashboard() {
   const longestB = Math.max.apply(null, lines.map(x => lineLabel(x).length).concat([28]));
   sheet.setColumnWidth(2, Math.min(380, Math.max(230, Math.round(longestB * 7.2) + 34)));
   for (let c = 3; c <= 14; c++) sheet.setColumnWidth(c, 86);
+  sheet.setColumnWidth(5, DASH_BAR_WIDTH);   // v1.1.113: the category bars
   sheet.setColumnWidth(15, 104);
   sheet.setColumnWidth(16, 18);
 
   // ---- 1-2 title band
   sheet.setRowHeight(1, 46);
   sheet.setRowHeight(2, 24);
-  sheet.getRange(1, 1, 2, 16).setBackground(T.navy);
+  sheet.getRange(1, 1, 5, 16).setBackground(T.navy);   // v1.1.113: the controls and rates inside the band
   sheet.getRange('B1:O1').merge().setValue('💰  Financial Tracker').setFontSize(20).setFontWeight('bold').setFontColor('#FFFFFF');
   sheet.getRange('B2:O2').merge()
     .setFormula(`="Dashboard  ·  " & TEXT(${PERIOD},"mmmm yyyy") & "  ·  all amounts in DOP-equivalent"`)
@@ -6743,7 +6758,7 @@ function buildOrRefreshDashboard() {
 
   // ---- 4-5 controls
   sheet.setRowHeight(4, 30);
-  const label = (a1, text) => sheet.getRange(a1).setValue(text).setFontWeight('bold').setHorizontalAlignment('right');
+  const label = (a1, text) => sheet.getRange(a1).setValue(text).setFontWeight('bold').setHorizontalAlignment('right').setFontColor('#FFFFFF');
   label('B4', '📅  Month');
   sheet.getRange('C4:D4').merge().setValue(inputs.month).setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInList([DASH_CURRENT_MONTH].concat(DASH_MONTHS), true).setAllowInvalid(false).build());
@@ -6764,15 +6779,15 @@ function buildOrRefreshDashboard() {
     .setBorder(true, true, true, true, null, null, T.inputBorder, border.SOLID));
 
   sheet.getRange('B5:F5').merge().setValue('Yellow cells are yours to edit — everything else updates by itself.')
-    .setFontSize(8).setFontStyle('italic').setFontColor(T.muted);
-  sheet.getRange('H5').setValue('Rates updated').setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('right');
+    .setFontSize(8).setFontStyle('italic').setFontColor(T.band);
+  sheet.getRange('H5').setValue('Rates updated').setFontSize(8).setFontColor(T.band).setHorizontalAlignment('right');
   sheet.getRange('I5').setValue(inputs.ratesUpdated !== null ? inputs.ratesUpdated : '—').setNumberFormat('yyyy-MM-dd')
-    .setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('center')
+    .setFontSize(8).setFontColor(T.band).setHorizontalAlignment('center')
     .setNote('Stamped automatically when you edit a rate (onEdit, 01_main.gs).');
-  sheet.getRange('J5').setValue('Google ref.').setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('right');
+  sheet.getRange('J5').setValue('Google ref.').setFontSize(8).setFontColor(T.band).setHorizontalAlignment('right');
   [['K5', 'USDDOP'], ['M5', 'EURDOP'], ['O5', 'COPDOP']].forEach(([a1, pair]) =>
     sheet.getRange(a1).setFormula(`=IFERROR(GOOGLEFINANCE("CURRENCY:${pair}"),"n/a")`).setNumberFormat('0.0000')
-      .setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('center'));
+      .setFontSize(8).setFontColor(T.band).setHorizontalAlignment('center'));
 
   const nameRange = (key, a1) => setNamedRangeSafe(ss, DASH_NAMES[key], sheet.getRange(a1));
   nameRange('month', 'C4'); nameRange('year', 'F4'); nameRange('monthNum', 'C3'); nameRange('periodStart', 'D3'); nameRange('yearNum', 'E3');
@@ -6789,12 +6804,14 @@ function buildOrRefreshDashboard() {
       // v1.1.111: the month in course adds its pace (spent so far ÷ days gone × days in the month)
       note: `=IF(TEXT(${PERIOD},"yyyymm")=TEXT(TODAY(),"yyyymm"),"Pace RD$"&TEXT($C$${R.total}/DAY(TODAY())*DAY(EOMONTH(TODAY(),0)),"#,##0")&"  ·  ","")&` +
         `IF(${MONTH_NUM}=1,"vs. previous month: n/a",IFERROR("vs. previous month: "&TEXT(INDEX($C$${gt}:$N$${gt},1,${MONTH_NUM})/INDEX($C$${gt}:$N$${gt},1,${MONTH_NUM}-1)-1,"+0%;-0%;0%"),"vs. previous month: —"))` },
-    { c1: 6, c2: 8, label: 'REMAINING', value: `=${NET_DOP}-$C$${R.total}`, fmt: moneyFmt,
+    // v1.1.113: the mock's order — % spent next to SPENT, against how much of the month has gone
+    { c1: 6, c2: 8, label: `="% OF INCOME SPENT"&IF(${ELAPSED}<1,"  ·  MONTH "&TEXT(${ELAPSED},"0%")&" GONE  ·  "&IF($F$8<=${ELAPSED}+0.05,"✓ ON TRACK","⚠ AHEAD OF PACE"),"")`,
+      value: `=IFERROR($C$${R.total}/${NET_DOP},0)`, fmt: pctFmt,
+      note: `=SPARKLINE(MIN(MAX($F$8,0),1),{"charttype","bar";"max",1;"color1",IF($F$8>1,"${T.bad}",IF($F$8>${ELAPSED}+0.05,"${T.warn}","${T.good}"))})` },
+    { c1: 9, c2: 11, label: 'REMAINING', value: `=${NET_DOP}-$C$${R.total}`, fmt: moneyFmt,
       note: 'Net income − spending this month' },
-    { c1: 9, c2: 11, label: '% OF INCOME SPENT', value: `=IFERROR($C$${R.total}/${NET_DOP},0)`, fmt: pctFmt,
-      note: `=SPARKLINE(MIN(MAX($I$8,0),1),{"charttype","bar";"max",1;"color1",IF($I$8>1,"${T.bad}",IF($I$8>0.8,"${T.warn}","${T.good}"))})` },
-    { c1: 12, c2: 15, label: 'TRANSFERS TO REVIEW', value: `=$C$${R.transfers}`, fmt: moneyFmt,
-      note: 'Uncategorized — add a Custom Rule (or Exclude)' }
+    { c1: 12, c2: 15, label: 'TO REVIEW', value: `=$C$${R.transfers}`, fmt: moneyFmt,
+      note: `=IFERROR(COUNTIFS(Transactions!$L:$L,"Transfer",Transactions!$F:$F,"",${periodCrit}),0)&" transfers without a category — a Custom Rule (or Exclude)"` }
   ];
   sheet.setRowHeight(R.kpiLabel, 22);
   sheet.setRowHeight(R.kpiValue, 36);
@@ -6803,8 +6820,8 @@ function buildOrRefreshDashboard() {
     const w = k.c2 - k.c1 + 1;
     const block = sheet.getRange(R.kpiLabel, k.c1, 3, w);
     if (w > 1) block.mergeAcross();   // never merge a single column
-    block.setBackground(T.soft).setHorizontalAlignment('left')
-      .setBorder(null, true, null, true, null, null, '#FFFFFF', border.SOLID_THICK);
+    block.setBackground(T.panel).setHorizontalAlignment('left')
+      .setBorder(null, true, null, true, null, null, T.page, border.SOLID_THICK);   // v1.1.113: white cards, the page between
     sheet.getRange(R.kpiLabel, k.c1, 1, w).setBorder(true, null, null, null, null, null, T.accent, border.SOLID_THICK);
     put(sheet.getRange(R.kpiLabel, k.c1), k.label);
     sheet.getRange(R.kpiLabel, k.c1).setFontSize(8).setFontWeight('bold').setFontColor(T.muted);
@@ -6817,7 +6834,9 @@ function buildOrRefreshDashboard() {
 
   // ---- 11+ left: where the money went
   section(R.sec1, 2, 8, `="Where the money went  ·  " & TEXT(${PERIOD},"mmmm yyyy")`);
-  tableHead(R.head1, 2, ['Category', 'This month', 'Share', '', 'vs. avg', 'Monthly avg', 'Type']);   // v1.1.111: vs. avg
+  // v1.1.111: vs. avg; v1.1.113: the bar measures this month against the usual one; Type stays (the fixed/variable sums
+  // read it) but unseen
+  tableHead(R.head1, 2, ['Category', 'This month', 'Share', 'this month vs. usual', 'vs. usual', 'Usual month', '']);
   const leftCount = n + 2;                                          // groups and categories + transfers + total
   // v1.1.70: each group's row (bold, its subtotal) before its categories; the Type column is empty on a group row,
   // so "Subtotal fixed / variable" (SUMPRODUCT over it) counts each category once
@@ -6825,15 +6844,20 @@ function buildOrRefreshDashboard() {
     type: x.category ? (isFixedCategory(x.category) ? 'Fixed' : 'Variable') : '', color: x.category ? T.accent : T.navy }));
   leftRows.push({ label: '↔️ Transfers (uncategorized)', g: R.gridTransfers, isGroup: true, type: '—', color: T.grey });
   // bars: groups (and the transfers) against the largest group, categories against the largest category
-  const cellsOf = group => leftRows.map((x, i) => x.isGroup === group ? 'C' + (R.catFirst + i) : null).filter(c => c);
-  const barMax = group => `MAX(MAX(${cellsOf(group).join(',')}),1)`;
+  const cellsOf = (group, col) => leftRows.map((x, i) => x.isGroup === group ? col + (R.catFirst + i) : null).filter(c => c);
+  const barMax = group => `MAX(MAX(${cellsOf(group, 'C').join(',')}),MAX(${cellsOf(group, 'G').join(',')}),1)`;
   sheet.getRange(R.catFirst, 2, leftRows.length, 1).setValues(leftRows.map(x => [x.label]));
   sheet.getRange(R.catFirst, 3, leftRows.length, 2).setFormulas(leftRows.map((x, i) => {
     const r = R.catFirst + i;
     return [`=INDEX($C$${x.g}:$N$${x.g},1,${MONTH_NUM})`, `=IFERROR(C${r}/$C$${R.total},0)`];
   }));
-  sheet.getRange(R.catFirst, 5, leftRows.length, 1).setFormulas(leftRows.map((x, i) =>
-    [`=SPARKLINE(C${R.catFirst + i},{"charttype","bar";"max",${barMax(x.isGroup)};"color1","${x.color}"})`]));
+  // v1.1.113: two parts — this month up to the usual month, then the rest: grey up to the usual month when under it,
+  // red past it when over (a bar can't draw a marker line)
+  sheet.getRange(R.catFirst, 5, leftRows.length, 1).setFormulas(leftRows.map((x, i) => {
+    const r = R.catFirst + i;
+    return [`=SPARKLINE({MIN(C${r},G${r}),ABS(C${r}-G${r})},{"charttype","bar";"max",${barMax(x.isGroup)};"color1","${x.color}";` +
+      `"color2",IF(C${r}>G${r},"${T.over}","${T.usual}")})`];
+  }));
   sheet.getRange(R.catFirst, 7, leftRows.length, 1).setFormulas(leftRows.map(x =>
     [`=IFERROR(AVERAGEIF($C$${x.g}:$N$${x.g},">0"),0)`]));
   // v1.1.111: this month against its usual month (▲ red, ▼ green by the rules below); nothing when either is 0
@@ -6852,7 +6876,8 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.catFirst, 3, leftCount, 1).setNumberFormat(moneyFmt);
   sheet.getRange(R.catFirst, 7, leftCount, 1).setNumberFormat(moneyFmt);
   sheet.getRange(R.catFirst, 4, leftCount, 1).setNumberFormat(pctFmt);
-  sheet.getRange(R.catFirst, 8, leftCount, 1).setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('center');
+  sheet.getRange(R.catFirst, 8, leftCount, 1).setNumberFormat(';;;');   // v1.1.113: read by formulas, not shown
+  sheet.getRange(R.catFirst, 7, leftCount, 1).setFontSize(9).setFontColor(T.muted);
   sheet.getRange(R.transfers, 2, 1, 7).setFontStyle('italic');
   totalRow(R.total, 2, 7);
 
@@ -6896,22 +6921,20 @@ function buildOrRefreshDashboard() {
 
   // ---- right: fixed vs. variable
   section(R.fvHead, 10, 15, `="Fixed vs. variable  ·  " & TEXT(${PERIOD},"mmm yyyy")`);
-  const fvRows = [
-    ['Fixed (this month)', `=INDEX($C$${R.gridFixed}:$N$${R.gridFixed},1,${MONTH_NUM})`],
-    ['Variable (this month)', `=INDEX($C$${R.gridVar}:$N$${R.gridVar},1,${MONTH_NUM})`],
-    ['Variable — avg month', `=IFERROR(AVERAGEIF($C$${R.gridVar}:$N$${R.gridVar},">0"),0)`]
-  ];
-  // v1.1.111: label J:K, amount L, a bar M:O (like By bank)
-  sheet.getRange(R.fvFirst, 10, fvRows.length, 2).mergeAcross();
-  sheet.getRange(R.fvFirst, 13, fvRows.length, 3).mergeAcross();
-  const fvMax = `MAX(MAX($L$${R.fvFirst}:$L$${R.fvFirst + fvRows.length - 1}),1)`;
-  fvRows.forEach(([lab, val], i) => {
-    const r = R.fvFirst + i;
-    sheet.getRange(r, 10).setValue(lab);
-    sheet.getRange(r, 12).setFormula(val).setNumberFormat(moneyFmt).setHorizontalAlignment('right');
-    sheet.getRange(r, 13).setFormula(`=SPARKLINE(L${r},{"charttype","bar";"max",${fvMax};"color1","${i ? T.accent : T.navy}"})`);
-  });
-  stripe(R.fvFirst, 10, fvRows.length, 6);
+  // v1.1.113: one bar split in fixed and variable, their amounts and shares under it, and the usual variable month.
+  // The amounts are in L (hidden by their format on the bar's row): the bar and the texts read them.
+  const fv = R.fvFirst, fixedCell = `$N$${fv}`, varCell = `$O$${fv}`;
+  sheet.getRange(fv, 14, 1, 2).setFormulas([[`=INDEX($C$${R.gridFixed}:$N$${R.gridFixed},1,${MONTH_NUM})`,
+    `=INDEX($C$${R.gridVar}:$N$${R.gridVar},1,${MONTH_NUM})`]]).setNumberFormat(';;;');
+  sheet.getRange(fv, 10, 1, 4).merge().setFormula(`=SPARKLINE({${fixedCell},${varCell}},{"charttype","bar";"max",MAX(${fixedCell}+${varCell},1);` +
+    `"color1","${T.navy}";"color2","${T.accent}"})`);
+  sheet.getRange(fv + 1, 10, 1, 3).merge().setFormula(`="Fixed RD$"&TEXT(${fixedCell},"#,##0")&"  ·  "&TEXT(IFERROR(${fixedCell}/(${fixedCell}+${varCell}),0),"0%")`)
+    .setFontWeight('bold').setFontColor(T.navy);
+  sheet.getRange(fv + 1, 13, 1, 3).merge().setFormula(`="Variable RD$"&TEXT(${varCell},"#,##0")&"  ·  "&TEXT(IFERROR(${varCell}/(${fixedCell}+${varCell}),0),"0%")`)
+    .setFontWeight('bold').setFontColor(T.accent).setHorizontalAlignment('right');
+  sheet.getRange(fv + 2, 10, 1, 6).merge().setFormula(`="Variable in a usual month: RD$"&TEXT(IFERROR(AVERAGEIF($C$${R.gridVar}:$N$${R.gridVar},">0"),0),"#,##0")`)
+    .setFontSize(9).setFontColor(T.muted);
+  sheet.getRange(fv, 10, 3, 6).setBackground(T.panel);
 
   // ---- right: by bank
   section(R.bankHead, 10, 15, `="By bank  ·  " & TEXT(${PERIOD},"mmm yyyy")`);
@@ -6934,16 +6957,19 @@ function buildOrRefreshDashboard() {
   section(R.moveHead, 10, 15, `="Not spending  ·  " & TEXT(${PERIOD},"mmm yyyy")`);
   sheet.getRange(R.moveFirst, 10, DASH_MOVEMENTS.length, 2).mergeAcross();
   sheet.getRange(R.moveFirst, 13, DASH_MOVEMENTS.length, 3).mergeAcross();
+  const moveMax = `MAX(MAX($L$${R.moveFirst}:$L$${R.moveLast}),1)`;
   DASH_MOVEMENTS.forEach(([lab, crit, note], i) => {
     const r = R.moveFirst + i;
-    sheet.getRange(r, 10).setValue(lab);
+    sheet.getRange(r, 10).setValue(lab).setNote(note);   // v1.1.113: what it is, in the label's note; a bar in its place
     sheet.getRange(r, 12).setFormula('=ABS(' + fxSum(`${crit},${periodCrit}`) + ')').setNumberFormat(moneyFmt).setHorizontalAlignment('right');
-    sheet.getRange(r, 13).setValue(note).setFontSize(8).setFontColor(T.muted);
+    sheet.getRange(r, 13).setFormula(`=SPARKLINE(L${r},{"charttype","bar";"max",${moveMax};"color1","${T.blue}"})`);
   });
   stripe(R.moveFirst, 10, DASH_MOVEMENTS.length, 6);
 
   // ---- month by month (+ chart)
-  section(R.monthsHead, 2, 15, '="Month by month  ·  " & $E$3');
+  section(R.monthsHead, 2, 15, '="Month by month  ·  " & $E$3 & "  ·  the month on show in blue  ·  the table: + at the left"');
+  sheet.getRange(R.chartFirst, 2, DASH_CHART_ROWS, 14).setBackground(T.panel);   // v1.1.113: the chart's panel
+  sheet.getRange(R.monthsFirst, 2, 12, 14).setBackground(T.panel);   // v1.1.113: a white panel when opened
   tableHead(R.monthsCols, 2, ['Month', 'Spent', '% of income', 'vs. average', 'Status']);
   sheet.getRange(R.monthsFirst, 2, 12, 5).setFormulas(MONTHS12.map(m => {
     const r = R.monthsFirst + m;
@@ -6972,17 +6998,21 @@ function buildOrRefreshDashboard() {
     .addRange(sheet.getRange(R.monthsCols, 2, 13, 1))
     .addRange(sheet.getRange(R.monthsCols, DASH_CHART_COL, 13, 2))
     .setNumHeaders(1)
-    .setPosition(R.monthsCols, 8, 0, 0)
-    .setOption('title', 'Spending by month (DOP-equivalent)')
+    .setPosition(R.chartFirst, 2, 6, 4)
     .setOption('legend', { position: 'none' })
     .setOption('isStacked', true)
     .setOption('colors', ['#C9D2E3', T.accent])
-    .setOption('width', 700)
-    .setOption('height', 270)
+    .setOption('backgroundColor', T.panel)
+    .setOption('vAxis', { format: 'short', gridlines: { color: T.page }, textStyle: { color: T.muted, fontSize: 9 } })
+    .setOption('hAxis', { textStyle: { color: T.muted, fontSize: 9 } })
+    .setOption('bar', { groupWidth: '70%' })
+    .setOption('width', dashWidth(sheet, 2, 15) - 12)
+    .setOption('height', DASH_CHART_ROWS * 21 - 8)
     .build());
 
   // ---- year at a glance (every other number reads from this grid)
   section(R.gridHead, 2, 15, '="Year at a glance  ·  " & $E$3 & "  (DOP-equivalent)"');
+  sheet.getRange(R.gridCols, 2, R.gridVar - R.gridCols + 1, 14).setBackground(T.panel);   // v1.1.113: a white panel when opened
   sheet.getRange(R.gridCols, 2).setValue('Category');
   sheet.getRange(R.gridCols, 3, 1, 12).setFormulas([MONTHS12.map(m => `=DATE($E$3,${m + 1},1)`)]).setNumberFormat('mmm');
   sheet.getRange(R.gridCols, 15).setValue('Total');
@@ -7032,7 +7062,7 @@ function buildOrRefreshDashboard() {
   // ---- folded groups (v1.1.109): income & deductions, and the year at a glance — every number above reads from it,
   // so it stays on this sheet
   sheet.setRowGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
-  [[R.income, R.netDop], [R.gridCols, R.gridVar]].forEach(([first, last]) => {
+  [[R.income, R.netDop], [R.monthsCols, R.monthsLast], [R.gridCols, R.gridVar]].forEach(([first, last]) => {   // v1.1.113: + the month table
     sheet.getRange(first, 1, last - first + 1, 1).shiftRowGroupDepth(1);
     const group = sheet.getRowGroup(first, 1);
     if (group) group.collapse();
@@ -7042,7 +7072,8 @@ function buildOrRefreshDashboard() {
   const cf = () => SpreadsheetApp.newConditionalFormatRule();
   const rng = (row, col, rows, cols) => sheet.getRange(row, col, rows, cols);
   sheet.setConditionalFormatRules([
-    cf().whenNumberLessThan(0).setFontColor(T.bad).setRanges([rng(R.kpiValue, 6, 1, 1)]).build(),
+    cf().whenNumberLessThan(0).setFontColor(T.bad).setRanges([rng(R.kpiValue, 9, 1, 1)]).build(),   // v1.1.113: REMAINING moved
+    cf().whenTextContains('⚠').setFontColor(T.warn).setBold(true).setRanges([rng(R.cardFirst, 12, DASH_CARDSUM_ROWS, 1)]).build(),
     cf().whenNumberGreaterThan(0).setFontColor(T.warn).setRanges([rng(R.kpiValue, 12, 1, 1)]).build(),
     cf().whenFormulaSatisfied('=COLUMN()-2=$C$3').setBackground(T.highlight).setBold(true)
       .setRanges([rng(R.gridCols, 3, 1, 12), rng(R.gridTotal, 3, 1, 12)]).build(),

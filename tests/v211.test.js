@@ -30,9 +30,9 @@ test('"Your cards": one line per card, clipped — never wrapped (the category r
   assert.ok(dash.styles.some(s => s.m === 'setNotes' && s.rect.r1 === r && s.rect.c1 === c + 2), 'notes with the whole text');
 });
 
-test('categories: "vs. avg" (this month ÷ its usual month − 1) in F, the bar alone in E; ▲ red, ▼ green; empty categories grey', () => {
+test('categories: "vs. usual" (this month ÷ its usual month − 1) in F; ▲ red, ▼ green; empty categories grey', () => {
   const { dash } = book(CARDS);
-  const head = find(dash, v => v === 'vs. avg')[0];
+  const head = find(dash, v => v === 'vs. usual')[0];   // v1.1.113: "vs. avg" became "vs. usual"
   assert.equal(head.c, 6);
   assert.equal(dash.getRange(head.r + 1, 6).getValue(), '=IF(OR(C' + (head.r + 1) + '=0,G' + (head.r + 1) + '=0),"",C' + (head.r + 1) + '/G' + (head.r + 1) + '-1)');
   assert.ok(!dash.merges.some(m => m.c1 === 5 && m.c2 === 6 && m.r1 >= head.r && m.r1 < head.r + 40), 'E:F no longer merged');
@@ -41,12 +41,14 @@ test('categories: "vs. avg" (this month ÷ its usual month − 1) in F, the bar 
   assert.ok(dash.cfRules.some(x => x.whenFormulaSatisfied === '=$C' + (head.r + 1) + '=0'));
 });
 
-test('SPENT shows the month\'s pace while it runs; Fixed vs. variable has bars', () => {
+test('SPENT shows the month\'s pace while it runs; Fixed vs. variable is one split bar with the amounts and shares under it', () => {
   const { dash } = book(CARDS);
   assert.match(String(dash.getRange(9, 3).getValue()), /^=IF\(TEXT\(\$D\$3,"yyyymm"\)=TEXT\(TODAY\(\),"yyyymm"\),"Pace RD\$"&TEXT\(\$C\$\d+\/DAY\(TODAY\(\)\)\*DAY\(EOMONTH\(TODAY\(\),0\)\)/);
-  const fixed = find(dash, v => v === 'Fixed (this month)')[0];
-  assert.match(String(dash.getRange(fixed.r, 13).getValue()), /^=SPARKLINE\(L\d+,\{"charttype","bar";"max",MAX\(MAX\(\$L\$\d+:\$L\$\d+\),1\)/);
-  assert.match(String(dash.getRange(fixed.r, 12).getValue()), /^=INDEX\(/);
+  const bar = find(dash, v => /^=SPARKLINE\(\{\$N\$\d+,\$O\$\d+\}/.test(v))[0];
+  assert.ok(bar && bar.c === 10, 'v1.1.113: the split bar in J');
+  assert.match(String(dash.getRange(bar.r, 14).getValue()), /^=INDEX\(\$C\$\d+:\$N\$\d+,1,\$C\$3\)$/);
+  assert.match(String(dash.getRange(bar.r + 1, 10).getValue()), /^="Fixed RD\$"&TEXT\(\$N\$/);
+  assert.match(String(dash.getRange(bar.r + 1, 13).getValue()), /^="Variable RD\$"&TEXT\(\$O\$/);
 });
 
 test('Spending by month: the month on show in the accent, the others grey — two stacked series in hidden Q:R', () => {
@@ -73,4 +75,49 @@ test('no TEXT() with a currency inside its format (the D of RD$ is a day code); 
   titles.forEach(t => { assert.ok(t && t.c === 10, JSON.stringify(t)); assert.equal(dash.rowHeights[t.r], undefined, 'row ' + t.r); });
   const left = find(dash, v => v.indexOf('="Where the money went') === 0)[0];
   assert.equal(dash.rowHeights[left.r], 28, 'the left column\'s titles keep theirs');
+});
+
+// v1.1.113 (reported: "the Dashboard doesn't look like the mock"): the mock's look — panels on a grey page, the controls
+// inside the navy band, the cards in the mock's order, bars against the usual month, the chart first and its table folded.
+test('the look: a grey page, white panels, the controls in the navy band', () => {
+  const { dash } = book(CARDS);
+  const bg = (r, c) => dash.styles.filter(s => s.m === 'setBackground' && s.rect.r1 <= r && s.rect.r2 >= r && s.rect.c1 <= c && s.rect.c2 >= c).map(s => s.v).pop();
+  assert.equal(bg(4, 1), '#1F3864', 'row 4, the controls, inside the band');
+  assert.equal(bg(5, 10), '#1F3864');
+  assert.equal(bg(4, 3), '#FFF2CC', 'the inputs stay yellow');
+  assert.equal(bg(10, 5), '#EEF2F7', 'the page between blocks');
+  assert.equal(bg(8, 3), '#FFFFFF', 'a white KPI card');
+  assert.equal(bg(11, 3), '#FFFFFF', 'a white section title');
+});
+
+test('KPIs in the mock\'s order: net income, spent, % spent against the month gone, remaining, to review with how many', () => {
+  const { dash } = book(CARDS);
+  assert.deepEqual([2, 6, 9, 12].map(c => String(dash.getRange(7, c).getValue()).slice(0, 20)),
+    ['NET INCOME', '="% OF INCOME SPENT"', 'REMAINING', 'TO REVIEW']);
+  assert.match(String(dash.getRange(7, 6).getValue()), /MONTH "&TEXT\(MAX\(0,MIN\(1,\(TODAY\(\)-\$D\$3\+1\)\/DAY\(EOMONTH\(\$D\$3,0\)\)\)\),"0%"\)&" GONE/);
+  assert.match(String(dash.getRange(9, 6).getValue()), /^=SPARKLINE\(MIN\(MAX\(\$F\$8,0\),1\)/);
+  assert.match(String(dash.getRange(9, 12).getValue()), /^=IFERROR\(COUNTIFS\(Transactions!\$L:\$L,"Transfer",Transactions!\$F:\$F,"",/);
+  assert.ok(dash.cfRules.some(x => x.whenNumberLessThan === 0 && x.ranges[0].getColumn() === 9), 'REMAINING red below 0, in its new place');
+});
+
+test('a category\'s bar: this month up to its usual month, then grey to the usual month or red past it; Type unseen', () => {
+  const { dash } = book(CARDS);
+  const head = find(dash, v => v === 'vs. usual')[0], r = head.r + 2;
+  const bar = String(dash.getRange(r, 5).getValue());
+  assert.ok(bar.startsWith('=SPARKLINE({MIN(C' + r + ',G' + r + '),ABS(C' + r + '-G' + r + ')},'), bar);
+  assert.ok(bar.includes('"color2",IF(C' + r + '>G' + r + ',"#E9A8A8","#DCE3EE")'), bar);
+  assert.ok(['Fixed', 'Variable'].includes(dash.getRange(r, 8).getValue()), 'the type is still there (the fixed/variable sums read it)');
+  assert.ok(dash.styles.some(s => s.m === 'setNumberFormat' && s.v === ';;;' && s.rect.c1 === 8 && s.rect.r1 === head.r + 1), '… unseen');
+});
+
+test('month by month: the chart first, across the page; the table folded under it; Not spending as bars', () => {
+  const { dash } = book(CARDS);
+  const chart = dash.charts.find(x => x.cfg.type === 'COLUMN');
+  const tableHead = find(dash, v => v === 'Month')[0];
+  assert.equal(chart.cfg.position.col, 2);
+  assert.equal(tableHead.r - chart.cfg.position.row, 14, 'room for the chart before the table');
+  assert.equal(dash.getRowGroupDepth(tableHead.r), 1);
+  assert.ok(dash.collapsed.has(tableHead.r), 'the table folded');
+  const moved = find(dash, v => v.indexOf('Credit card payments') !== -1)[0];
+  assert.match(String(dash.getRange(moved.r, 13).getValue()), /^=SPARKLINE\(L\d+,\{"charttype","bar"/);
 });

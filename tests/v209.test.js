@@ -31,7 +31,8 @@ test('income & deductions and the year at a glance are folded groups; rebuilding
   assert.equal(dash.rowGroupControl, 'BEFORE', 'the + sits on the title row');
   h.ctx.buildOrRefreshDashboard();
   assert.ok(Object.keys(dash.rowDepth).every(r => dash.rowDepth[r] <= 1), 'never deeper after a rebuild');
-  assert.equal(Object.keys(dash.rowDepth).filter(r => dash.rowDepth[r] === 1).length, 8 + (rowOf('Subtotal variable') - grid + 1));
+  // v1.1.113: + the month table (its header and 12 months), folded under the chart
+  assert.equal(Object.keys(dash.rowDepth).filter(r => dash.rowDepth[r] === 1).length, 8 + 13 + (rowOf('Subtotal variable') - grid + 1));
 });
 
 test('the Cards sheet: the card table (DASH_CARDS), the promotions (DASH_PROMOS) and "Which card for what"; none left on the Dashboard', () => {
