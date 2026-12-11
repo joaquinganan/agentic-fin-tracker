@@ -660,8 +660,11 @@ function buildDailySummaryEmail(s, opts) {
   }
   if (sec.cashback) {
     if ((s.promotionsToday || []).length) {   // v1.1.101
-      rows.push(ekSection('Promotions today', ekNotes(s.promotionsToday.map(t => ({ tone: 'good', text: t })))));
-      T.push('', 'Promotions today:', ...s.promotionsToday.map(t => '  • ' + t));
+      // v1.1.103: one group per card
+      rows.push(ekSection('Promotions today', s.promotionsToday.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy +
+        ';margin:4px 0 6px">💳 ' + summaryEscape(g.card) + '</div>' + ekNotes(g.items.map(t => ({ tone: 'good', text: t })))).join('')));
+      T.push('', 'Promotions today:');
+      s.promotionsToday.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
     }
     rows.push(ekSection('Card & cashback tips', s.tips.length
       ? ekNotes(s.tips.map(t => ({ tone: 'info', text: t.text })))

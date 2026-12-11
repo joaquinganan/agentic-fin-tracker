@@ -50,7 +50,7 @@ test('the tip: a purchase that a promotion of another card covers, if it reaches
     category: 'Shopping & home', amount, type: 'Transaction' }], cards)).tips;
   assert.equal(tip(499).length, 0, 'below RD$500 a purchase');
   assert.match(tip(600)[0].text, /20% back with your BDI Visa Clásica that day — about RD\$120\./);
-  assert.match(plain(ctx.promotionSummary(promos, '2026-12-10', '2026-12-09', [], cards)).today[0], /min RD\$500 a purchase · cap RD\$1,000/);
+  assert.match(plain(ctx.promotionSummary(promos, '2026-12-10', '2026-12-09', [], cards)).today[0].items[0], /^20% back · T · until Dec 31 · min RD\$500 a purchase · cap RD\$1,000$/);
 });
 
 test('fetching: one request; another status, bad JSON or a network error leave the shared list out, never the summary', () => {
@@ -75,4 +75,14 @@ test('both sources: the rows typed in the Promotions sheet and the shared list',
   const h = load({ services: mock.services });
   h.ctx.openPromotions().appendRow(['LAFISE', '', 'Groceries', '', 10, '', '', '', '', '']);
   assert.deepEqual(h.plain(h.ctx.allPromotions(mock.ss)).map(p => [p.bank, p.title]), [['LAFISE', 'Groceries'], ['BDI', 'T']]);
+});
+
+test('v1.1.103: today\'s promotions grouped by card, best first, no days of the week; titles say what, not when', () => {
+  const { ctx, plain } = load(), promos = ctx.parsePromotionJson(SHARED).promotions;
+  const cards = [{ bank: 'BDI', rate: 0, name: 'Visa Clásica' }, { bank: 'LAFISE', rate: 0.01, name: 'Clásica Mastercard' }];
+  const today = plain(ctx.promotionSummary(promos, '2026-12-11', '2026-12-10', [], cards)).today;
+  assert.deepEqual(today.map(g => g.card), ['LAFISE Clásica Mastercard', 'BDI Visa Clásica']);
+  assert.deepEqual(today[0].items, ['25% back · BM Cargo · until Dec 12', '25% back · Sirena · until Dec 13', '15% back · Jumbo · until Dec 13']);
+  assert.ok(today.every(g => g.items.every(t => !/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b|Thursday|Sunday/.test(t))), JSON.stringify(today));
+  JSON.parse(SHARED).promotions.forEach(p => assert.doesNotMatch(p.title, /(days|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)s?$/, p.id));
 });

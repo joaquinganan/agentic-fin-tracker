@@ -15,7 +15,7 @@ const PROMOTIONS_SHEET = 'Promotions';
 const PROMOTIONS_HEADERS = ['Bank', 'Card (empty = any)', 'Category', 'Merchant keyword', '% back', 'Days (empty = every day)',
   'From', 'Until', 'Cap (RD$)', 'Notes / link'];
 const PROMO_COL = { BANK: 0, CARD: 1, CATEGORY: 2, MERCHANT: 3, RATE: 4, DAYS: 5, FROM: 6, UNTIL: 7, CAP: 8, NOTES: 9 };
-const PROMO_SUMMARY_MAX = 6;
+const PROMO_SUMMARY_MAX = 8;
 const PROMOTIONS_URL = 'https://raw.githubusercontent.com/joaquinganan/agentic-fin-tracker/main/data/promotions.json';
 
 // days by their first letters, Spanish or English: "Lunes", "mar", "Fri", "sáb"
@@ -131,22 +131,30 @@ function promoCovers(promo, item) {
   return promo.merchants.some(m => keywordMatches(text, m)) || promo.categories.indexOf(item.category) !== -1;
 }
 
-/** "Groceries · Mon, Thu · until 2026-12-31" — what a promotion covers and when. */
+const PROMO_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "yyyy-mm-dd" → "Dec 12". */
+function promoShortDay(key) { return PROMO_MONTHS[Number(key.slice(5, 7)) - 1] + ' ' + Number(key.slice(8, 10)); }
+
+/** "Groceries · until Dec 31 · min RD$500 a purchase · cap RD$1,000" — what a promotion covers and its terms. The days of
+ *  the week are left out (v1.1.103): the summary lists the ones running today. */
 function describePromotion(p) {
-  const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  return [p.title || p.merchants.concat(p.categories).join(', '), p.days.length === 7 ? '' : p.days.map(d => names[d]).join(', '),
-    p.until ? 'until ' + p.until : '', p.min ? 'min ' + summaryMoney(p.min) + (p.minPer === 'purchase' ? ' a purchase' : '') : '',
+  return [p.title || p.merchants.concat(p.categories).join(', '), p.until ? 'until ' + promoShortDay(p.until) : '', p.min ? 'min ' + summaryMoney(p.min) + (p.minPer === 'purchase' ? ' a purchase' : '') : '',
     p.cap ? 'cap ' + summaryMoney(p.cap) : ''].filter(Boolean).join(' · ');
 }
 
 /**
- * For the daily summary → { today: [text…], tips: [{text}] }: the promotions of your cards running today, and for each of
+ * For the daily summary → { today: [{card, items: [text…]}], tips: [{text}] }: the promotions of your cards running today,
+ * one group per card (v1.1.103; the best promotion first, and the card with the best one first), and for each of
  * yesterday's purchases, a promotion of yesterday that gives more than the card used did (its own promotions included). Pure.
  */
 function promotionSummary(promotions, todayKey, dayKey, items, cards) {
   const card = p => p.bank + (p.cardOf && p.cardOf.name ? ' ' + p.cardOf.name : '');
-  const today = activePromotions(promotions, todayKey, cards).slice(0, PROMO_SUMMARY_MAX)
-    .map(p => summaryPct(p.rate) + ' back with your ' + card(p) + ': ' + describePromotion(p));
+  const today = [];
+  activePromotions(promotions, todayKey, cards).slice(0, PROMO_SUMMARY_MAX).forEach(p => {
+    let group = today.find(g => g.card === card(p));
+    if (!group) today.push(group = { card: card(p), items: [] });
+    group.items.push(summaryPct(p.rate) + ' back · ' + describePromotion(p));
+  });
   const yesterday = activePromotions(promotions, dayKey, cards), tips = [], seen = {};
   (items || []).forEach(it => {
     if (it.type !== 'Transaction' || !(it.amount > 0) || seen[it.merchant]) return;

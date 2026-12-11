@@ -109,7 +109,7 @@
   {
    "id": "banesco-amazon-tue-2026-12",
    "bank": "BANESCO",
-   "title": "Amazon, Tuesdays",
+   "title": "Amazon",
    "cards": [
     "Clásica",
     "Gold",
@@ -139,7 +139,7 @@
   {
    "id": "banesco-coffee-mon-2026-12",
    "bank": "BANESCO",
-   "title": "Coffee shops, Mondays",
+   "title": "Coffee shops",
    "cards": [
     "Clásica",
     "Gold",
@@ -172,7 +172,7 @@
   {
    "id": "banesco-licor-wed-2026-12",
    "bank": "BANESCO",
-   "title": "Liquor stores, Wednesdays",
+   "title": "Liquor stores",
    "cards": [
     "Clásica",
     "Gold",
@@ -204,7 +204,7 @@
   {
    "id": "banesco-cine-pizza-thu-2026-12",
    "bank": "BANESCO",
-   "title": "Cinemas and pizzerias, Thursdays",
+   "title": "Cinemas and pizzerias",
    "cards": [
     "Clásica",
     "Gold",
@@ -238,7 +238,7 @@
   {
    "id": "banesco-clubes-fri-sun-2026-12",
    "bank": "BANESCO",
-   "title": "Social clubs' restaurants, Friday to Sunday",
+   "title": "Social clubs' restaurants",
    "cards": [
     "Clásica",
     "Gold",
@@ -274,7 +274,7 @@
   {
    "id": "banesco-salones-sat-2026-12",
    "bank": "BANESCO",
-   "title": "Beauty salons and barbershops, Saturdays",
+   "title": "Beauty salons and barbershops",
    "cards": [
     "Clásica",
     "Gold",
@@ -304,7 +304,7 @@
   {
    "id": "banesco-gas-fri-2026-12",
    "bank": "BANESCO",
-   "title": "Gas stations, Fridays",
+   "title": "Gas stations",
    "cards": [
     "Clásica",
     "Gold",
@@ -334,7 +334,7 @@
   {
    "id": "bdi-zara-mon-2026",
    "bank": "BDI",
-   "title": "Zara, Mondays",
+   "title": "Zara",
    "cards": [],
    "categories": [],
    "merchants": [
@@ -357,7 +357,7 @@
   {
    "id": "bdi-anthonys-travel-mon-2026",
    "bank": "BDI",
-   "title": "Anthony's and Services Travel, Mondays",
+   "title": "Anthony's and Services Travel",
    "cards": [],
    "categories": [],
    "merchants": [
@@ -381,7 +381,7 @@
   {
    "id": "bdi-salones-tue-2026",
    "bank": "BDI",
-   "title": "Beauty salons and barbershops, Tuesdays",
+   "title": "Beauty salons and barbershops",
    "cards": [],
    "categories": [
     "Personal care"
@@ -404,7 +404,7 @@
   {
    "id": "bdi-couriers-wed-2026",
    "bank": "BDI",
-   "title": "Couriers, Wednesdays",
+   "title": "Couriers",
    "cards": [],
    "categories": [],
    "merchants": [
@@ -429,7 +429,7 @@
   {
    "id": "bdi-catador-wed-2026",
    "bank": "BDI",
-   "title": "El Catador, Wednesdays",
+   "title": "El Catador",
    "cards": [],
    "categories": [],
    "merchants": [
@@ -452,7 +452,7 @@
   {
    "id": "bdi-vitasalud-citymarket-thu-sun-2026",
    "bank": "BDI",
-   "title": "Vitasalud and City Market, Thursday to Sunday",
+   "title": "Vitasalud and City Market",
    "cards": [],
    "categories": [],
    "merchants": [
@@ -479,7 +479,7 @@
   {
    "id": "bdi-ruta-restaurantes-thu-sun-2026",
    "bank": "BDI",
-   "title": "Ruta Gastronómica restaurants, Thursday to Sunday",
+   "title": "Ruta Gastronómica restaurants",
    "cards": [],
    "categories": [],
    "merchants": [
@@ -517,7 +517,7 @@
   {
    "id": "bdi-ruta-comida-rapida-thu-sun-2026",
    "bank": "BDI",
-   "title": "Ruta Gastronómica fast food, Thursday to Sunday",
+   "title": "Ruta Gastronómica fast food",
    "cards": [],
    "categories": [],
    "merchants": [

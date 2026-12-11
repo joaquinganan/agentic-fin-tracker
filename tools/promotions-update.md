@@ -38,6 +38,7 @@ reaches anyone until a person merges the pull request**.
   `src/02_categorizer.gs`): salons → *Personal care*, gas stations → *Fuel & vehicle*, supermarkets → *Groceries*.
   Otherwise `merchants`: words as they appear in a card alert (uppercase, no accents). A word of 4 letters or fewer
   matches only as a whole word; a longer one matches inside others, so avoid generic words (MARKET, EXPRESS, GROUND).
+- `title`: what the promotion covers, not when ("Zara", not "Zara, Mondays"): the days are in `days`.
 - `days`: 0 = Sunday … 6 = Saturday; empty = every day. `rate`: 0.15 for 15 %. Amounts in RD$ (a US$ cap: its RD$
   equivalent as the bank states it, and the US$ figure in `notes`).
 - Remove promotions whose `until` is more than 7 days ago. Keep `checked` as the date each one was last confirmed.

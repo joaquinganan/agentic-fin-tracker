@@ -2,6 +2,12 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.103 (Dec 11, 2026) — today's promotions grouped by card
+- **Requested:** in the daily summary, "Promotions today" lists the promotions under each of your cards, the card with
+  the best one first. A line no longer names the days of the week (the list is today's) and the shared list's titles
+  no longer repeat them ("Zara", not "Zara, Mondays"); dates read "until Dec 31". Up to 8 promotions.
+- Tests: in `tests/v201.test.js` and `tests/v202.test.js`.
+
 ### v1.1.102 (Dec 11, 2026) — a shared list of promotions: BANESCO, BDI and LAFISE
 - **Requested:** promotions of BANESCO, BDI and LAFISE without typing them. They are read from each bank's site outside
   the tracker — BANESCO's pages, LAFISE's own promotions file (the JSON its page reads), BDI's yearly picture — into
