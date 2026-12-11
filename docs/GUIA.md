@@ -341,7 +341,7 @@ Los correos de un banco que el tracker aún no sabe leer aparecen en **Unrecogni
 
 **Cambiar de tarjeta** (por ejemplo, de la Clásica a la Visa Gold de LAFISE) no requiere empezar de cero: abre el
 **Setup Wizard** (viene lleno con tu configuración), cambia la tarjeta en la fila del banco y guarda. El Dashboard se
-reconstruye con la tarjeta nueva, y la hoja **Cards** (desde v1.1.109) muestra tus tarjetas, sus promociones del mes y "Which card for what", con una columna por cada tarjeta tuya. En el Dashboard, "Your cards" dice qué necesita cada tarjeta ahora, e Ingresos y deducciones y el año completo se abren con el + del margen izquierdo.
+reconstruye con la tarjeta nueva (desde v1.1.116 con el diseño de la maqueta: el mapa del año en la pestaña **Year**), y la hoja **Cards** (desde v1.1.109) muestra tus tarjetas, sus promociones del mes y "Which card for what", con una columna por cada tarjeta tuya. En el Dashboard, "Your cards" dice qué necesita cada tarjeta ahora, e Ingresos y deducciones y el año completo se abren con el + del margen izquierdo.
 
 Los `.eml` tienen tus datos: compártelos solo en privado, **nunca** en el repositorio público.
 

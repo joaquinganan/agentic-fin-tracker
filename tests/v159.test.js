@@ -49,8 +49,8 @@ test('saving: the lines and their totals per currency are stored; the Dashboard 
   // v1.1.109: under the categories, in B and C (found by its label: its row follows the categories)
   const at = [...dash.cells.entries()].find(([k, v]) => v === 'Other deductions (DOP-equivalent)')[0].split(',').map(Number);
   assert.equal(at[1], 2);
-  const net = dash.getRange(at[0] + 1, 3).getValue();
-  assert.match(String(net), new RegExp('\\+C' + (at[0] - 1) + '-C' + at[0] + '$'));
+  const net = dash.getRange(at[0] + 1, 4).getValue();   // v1.1.116: the amounts in column D
+  assert.match(String(net), new RegExp('\\+D' + (at[0] - 1) + '-D' + at[0] + '$'));
   assert.match(mock.ui.alerts[mock.ui.alerts.length - 1], /with 2 other income\(s\) and 1 other deduction\(s\)/);
 });
 

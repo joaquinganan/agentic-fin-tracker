@@ -48,11 +48,11 @@ test('the dropdown: "Current year", the last five years and the next, and an old
 
 test('a new Dashboard starts on "Current year"; every formula reads the year from E3', () => {
   const { dash, named } = build();
-  assert.equal(dash.getRange('F4').getValue(), 'Current year');
+  assert.equal(named('DASH_YEAR').getValue(), 'Current year');   // v1.1.116: the Year cell is I2 (was F4)
   assert.deepEqual([named('DASH_YEAR_NUM').getRow(), named('DASH_YEAR_NUM').getColumn()], [3, 5], 'E3');
   assert.equal(dash.getRange('D3').getValue(), '=DATE($E$3,$C$3,1)');
-  const others = [...dash.cells.entries()].filter(([k, v]) => typeof v === 'string' && v.startsWith('=') && v.includes('$F$4') && k !== '3,5');
-  assert.deepEqual(others, [], 'only E3 reads F4');
+  const others = [...dash.cells.entries()].filter(([k, v]) => typeof v === 'string' && v.startsWith('=') && v.includes('$K$2') && k !== '3,5');
+  assert.deepEqual(others, [], 'only E3 reads the Year cell');
 });
 
 test('on "Current year", January 2027 shows January 2027 — not January 2026', () => {
@@ -66,7 +66,7 @@ test('on "Current year", January 2027 shows January 2027 — not January 2026', 
 test('a chosen year is used as it is, as a number or as text', () => {
   for (const chosen of [2026, '2026']) {
     const { mock, dash } = build();
-    dash.getRange('F4').setValue(chosen);
+    mock.ss.getRangeByName('DASH_YEAR').setValue(chosen);
     const ev = evaluator(mock.ss, () => new Date(2027, 0, 2, 12));
     assert.equal(ev.cellValue(3, 5), 2026, typeof chosen);
     assert.equal(serialYear(ev.cellValue(3, 4)), 2026);
@@ -75,11 +75,13 @@ test('a chosen year is used as it is, as a number or as text', () => {
 
 test('the grid follows the year: January of the year shown, from Transactions', () => {
   const { h, mock, dash } = build();
-  const findGrid = name => { let last = null; for (let r = 1; r <= 400; r++) if (dash.getRange(r, 2).getValue() === name) last = r; return last; };
+  // v1.1.116: the grid is on the Year tab
+  const year = mock.ss.getSheetByName('Year');
+  const findGrid = name => { let last = null; for (let r = 1; r <= 400; r++) if (year.getRange(r, 2).getValue() === name) last = r; return last; };
   const row = findGrid('Restaurants & cafés');
-  assert.equal(evaluator(mock.ss, () => new Date(2027, 0, 2, 12)).cellValue(row, 3), 700, 'January 2027');
-  dash.getRange('F4').setValue(2026);
-  assert.equal(evaluator(mock.ss, () => new Date(2027, 0, 2, 12)).cellValue(row, 3), 1000, 'January 2026, chosen');
+  assert.equal(evaluator(mock.ss, () => new Date(2027, 0, 2, 12), 'Year').cellValue(row, 3), 700, 'January 2027');
+  mock.ss.getRangeByName('DASH_YEAR').setValue(2026);
+  assert.equal(evaluator(mock.ss, () => new Date(2027, 0, 2, 12), 'Year').cellValue(row, 3), 1000, 'January 2026, chosen');
   h.ctx.buildOrRefreshDashboard();
   assert.equal(mock.ss.getRangeByName('DASH_YEAR').getValue(), 2026, 'a chosen year is kept by the next build');
 });
@@ -87,7 +89,7 @@ test('the grid follows the year: January of the year shown, from Transactions', 
 test('a Dashboard built before v1.1.95 (a number, no DASH_YEAR_NUM) moves to "Current year" once; a year chosen later is kept', () => {
   const { h, mock, dash } = build();
   mock.ss.removeNamedRange('DASH_YEAR_NUM');   // as v1.1.94 left it
-  dash.getRange('F4').setValue(2026);
+  mock.ss.getRangeByName('DASH_YEAR').setValue(2026);
   h.ctx.buildOrRefreshDashboard();
   assert.equal(mock.ss.getRangeByName('DASH_YEAR').getValue(), 'Current year');
   mock.ss.getRangeByName('DASH_YEAR').setValue(2025);

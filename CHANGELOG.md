@@ -2,6 +2,30 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.116 (Dec 11, 2026) — the Dashboard of the approved mock, and a Year tab
+- **Requested** ("there are still many differences"; then the mock redrawn "as Sheets allows", approved): v1.1.109–114
+  moved blocks and added columns but kept the year grid on the Dashboard, which held every column to a month's width.
+  - **Year tab**: every category by month (the heat map), its type, the TOTAL, the share of net income and the
+    fixed / variable subtotals. The Dashboard reads its numbers from there (`Year!$C$n:$N$n`); the Year tab reads the
+    year, the month and the rates by their names. Built right after the Dashboard's controls, before the rest.
+  - **The Dashboard's own widths**: left B:F (category · bar · spent · % · vs. usual), right H:K, helpers in hidden M:R.
+  - **The band**: the month and year on row 2, the three rates with Google's under each and the day you edited them.
+    The subtitle says the day of the month ("day 11 of 31").
+  - **Cards**: SPENT against **the same days of the month before** ("vs. Nov at day 11: ▼ 8%", never past that month's
+    end) and its pace; % of income against how much of the month has gone; TO REVIEW with the transfers without a
+    category and the **emails not read** (Unrecognized, New).
+  - **Categories**: the bar first, against the usual month; the usual month itself hidden (the bar and "vs. usual" read
+    it); the type on the Year tab.
+  - **Income & deductions**: its title has every figure (gross · ARS · AFP · ISR · other → net), folded below.
+  - **Your cards**: two rows a card — its name and days; what it needs now and **a bar of the cycle's progress**.
+  - **By bank** largest first (sorted from hidden Q:R); **Not spending** and **Fixed vs. variable** as bars.
+  - **Month by month**: the chart across the page (amounts on the bars, if Sheets takes the option), its table folded;
+    a link to the Year tab.
+- Found by a test: "the same days of the month before" ran into the month on show when the day was past the previous
+  month's end (October 31 against September).
+- Tests: `tests/v216.test.js`; the test evaluator reads other tabs and named ranges. Tests that fixed the old layout
+  (integration, v127, v159, v162, v170, v195, v200, v209, v211) follow the new one on purpose.
+
 ### v1.1.115 (Dec 11, 2026) — Holdings' figures: pension "cash", other accounts without US$, cut cards, a fund counted twice
 - **Reported (screenshot of Holdings):**
   - **"AFP Popular · Cash (≈)" among the positions.** Since v1.1.108 the AFP and fund statements add their contributions

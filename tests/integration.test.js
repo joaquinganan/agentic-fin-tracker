@@ -115,7 +115,8 @@ test('recategorize repairs a mis-typed row and keeps Raw_ notes (C3, C5, M7)', (
 const SHEETS_FUNCTIONS = new Set(['IF', 'IFERROR', 'INDEX', 'MATCH', 'MONTH', 'TODAY', 'DAY', 'EOMONTH', 'OR', 'COUNTIFS', 'DATE', 'EDATE', 'SUMIFS',
   'SUM', 'SUMPRODUCT', 'AVERAGEIF', 'TEXT', 'UPPER', 'SPARKLINE', 'MAX', 'MIN', 'GOOGLEFINANCE', 'COLUMN', 'ROW', 'LEFT',
   'ABS',   // v1.1.70: the "Not spending" block shows amounts as positive
-  'AND', 'YEAR']);   // v1.1.95: the Year helper (E3) — "Current year" follows the calendar
+  'AND', 'YEAR',   // v1.1.95: the Year helper (E3) — "Current year" follows the calendar
+  'COUNTIF', 'SORT', 'NA', 'HYPERLINK']);   // v1.1.116: emails to read, banks largest first, the chart's gaps, the Year tab
 
 /** Static checks a formula must pass before it ever reaches Sheets. Returns a list of problems. */
 function lintFormula(f, namedRanges) {
@@ -139,6 +140,7 @@ function lintFormula(f, namedRanges) {
   for (const m of code.matchAll(/(?<![A-Za-z0-9_$!:])([A-Z][A-Z0-9_]*)(?![A-Za-z0-9_(!$:])/g)) {
     const id = m[1];
     if (/^[A-Z]{1,3}\d+$/.test(id)) continue;             // a cell reference like C13
+    if (id === 'TRUE' || id === 'FALSE') continue;
     if (!namedRanges[id]) problems.push('unknown name ' + id);
   }
   return problems;
@@ -156,7 +158,8 @@ test('Dashboard: every formula passes the lint; KPIs and tables point at the rig
   h.ctx.buildOrRefreshDashboard();
   const dash = mock.ss.getSheetByName('Dashboard');
 
-  const formulas = dashboardFormulas(dash);
+  const year = mock.ss.getSheetByName('Year');   // v1.1.116: the year grid is on its own tab
+  const formulas = dashboardFormulas(dash).concat(dashboardFormulas(year));
   assert.ok(formulas.length > 250, 'formulas written: ' + formulas.length);
   const bad = formulas.map(([k, f]) => [k, f, lintFormula(f, mock.ss.namedRanges)]).filter(x => x[2].length);
   assert.deepEqual(bad, [], 'formula problems');
@@ -166,44 +169,46 @@ test('Dashboard: every formula passes the lint; KPIs and tables point at the rig
 
   const cell = a1 => dash.getRange(a1).getValue();
   // KPI "spent" points at the left table's TOTAL row, which sums every category + transfers row
-  const totalRow = Number(cell('C8').match(/^=\$C\$(\d+)$/)[1]);
-  assert.equal(dash.getRange(totalRow, 2).getValue(), 'TOTAL');
+  const totalRow = Number(cell('C8').match(/^=\$D\$(\d+)$/)[1]);   // v1.1.116: the amounts in D
+  assert.equal(dash.getRange(totalRow, 2).getValue(), 'TOTAL spent');   // v1.1.116: as in the mock
   // each left-table row reads the grid row of the SAME category (icon stripped) — v1.1.70: or of the same group, whose
   // row comes before its categories (the custom "Kids" goes under Other, before Unclassified)
   const lines = h.plain(h.ctx.dashboardLines(h.plain(h.ctx.getCategories()).concat(['Kids'])));
   assert.equal(lines.filter(x => x.category).length, h.plain(h.ctx.getCategories()).length + 1);
   assert.deepEqual(lines.slice(-3).map(x => x.category), ['Payments to people', 'Kids', 'Unclassified']);
+  // v1.1.116: from row 14, the amount in D read from the Year tab; the type is on the Year tab (column P)
   for (let i = 0; i < lines.length; i++) {
-    const r = 13 + i;
-    const g = Number(dash.getRange(r, 3).getValue().match(/^=INDEX\(\$C\$(\d+):/)[1]);
+    const r = 14 + i;
+    const g = Number(dash.getRange(r, 4).getValue().match(/^=INDEX\(Year!\$C\$(\d+):/)[1]);
     const label = lines[i].category || lines[i].group.toUpperCase();
-    assert.equal(dash.getRange(g, 2).getValue(), label, 'row ' + r);
+    assert.equal(year.getRange(g, 2).getValue(), label, 'row ' + r);
     assert.ok(String(dash.getRange(r, 2).getValue()).endsWith(label));
-    assert.equal(dash.getRange(r, 8).getValue(), lines[i].category ? (h.ctx.isFixedCategory(lines[i].category) ? 'Fixed' : 'Variable') : '',
+    assert.equal(year.getRange(g, 16).getValue(), lines[i].category ? (h.ctx.isFixedCategory(lines[i].category) ? 'Fixed' : 'Variable') : '',
       'a group row has no Type, so the fixed/variable subtotals count each category once');
   }
-  assert.equal(dash.getRange(13 + lines.length, 2).getValue(), '↔️ Transfers (uncategorized)');
+  assert.equal(dash.getRange(14 + lines.length, 2).getValue(), '↔️ Transfers (uncategorized)');
   // grid headers are midnight DATE() formulas following the Year cell (M9)
   // v1.1.95: through the helper E3, which is the Year cell's year or, on "Current year", today's
-  const gridHeaderRow = [...dash.cells.entries()].find(([k, v]) => v === '=DATE($E$3,1,1)')[0].split(',')[0];
-  assert.equal(dash.getRange(Number(gridHeaderRow), 2).getValue(), 'Category');
+  const gridHeaderRow = [...year.cells.entries()].find(([k, v]) => v === '=DATE($D$3,1,1)')[0].split(',')[0];
+  assert.equal(year.getRange(Number(gridHeaderRow), 2).getValue(), 'Category');
+  assert.equal(year.getRange(3, 4).getValue(), '=DASH_YEAR_NUM', 'the Year tab reads the year by its name');
 
   // named ranges for every input, the helpers and Configuration
   assert.deepEqual(Object.keys(mock.ss.namedRanges).sort(), ['CFG_AFP', 'CFG_ARS', 'CFG_DEDUCTION_MODE', 'CFG_INCOME_CURRENCY',
     'CFG_ISR', 'CFG_MONTHLY_INCOME', 'CFG_OTHER_DED_DOP', 'CFG_OTHER_DED_EUR', 'CFG_OTHER_DED_USD', 'CFG_OTHER_INCOME_DOP',
     'CFG_OTHER_INCOME_EUR', 'CFG_OTHER_INCOME_USD', 'CFG_TAX_RATE', 'DASH_CARDS', 'DASH_CARDSUM', 'DASH_MONTH', 'DASH_MONTH_NUM', 'DASH_PERIOD_START', 'DASH_PROMOS',
     'DASH_YEAR', 'DASH_YEAR_NUM', 'RATE_COP', 'RATE_EUR', 'RATE_UPDATED', 'RATE_USD']);
-  assert.equal(cell('C4'), 'Current month');
+  assert.equal(mock.ss.getRangeByName('DASH_MONTH').getValue(), 'Current month');
   // v1.1.95 (deliberate change): a new Dashboard starts on "Current year", not on the number of the year it was built —
   // that number stayed after December 31 and "Current month" became January of the previous year
-  assert.equal(cell('F4'), 'Current year');
+  assert.equal(mock.ss.getRangeByName('DASH_YEAR').getValue(), 'Current year');
   assert.ok(dash.hiddenRows.has(3), 'helper row hidden');
   assert.equal(dash.frozenRows, 5);
 
   // one chart, the conditional-format rules, the LAFISE reference
   assert.equal(dash.charts.length, 1);
   assert.equal(dash.charts[0].cfg.type, 'COLUMN');
-  assert.equal(dash.cfRules.length, 12);   // v1.1.109: the tints of "Which card for what" moved to the Cards sheet; v1.1.111: + vs. avg ▲▼, categories with nothing; v1.1.113: + a card's ⚠
+  assert.equal(dash.cfRules.length, 10);   // v1.1.116: the year grid's two rules moved to the Year tab   // v1.1.109: the tints of "Which card for what" moved to the Cards sheet; v1.1.111: + vs. avg ▲▼, categories with nothing; v1.1.113: + a card's ⚠
   const all = [...dash.cells.values()];
   // "Which card for what": with no card set up, the three programs side by side (v1.1.22; v1.1.105: built from CARD_PROGRAMS)
   const mx = h.plain(h.ctx.cardMatrix(null)), row = name => mx.rows.find(r => r.kind === name);
@@ -215,7 +220,8 @@ test('Dashboard: every formula passes the lint; KPIs and tables point at the rig
   assert.equal(row('Supermarkets').best, 'BANESCO');
   assert.equal(row('Pharmacies').best, 'BHD');
   assert.match(row('Restaurants').cells[0], /10% if ≥ RD\$5,000/);
-  assert.ok(all.includes('Kids') && !all.includes('Exclude') && !all.includes('Investments & savings'),
+  const grid = [...year.cells.values()];   // v1.1.116: the plain names are the Year tab's
+  assert.ok(grid.includes('Kids') && !grid.includes('Exclude') && !grid.includes('Investments & savings') && !all.includes('Exclude'),
     'custom-only category row, never Exclude nor Investments & savings');
 });
 
@@ -269,7 +275,8 @@ test('Dashboard: first build migrates the v1.1.20 inputs; later builds keep ever
   assert.equal(named('DASH_CARDS').getValues()[0][4], h.get('CARD_NOTES').LAFISE, 'old default upgraded on the named path too');
   assert.equal(Object.prototype.toString.call(named('RATE_UPDATED').getValue()), '[object Date]');
   assert.equal(dash.charts.length, 1, 'rebuilds never stack charts');
-  assert.equal(dash.cfRules.length, 12, 'rebuilds never stack rules');   // v1.1.111: + 3; v1.1.113: + 1   // v1.1.109: the 3 tints of "Which card for what" are on Cards
+  assert.equal(dash.cfRules.length, 10, 'rebuilds never stack rules');   // v1.1.116: −2 (to the Year tab)
+  assert.equal(mock.ss.getSheetByName('Year').cfRules.length, 2);   // v1.1.111: + 3; v1.1.113: + 1   // v1.1.109: the 3 tints of "Which card for what" are on Cards
   assert.equal(mock.ss.getSheetByName('Cards').cfRules.length, 3);
 });
 

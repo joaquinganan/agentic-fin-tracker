@@ -209,7 +209,8 @@ test('Dashboard: groups with their subtotal, categories under them, and what is 
   const { h, mock } = book();
   put(mock, [row(h, 'SUPERMERCADO BRAVO', 'Groceries', 'Transaction')]);
   h.ctx.buildOrRefreshDashboard();
-  const dash = mock.ss.getSheetByName('Dashboard');
+  // v1.1.116: the grid (and its heat map) is on the Year tab; "Not spending" stays on the Dashboard
+  const dash = mock.ss.getSheetByName('Year'), board = mock.ss.getSheetByName('Dashboard');
   const value = (r, c) => dash.getRange(r, c).getValue();
   // the grid: FOOD adds the three food categories right below it
   let food = null;
@@ -228,14 +229,14 @@ test('Dashboard: groups with their subtotal, categories under them, and what is 
   assert.equal(heat.ranges.length, 8);
   assert.ok(heat.ranges.every(rg => !groups.includes(rg.getRow())));
   // "Not spending": card payments, your own accounts, investments, money received, purchases left out
-  const labels = [...dash.cells.entries()].filter(([k, v]) => typeof v === 'string' && /^(💳|🔁|📈|📥|🚫) [A-Z][a-z]/.test(v));
+  const labels = [...board.cells.entries()].filter(([k, v]) => typeof v === 'string' && /^(💳|🔁|📈|📥|🚫) [A-Z][a-z]/.test(v));
   assert.deepEqual(labels.map(([, v]) => v), ['💳 Credit card payments', '🔁 Between your accounts', '📈 Investments & savings',
     '📥 Money received', '🚫 Purchases left out']);
-  const formulaRight = ([k]) => dash.getRange(Number(k.split(',')[0]), 12).getValue();
+  const formulaRight = ([k]) => board.getRange(Number(k.split(',')[0]), 11).getValue();   // v1.1.116: the amount in K
   assert.match(formulaRight(labels[0]), /^=ABS\(SUMIFS\(Transactions!\$D:\$D,Transactions!\$L:\$L,"Card Payment",/);
   assert.match(formulaRight(labels[2]), /Transactions!\$F:\$F,"Investments & savings"/);
   // by bank leaves investments out too
-  assert.ok([...dash.cells.values()].some(v => typeof v === 'string' && v.includes('Transactions!$F:$F,"<>Investments & savings"')));
+  assert.ok([...board.cells.values()].some(v => typeof v === 'string' && v.includes('Transactions!$F:$F,"<>Investments & savings"')));
 });
 
 test('Categories sheet: each category with its group and type; Exclude and Investments & savings listed', () => {

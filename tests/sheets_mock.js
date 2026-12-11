@@ -243,6 +243,8 @@ class FakeSheet {
   clearFormats() { return this; }
   getFilter() { return this.filter; }
   setFrozenRows(n) { this.frozenRows = n; }
+  setFrozenColumns(n) { this.frozenColumns = n; }
+  showColumns(c, n) { this.hidden = this.hidden.filter(x => x < c || x >= c + (n || 1)); }
   setHiddenGridlines() { return this; }
   getColumnWidth(c) { return this.widths[c] || 100; }
   setColumnWidth(c, w) { this.widths[c] = w; return this; }

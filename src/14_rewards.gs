@@ -153,16 +153,16 @@ function cycleProgress(rows, cards, dayKey) {
       const until = promoShortDay(cycle.end);
       if (rule.min && spent < rule.min) {
         const gap = rule.min - spent, back = Math.min(rule.min * rule.rate, rule.cap || Infinity);
-        out.push({ gap: gap / rule.min, tone: 'info', text: name + ': ' + summaryMoney(spent) + ' of ' + summaryMoney(rule.min) +
+        out.push({ gap: gap / rule.min, tone: 'info', card: card, share: spent / rule.min, text: name + ': ' + summaryMoney(spent) + ' of ' + summaryMoney(rule.min) +
           ' this cycle. ' + summaryMoney(gap) + ' more by ' + until + ' and it all earns ' + summaryPct(rule.rate) +
           ' (at least ' + summaryMoney(back) + ' back); below it, nothing.' + (rule.note ? ' (' + rule.note + ')' : '') });
       } else if (rule.cap && spent * rule.rate >= rule.cap) {
-        out.push({ gap: 2, tone: 'warn', text: name + ': cap reached (' + summaryMoney(rule.cap) + ' back, ' + summaryMoney(spent) +
+        out.push({ gap: 2, tone: 'warn', card: card, share: 1, text: name + ': cap reached (' + summaryMoney(rule.cap) + ' back, ' + summaryMoney(spent) +
           ' spent). Until ' + until + ' another card earns more there.' });
       }
     });
   });
-  return out.sort((a, b) => a.gap - b.gap).slice(0, REWARDS_PROGRESS_MAX).map(x => ({ tone: x.tone, text: x.text }));
+  return out.sort((a, b) => a.gap - b.gap).slice(0, REWARDS_PROGRESS_MAX).map(x => ({ tone: x.tone, text: x.text, card: x.card, share: x.share }));
 }
 
 /** The statements' due dates and balances ({bank: {cut, due, closing, minimum}}), kept when a statement is read. */
@@ -482,7 +482,7 @@ const DASH_CARDSUM_ROWS = 6;
  * day), how far this cycle is from a minimum or a cap, or its best promotion running today. Pure.
  */
 function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey) {
-  if (!(cards || []).length) return [['No card set up', 'Add your cards in 📊 Tracker › Setup Wizard.']];
+  if (!(cards || []).length) return [['No card set up', '', 'Add your cards in 📊 Tracker › Setup Wizard.', '']];
   const seen = {};
   return cards.filter(c => (seen[c.bank + '|' + c.name] ? false : (seen[c.bank + '|' + c.name] = true))).slice(0, DASH_CARDSUM_ROWS).map(c => {
     const days = [c.closeDay ? 'closes ' + c.closeDay : '', c.dueDay ? 'due ' + c.dueDay : ''].filter(Boolean).join(' · ');
@@ -491,7 +491,8 @@ function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey)
     const promo = activePromotions(promotions || [], todayKey, [c])[0];
     const now = due ? '⚠ ' + due.text.replace(/^\S+ card payment /, 'Payment ') : progress ? progress.text.replace(/^.*? · /, '')
       : promo ? 'Today: ' + summaryPct(promo.rate) + ' back · ' + describePromotion(promo) : '—';
-    return [c.bank + (c.name ? ' ' + c.name : ''), (days ? days + '  ·  ' : '') + now];   // v1.1.111: one line each
+    // v1.1.116: [name, its days, what it needs now, the cycle's progress toward a minimum (0–1) or '']
+    return [c.bank + (c.name ? ' ' + c.name : ''), days, now, !due && progress && progress.share >= 0 ? Math.min(1, progress.share) : ''];
   });
 }
 
@@ -518,14 +519,17 @@ function refreshDashboardCards() {
   let promotions = [];
   try { promotions = allPromotions(ss); } catch (error) { promotions = []; }
   const out = dashboardCardSummary(cards, rows, readCardDues(), payments, promotions, todayKey);
-  const sheet = range.getSheet(), first = range.getRow(), col = range.getColumn();
-  // J:K the card · L:O what it needs now — each value in the first cell of its merge
-  [[col, 0], [col + 2, 1]].forEach(([c, i]) => {
-    sheet.getRange(first, c, DASH_CARDSUM_ROWS, 1).clearContent().setNote('');
-    sheet.getRange(first, c, out.length, 1).setValues(out.map(r => [r[i]]));
+  const sheet = range.getSheet(), first = range.getRow(), col = range.getColumn(), slots = range.getNumRows();
+  // v1.1.116: two rows a card — its name and days; what it needs now and the cycle's progress (each value in the first
+  // cell of its merge)
+  [col, col + 2].forEach(c => sheet.getRange(first, c, slots, 1).clearContent().setNote(''));
+  out.slice(0, Math.floor(slots / 2)).forEach((r, k) => {
+    const row = first + 2 * k;
+    sheet.getRange(row, col).setValue(r[0]);
+    sheet.getRange(row, col + 2).setValue(r[1]);
+    sheet.getRange(row + 1, col).setValue(r[2]).setNote(String(r[2]).length > 55 ? r[2] : '');   // v1.1.111: the whole text
+    if (r[3] !== '') sheet.getRange(row + 1, col + 2).setFormula('=SPARKLINE({' + (+r[3]).toFixed(3) + ',' + (1 - r[3]).toFixed(3) +
+      '},{"charttype","bar";"max",1;"color1","#4472C4";"color2","#DCE3EE"})');
   });
-  // v1.1.111: one line each, cut at the cell (the categories share these rows: a wrapped line made them tall) — the
-  // whole text in the cell's note
-  sheet.getRange(first, col + 2, out.length, 1).setNotes(out.map(r => [String(r[1]).length > 60 ? r[1] : '']));
   return out.length;
 }

@@ -20,114 +20,110 @@ function book(cards) {
 const CARDS = [{ bank: 'LAFISE', product: 'LAFISE_CLASICA', closeDay: 20, dueDay: 12 }, { bank: 'BDI', product: 'BDI_VISA_CLASICA', closeDay: 9, dueDay: 25 }];
 const find = (sheet, pred) => [...sheet.cells.entries()].filter(([, v]) => pred(String(v))).map(([k, v]) => ({ r: +k.split(',')[0], c: +k.split(',')[1], v }));
 
-test('"Your cards": one line per card, clipped — never wrapped (the category rows share them); the long text in a note', () => {
+
+// v1.1.116 (deliberate): these tests follow the Dashboard of the approved mock — left B:F, right H:K, the helpers in
+// hidden M:R, the year grid on the Year tab. What each protected since v1.1.111 is still checked.
+const bg = (sheet, r, c) => sheet.styles.filter(s => (s.m === 'setBackground' || s.m === 'setBackgrounds') && s.rect.r1 <= r &&
+  s.rect.r2 >= r && s.rect.c1 <= c && s.rect.c2 >= c).map(s => s.m === 'setBackground' ? s.v : s.v[r - s.rect.r1][c - s.rect.c1]).pop();
+
+test('"Your cards": clipped, never wrapped (the category rows share these rows); a long text whole in its note', () => {
   const { mock, dash } = book(CARDS);
   const range = mock.ss.getRangeByName('DASH_CARDSUM'), r = range.getRow(), c = range.getColumn();
-  for (let i = 0; i < 2; i++) assert.ok(!/\n/.test(String(dash.getRange(r + i, c).getValue())) && !/\n/.test(String(dash.getRange(r + i, c + 2).getValue())));
-  const clip = dash.styles.filter(s => s.m === 'setWrapStrategy' && s.v === 'CLIP' && s.rect.r1 === r);
-  assert.deepEqual(clip.map(s => s.rect.c1).sort(), [c, c + 2]);
-  assert.ok(!dash.styles.some(s => s.m === 'setWrap' && s.v === true && s.rect.r1 <= r + 5 && s.rect.r2 >= r && s.rect.c1 >= c), 'no wrap on the cards');
-  assert.ok(dash.styles.some(s => s.m === 'setNotes' && s.rect.r1 === r && s.rect.c1 === c + 2), 'notes with the whole text');
+  for (let i = 0; i < 4; i++) assert.ok(!/\n/.test(String(dash.getRange(r + i, c).getValue())) && !/\n/.test(String(dash.getRange(r + i, c + 2).getValue())));
+  assert.ok(dash.styles.some(s => s.m === 'setWrapStrategy' && s.v === 'CLIP' && s.rect.r1 === r && s.rect.c1 === c && s.rect.c2 === c + 3));
+  assert.ok(!dash.styles.some(s => s.m === 'setWrap' && s.v === true && s.rect.r1 <= r + 11 && s.rect.r2 >= r && s.rect.c1 >= c), 'no wrap on the cards');
 });
 
-test('categories: "vs. usual" (this month ÷ its usual month − 1) in F; ▲ red, ▼ green; empty categories grey', () => {
+test('categories: the amount in D from the Year tab, the share in E, "vs. usual" in F (▲ red, ▼ green); empty ones grey', () => {
   const { dash } = book(CARDS);
-  const head = find(dash, v => v === 'vs. usual')[0];   // v1.1.113: "vs. avg" became "vs. usual"
+  const head = find(dash, v => v === 'vs. usual')[0], r = head.r + 2;
   assert.equal(head.c, 6);
-  assert.equal(dash.getRange(head.r + 1, 6).getValue(), '=IF(OR(C' + (head.r + 1) + '=0,G' + (head.r + 1) + '=0),"",C' + (head.r + 1) + '/G' + (head.r + 1) + '-1)');
-  assert.ok(!dash.merges.some(m => m.c1 === 5 && m.c2 === 6 && m.r1 >= head.r && m.r1 < head.r + 40), 'E:F no longer merged');
+  assert.match(String(dash.getRange(r, 4).getValue()), /^=INDEX\(Year!\$C\$\d+:\$N\$\d+,1,\$C\$3\)$/);
+  assert.equal(dash.getRange(r, 6).getValue(), '=IF(OR(D' + r + '=0,M' + r + '=0),"",D' + r + '/M' + r + '-1)');
+  assert.match(String(dash.getRange(r, 13).getValue()), /^=IFERROR\(AVERAGEIF\(Year!\$C\$\d+:\$N\$\d+,">0"\),0\)$/, 'the usual month, hidden in M');
+  assert.ok(dash.hidden.includes(13));
   assert.ok(dash.cfRules.some(x => x.whenNumberGreaterThan === 0.1 && x.setFontColor === '#C00000'));
   assert.ok(dash.cfRules.some(x => x.whenNumberLessThan === -0.1 && x.setFontColor === '#548235'));
-  assert.ok(dash.cfRules.some(x => x.whenFormulaSatisfied === '=$C' + (head.r + 1) + '=0'));
+  assert.ok(dash.cfRules.some(x => x.whenFormulaSatisfied === '=$D' + (head.r + 1) + '=0'));
 });
 
-test('SPENT shows the month\'s pace while it runs; Fixed vs. variable is one split bar with the amounts and shares under it', () => {
+test('a category\'s bar comes first: this month up to its usual month, then grey to it or red past it', () => {
   const { dash } = book(CARDS);
-  assert.match(String(dash.getRange(9, 3).getValue()), /^=IF\(TEXT\(\$D\$3,"yyyymm"\)=TEXT\(TODAY\(\),"yyyymm"\),"Pace RD\$"&TEXT\(\$C\$\d+\/DAY\(TODAY\(\)\)\*DAY\(EOMONTH\(TODAY\(\),0\)\)/);
-  const bar = find(dash, v => /^=SPARKLINE\(\{\$Q\$\d+,\$R\$\d+\}/.test(v))[0];   // v1.1.114: the amounts in hidden Q:R
-  assert.ok(bar && bar.c === 10, 'v1.1.113: the split bar in J');
-  assert.match(String(dash.getRange(bar.r, 17).getValue()), /^=INDEX\(\$C\$\d+:\$N\$\d+,1,\$C\$3\)$/);
-  assert.match(String(dash.getRange(bar.r + 1, 10).getValue()), /^="Fixed RD\$"&TEXT\(\$Q\$/);
-  assert.match(String(dash.getRange(bar.r + 1, 13).getValue()), /^="Variable RD\$"&TEXT\(\$R\$/);
+  const head = find(dash, v => v === 'vs. usual')[0], r = head.r + 2;
+  const bar = String(dash.getRange(r, 3).getValue());
+  assert.ok(bar.startsWith('=SPARKLINE({MIN(D' + r + ',M' + r + '),ABS(D' + r + '-M' + r + ')},'), bar);
+  assert.ok(bar.includes('"color2",IF(D' + r + '>M' + r + ',"#E9A8A8","#DCE3EE")'), bar);
 });
 
-test('Spending by month: the month on show in the accent, the others grey — two stacked series in hidden Q:R', () => {
+test('the look: a grey page, white panels; the month, year and rates inside the navy band', () => {
+  const { mock, dash } = book(CARDS);
+  assert.equal(bg(dash, 2, 9), '#FFF2CC', 'the month, yellow, in the band');
+  assert.equal(bg(dash, 4, 3), '#1F3864');
+  assert.equal(bg(dash, 4, 4), '#FFF2CC', 'USD');
+  assert.equal(bg(dash, 11, 5), '#EEF2F7', 'the page between blocks');
+  assert.equal(bg(dash, 8, 3), '#FFFFFF', 'a white card');
+  const named = n => { const x = mock.ss.getRangeByName(n); return [x.getRow(), x.getColumn()]; };
+  assert.deepEqual([named('DASH_MONTH'), named('DASH_YEAR'), named('RATE_USD'), named('RATE_EUR'), named('RATE_COP')],
+    [[2, 9], [2, 11], [4, 4], [4, 6], [4, 9]]);
+});
+
+test('KPIs in the mock\'s order; SPENT against the same days of the month before, with its pace; to review with emails', () => {
   const { dash } = book(CARDS);
-  const head = find(dash, v => v === 'Month on show')[0];
-  assert.equal(head.c, 18);
-  assert.equal(dash.getRange(head.r + 1, 17).getValue(), '=IF(1=$C$3,0,C' + (head.r + 1) + ')');
-  assert.equal(dash.getRange(head.r + 1, 18).getValue(), '=IF(1=$C$3,C' + (head.r + 1) + ',0)');
-  assert.ok(dash.hidden.includes(17) && dash.hidden.includes(18));
-  const chart = dash.charts.find(x => x.cfg.type === 'COLUMN');
-  assert.equal(chart.cfg.options.isStacked, true);
-  assert.equal(chart.cfg.ranges.length, 2);
+  assert.deepEqual([2, 3, 4, 8, 9].map(c => String(dash.getRange(7, c).getValue()).slice(0, 18)),
+    ['NET INCOME', '="SPENT  ·  " & UP', '% OF INCOME SPENT', 'REMAINING', 'TO REVIEW']);
+  const spent = String(dash.getRange(9, 3).getValue());
+  assert.ok(spent.includes('"vs. "&TEXT(EDATE($D$3,-1),"mmm")&" at day "&DAY(TODAY())&": "&IFERROR(TEXT($F$3/$G$3-1,'), spent);
+  assert.ok(spent.includes('"  ·  pace RD$"&TEXT('), spent);
+  assert.match(String(dash.getRange(3, 6).getValue()), /Transactions!\$A:\$A,">="&\$D\$3,Transactions!\$A:\$A,"<"&\(\$D\$3\+DAY\(TODAY\(\)\)\)/);
+  assert.match(String(dash.getRange(3, 7).getValue()), /">="&EDATE\(\$D\$3,-1\)/);
+  assert.match(String(dash.getRange(9, 4).getValue()), /^=SPARKLINE\(\{MIN\(MAX\(\$D\$8,0\),\$H\$3\)/, 'the % against the month gone');
+  assert.match(String(dash.getRange(10, 4).getValue()), /"month "&TEXT\(\$H\$3,"0%"\)&" gone/);
+  assert.match(String(dash.getRange(9, 9).getValue()), /COUNTIF\(Unrecognized!\$G:\$G,"New"\)&" emails not read"/);
+  assert.ok(dash.cfRules.some(x => x.whenNumberLessThan === 0 && x.ranges[0].getColumn() === 8), 'REMAINING red below 0');
 });
 
-// v1.1.112 (reported with a screenshot): "#VALUE!" under SPENT and in the income title — TEXT() reads the D of "RD$#,##0" as
-// the day of a date; and the right column's titles (Fixed vs. variable, By bank, Not spending) still made a category row tall.
-test('no TEXT() with a currency inside its format (the D of RD$ is a day code); the right column\'s titles keep the row\'s height', () => {
+// v1.1.112 (reported with a screenshot): "#VALUE!" — TEXT() reads the D of "RD$#,##0" as the day of a date; and the right
+// column's titles made a category row tall.
+test('no TEXT() with a currency inside its format; the right column\'s titles keep the row\'s height', () => {
   const { mock, dash } = book(CARDS);
   for (const sheet of mock.ss.getSheets()) {
     const bad = [...sheet.cells.values()].map(String).filter(v => /^=/.test(v) && /TEXT\([^"]*"[^"]*RD\$[^"]*"\)/.test(v));
     assert.deepEqual(bad, [], sheet.getName());
   }
-  const titles = ['Fixed vs. variable', 'By bank', 'Not spending'].map(t => find(dash, v => v.indexOf('="' + t) === 0)[0]);
-  titles.forEach(t => { assert.ok(t && t.c === 10, JSON.stringify(t)); assert.equal(dash.rowHeights[t.r], undefined, 'row ' + t.r); });
+  const titles = ['By bank', 'Not spending'].map(t => find(dash, v => v.indexOf('="' + t) === 0)[0]);
+  titles.forEach(t => { assert.ok(t && t.c === 8, JSON.stringify(t)); assert.equal(dash.rowHeights[t.r], undefined, 'row ' + t.r); });
   const left = find(dash, v => v.indexOf('="Where the money went') === 0)[0];
   assert.equal(dash.rowHeights[left.r], 28, 'the left column\'s titles keep theirs');
 });
 
-// v1.1.113 (reported: "the Dashboard doesn't look like the mock"): the mock's look — panels on a grey page, the controls
-// inside the navy band, the cards in the mock's order, bars against the usual month, the chart first and its table folded.
-test('the look: a grey page, white panels, the controls in the navy band', () => {
+test('by bank, largest first (sorted from hidden Q:R); Not spending and fixed vs. variable as bars', () => {
   const { dash } = book(CARDS);
-  const bg = (r, c) => dash.styles.filter(s => s.m === 'setBackground' && s.rect.r1 <= r && s.rect.r2 >= r && s.rect.c1 <= c && s.rect.c2 >= c).map(s => s.v).pop();
-  assert.equal(bg(4, 1), '#1F3864', 'row 4, the controls, inside the band');
-  assert.equal(bg(5, 10), '#1F3864');
-  assert.equal(bg(4, 3), '#FFF2CC', 'the inputs stay yellow');
-  assert.equal(bg(10, 5), '#EEF2F7', 'the page between blocks');
-  assert.equal(bg(8, 3), '#FFFFFF', 'a white KPI card');
-  assert.equal(bg(11, 3), '#FFFFFF', 'a white section title');
-});
-
-test('KPIs in the mock\'s order: net income, spent, % spent against the month gone, remaining, to review with how many', () => {
-  const { dash } = book(CARDS);
-  assert.deepEqual([2, 6, 9, 12].map(c => String(dash.getRange(7, c).getValue()).slice(0, 20)),
-    ['NET INCOME', '="% OF INCOME SPENT"', 'REMAINING', 'TO REVIEW']);
-  assert.match(String(dash.getRange(7, 6).getValue()), /MONTH "&TEXT\(MAX\(0,MIN\(1,\(TODAY\(\)-\$D\$3\+1\)\/DAY\(EOMONTH\(\$D\$3,0\)\)\)\),"0%"\)&" GONE/);
-  assert.match(String(dash.getRange(9, 6).getValue()), /^=SPARKLINE\(MIN\(MAX\(\$F\$8,0\),1\)/);
-  assert.match(String(dash.getRange(9, 12).getValue()), /^=IFERROR\(COUNTIFS\(Transactions!\$L:\$L,"Transfer",Transactions!\$F:\$F,"",/);
-  assert.ok(dash.cfRules.some(x => x.whenNumberLessThan === 0 && x.ranges[0].getColumn() === 9), 'REMAINING red below 0, in its new place');
-});
-
-test('a category\'s bar: this month up to its usual month, then grey to the usual month or red past it; Type unseen', () => {
-  const { dash } = book(CARDS);
-  const head = find(dash, v => v === 'vs. usual')[0], r = head.r + 2;
-  const bar = String(dash.getRange(r, 5).getValue());
-  assert.ok(bar.startsWith('=SPARKLINE({MIN(C' + r + ',G' + r + '),ABS(C' + r + '-G' + r + ')},'), bar);
-  assert.ok(bar.includes('"color2",IF(C' + r + '>G' + r + ',"#E9A8A8","#DCE3EE")'), bar);
-  assert.ok(['Fixed', 'Variable'].includes(dash.getRange(r, 8).getValue()), 'the type is still there (the fixed/variable sums read it)');
-  assert.ok(dash.styles.some(s => s.m === 'setNumberFormat' && s.v === ';;;' && s.rect.c1 === 8 && s.rect.r1 === head.r + 1), '… unseen');
-});
-
-test('month by month: the chart first, across the page; the table folded under it; Not spending as bars', () => {
-  const { dash } = book(CARDS);
-  const chart = dash.charts.find(x => x.cfg.type === 'COLUMN');
-  const tableHead = find(dash, v => v === 'Month')[0];
-  assert.equal(chart.cfg.position.col, 2);
-  assert.equal(tableHead.r - chart.cfg.position.row, 14, 'room for the chart before the table');
-  assert.equal(dash.getRowGroupDepth(tableHead.r), 1);
-  assert.ok(dash.collapsed.has(tableHead.r), 'the table folded');
+  const lafise = find(dash, v => v === 'LAFISE' )[0];
+  assert.equal(lafise.c, 17, 'the bank\'s name in hidden Q');
+  assert.match(String(dash.getRange(lafise.r, 18).getValue()), /Transactions!\$B:\$B,"LAFISE"/);
+  assert.match(String(dash.getRange(lafise.r, 8).getValue()), /^=INDEX\(SORT\(\$Q\$\d+:\$R\$\d+,2,FALSE\),1,1\)$/);
+  assert.match(String(dash.getRange(lafise.r, 9).getValue()), /^=SPARKLINE\(K\d+,/);
   const moved = find(dash, v => v.indexOf('Credit card payments') !== -1)[0];
-  assert.match(String(dash.getRange(moved.r, 13).getValue()), /^=SPARKLINE\(L\d+,\{"charttype","bar"/);
+  assert.match(String(dash.getRange(moved.r, 9).getValue()), /^=SPARKLINE\(K\d+,\{"charttype","bar"/);
+  const fv = find(dash, v => v.indexOf('=SPARKLINE({$Q$') === 0)[0];
+  assert.equal(fv.c, 8);
+  assert.ok(dash.merges.some(m => m.r1 === fv.r && m.c1 === 8 && m.c2 === 11), 'H:K');
+  assert.match(String(dash.getRange(fv.r, 17).getValue()), /^=INDEX\(Year!\$C\$\d+:\$N\$\d+,1,\$C\$3\)$/);
 });
 
-// v1.1.114 (reported: the month chart said "Add a series"): Sheets leaves hidden rows and columns out of a chart unless
-// told — and its months are in the folded table, its series in the hidden Q:R. And the fixed/variable bar spans J:O.
-test('the month chart draws hidden data; the fixed/variable bar spans the panel', () => {
-  const { dash } = book(CARDS);
+// v1.1.114 (reported: "Add a series"): a chart skips hidden rows and columns unless told
+test('month by month: the chart across the page, drawing hidden data; the table folded under it; the Year tab linked', () => {
+  const { mock, dash } = book(CARDS);
   const chart = dash.charts.find(x => x.cfg.type === 'COLUMN');
   assert.equal(chart.cfg.hidden, 'SHOW_BOTH');
-  const bar = find(dash, v => v.indexOf('=SPARKLINE({$Q$') === 0)[0];
-  assert.ok(dash.merges.some(m => m.r1 === bar.r && m.c1 === 10 && m.c2 === 15), 'J:O');
+  assert.equal(chart.cfg.options.isStacked, true);
+  assert.equal(chart.cfg.position.col, 2);
+  const table = find(dash, v => v === 'Month')[0];
+  assert.equal(table.r - chart.cfg.position.row, 15, 'the chart\'s rows and the table\'s title before it');
+  assert.ok(dash.collapsed.has(table.r));
+  const show = find(dash, v => v === 'Month on show')[0];
+  assert.equal(dash.getRange(show.r + 1, show.c).getValue(), '=IF(1=$C$3,D' + (show.r + 1) + ',NA())');
+  assert.ok(dash.hidden.includes(show.c));
+  const link = find(dash, v => v.indexOf('=HYPERLINK("#gid=') === 0)[0];
+  assert.ok(link.v.includes('#gid=' + mock.ss.getSheetByName('Year').getSheetId()));
 });

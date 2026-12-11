@@ -169,9 +169,10 @@ test('Dashboard arithmetic, computed: every category, month and currency; Incomi
   add(11, 1, 100, 'DOP', DIN, 'Transaction');                   // and November in November
   h.ctx.buildOrRefreshDashboard();
   // v1.1.95: a fixed today — the Dashboard starts on "Current year" and these rows are 2026's
-  const ev = evaluator(mock.ss, () => new Date(2026, 9, 15, 12));
-  const dash = mock.ss.getSheetByName('Dashboard');
-  const usd = dash.getRange('K4').getValue(), eur = dash.getRange('M4').getValue();
+  // v1.1.116: the grid is on the Year tab; the rates by their names
+  const ev = evaluator(mock.ss, () => new Date(2026, 9, 15, 12), 'Year');
+  const dash = mock.ss.getSheetByName('Year');
+  const usd = mock.ss.getRangeByName('RATE_USD').getValue(), eur = mock.ss.getRangeByName('RATE_EUR').getValue();
   assert.ok(usd > 0 && eur > 0, 'rates are numbers');
   // the grid: find each category's row and the month columns (C = Jan … N = Dec)
   const findGrid = name => { let last = null; for (let r = 1; r <= 400; r++) if (dash.getRange(r, 2).getValue() === name) last = r; return last; };
