@@ -191,7 +191,7 @@ test('Dashboard: every formula passes the lint; KPIs and tables point at the rig
   // named ranges for every input, the helpers and Configuration
   assert.deepEqual(Object.keys(mock.ss.namedRanges).sort(), ['CFG_AFP', 'CFG_ARS', 'CFG_DEDUCTION_MODE', 'CFG_INCOME_CURRENCY',
     'CFG_ISR', 'CFG_MONTHLY_INCOME', 'CFG_OTHER_DED_DOP', 'CFG_OTHER_DED_EUR', 'CFG_OTHER_DED_USD', 'CFG_OTHER_INCOME_DOP',
-    'CFG_OTHER_INCOME_EUR', 'CFG_OTHER_INCOME_USD', 'CFG_TAX_RATE', 'DASH_CARDS', 'DASH_MONTH', 'DASH_MONTH_NUM', 'DASH_PERIOD_START', 'DASH_PROMOS',
+    'CFG_OTHER_INCOME_EUR', 'CFG_OTHER_INCOME_USD', 'CFG_TAX_RATE', 'DASH_CARDS', 'DASH_CARDSUM', 'DASH_MONTH', 'DASH_MONTH_NUM', 'DASH_PERIOD_START', 'DASH_PROMOS',
     'DASH_YEAR', 'DASH_YEAR_NUM', 'RATE_COP', 'RATE_EUR', 'RATE_UPDATED', 'RATE_USD']);
   assert.equal(cell('C4'), 'Current month');
   // v1.1.95 (deliberate change): a new Dashboard starts on "Current year", not on the number of the year it was built —
@@ -203,13 +203,14 @@ test('Dashboard: every formula passes the lint; KPIs and tables point at the rig
   // one chart, the conditional-format rules, the LAFISE reference
   assert.equal(dash.charts.length, 1);
   assert.equal(dash.charts[0].cfg.type, 'COLUMN');
-  assert.equal(dash.cfRules.length, 11);
+  assert.equal(dash.cfRules.length, 8);   // v1.1.109: the tints of "Which card for what" moved to the Cards sheet
   const all = [...dash.cells.values()];
   // "Which card for what": with no card set up, the three programs side by side (v1.1.22; v1.1.105: built from CARD_PROGRAMS)
   const mx = h.plain(h.ctx.cardMatrix(null)), row = name => mx.rows.find(r => r.kind === name);
   assert.deepEqual(mx.columns.map(c => c.header), ['LAFISE 10/10', 'BANESCO SuperCashBack', 'BHD Visa Mi País']);
   // v1.1.70: each kind of spending names the tracker's category for it
-  assert.ok(all.includes('Supermarkets\n→ Groceries') && all.includes('Taxi apps (Uber, DiDi)\n→ Ride apps & taxis') && all.includes('4121'));
+  const cardsSheet = [...mock.ss.getSheetByName('Cards').cells.values()];   // v1.1.109: on the Cards sheet
+  assert.ok(cardsSheet.includes('Supermarkets\n→ Groceries') && cardsSheet.includes('Taxi apps (Uber, DiDi)\n→ Ride apps & taxis') && cardsSheet.includes('4121'));
   for (const r of mx.rows.slice(0, -1)) assert.ok(h.plain(h.ctx.getCategories()).includes(r.category), r.kind);
   assert.equal(row('Supermarkets').best, 'BANESCO');
   assert.equal(row('Pharmacies').best, 'BHD');
@@ -251,8 +252,9 @@ test('Dashboard: first build migrates the v1.1.20 inputs; later builds keep ever
   named('RATE_EUR').setValue(66);
   named('RATE_UPDATED').setValue('—');
   const cardsRange = named('DASH_CARDS');
-  mock.ss.getSheetByName('Dashboard').getRange(cardsRange.getRow() + 2, 6).setValue('Farmacias 5%');
-  mock.ss.getSheetByName('Dashboard').getRange(cardsRange.getRow(), 6).setValue('Restaurants, Gas, Groceries'); // an old default again
+  // v1.1.109: the card table is on the Cards sheet
+  cardsRange.getSheet().getRange(cardsRange.getRow() + 2, 6).setValue('Farmacias 5%');
+  cardsRange.getSheet().getRange(cardsRange.getRow(), 6).setValue('Restaurants, Gas, Groceries'); // an old default again
   h.ctx.onEdit({ range: named('DASH_YEAR') });
   assert.equal(named('RATE_UPDATED').getValue(), '—', 'editing the year does not stamp the rate date');
   h.ctx.onEdit({ range: named('RATE_EUR') });
@@ -267,7 +269,8 @@ test('Dashboard: first build migrates the v1.1.20 inputs; later builds keep ever
   assert.equal(named('DASH_CARDS').getValues()[0][4], h.get('CARD_NOTES').LAFISE, 'old default upgraded on the named path too');
   assert.equal(Object.prototype.toString.call(named('RATE_UPDATED').getValue()), '[object Date]');
   assert.equal(dash.charts.length, 1, 'rebuilds never stack charts');
-  assert.equal(dash.cfRules.length, 11, 'rebuilds never stack rules');
+  assert.equal(dash.cfRules.length, 8, 'rebuilds never stack rules');   // v1.1.109: the 3 tints of "Which card for what" are on Cards
+  assert.equal(mock.ss.getSheetByName('Cards').cfRules.length, 3);
 });
 
 test('run lock: a second run while one is in progress does nothing (C2)', () => {

@@ -139,7 +139,8 @@ test('the Dashboard\'s block: written by the build and by each daily run, under 
   mock.ss.insertSheet('Transactions'); h.ctx.initializeTransactionsSheet();
   mock.ss.insertSheet('Custom Rules').appendRow(['UserEmail', 'Category', 'Keyword', 'Timestamp']);
   h.ctx.buildOrRefreshDashboard();
-  const range = mock.ss.getRangeByName('DASH_PROMOS'), dash = mock.ss.getSheetByName('Dashboard'), r = range.getRow();
+  const range = mock.ss.getRangeByName('DASH_PROMOS'), dash = range.getSheet(), r = range.getRow();   // v1.1.109: on the Cards sheet
+  assert.equal(dash.getName(), 'Cards');
   // v1.1.106: by month — B card · C promotion · G % · H when · K terms
   assert.deepEqual([2, 3, 7, 8, 11].map(c => dash.getRange(r, c).getValue()), ['LAFISE Clásica Mastercard', 'Sirena', 0.25, 'every day', 'cap RD$2,000']);
   assert.equal(dash.getRange(r + 1, 2).getValue(), '');

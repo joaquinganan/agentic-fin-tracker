@@ -2,6 +2,25 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.109 (Dec 11, 2026) — a more compact Dashboard, and a Cards sheet
+- **Requested:** a more compact Dashboard without losing anything it shows. Agreed on a mock-up first; this is its
+  first half (Holdings comes next).
+- **Income & deductions** moved under the categories, as a **folded group of rows** (the + at the left opens it); its
+  title shows the net income. The **year at a glance** is folded too — it stays on the Dashboard, because every figure
+  above reads from it.
+- **"Your cards"** at the top right: one row per card, with its statement and payment days and what it needs now — a
+  payment due (the statement's amount, or the day), how far this cycle is from a minimum or a cap, or its best
+  promotion today. Written by the Dashboard build and by every daily run (named range `DASH_CARDSUM`).
+- Under it: fixed vs. variable, by bank and what isn't spending, as before.
+- **New sheet "Cards"** (right after the Dashboard): the card table (`DASH_CARDS`), the promotions of your cards
+  (`DASH_PROMOS`) and "Which card for what" with its notes — reference, not what changes every day. A card table typed
+  on an older Dashboard is still read from there.
+- A rebuild removes the previous build's row groups before making its own.
+- Not verified in a real sheet yet: how Sheets draws the folded groups next to the chart of "Month by month".
+- Tests: `tests/v209.test.js`; the mock spreadsheet now has row groups (a depth below 0 throws, as in Sheets). Six tests
+  follow the move on purpose (the card table, "Which card for what" and the promotions are on Cards; the income block
+  is in B and C).
+
 ### v1.1.108 (Dec 11, 2026) — AFP Popular and BHD Fondos statements read by themselves; BDI's column
 - **Requested:** with the PDF password saved (v1.1.97), read the pension and fund statements instead of typing their
   balances (➕ Add Balance or Deposit). New file `15_fundStatements.gs`, read with the broker emails:

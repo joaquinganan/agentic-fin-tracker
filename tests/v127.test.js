@@ -63,7 +63,8 @@ test('saving: stored, Dashboard rebuilt with the cards and other income, progres
   const dash = mock.ss.getSheetByName('Dashboard');
   const formulas = [...dash.cells.values()].filter(v => typeof v === 'string');
   assert.ok(formulas.some(f => f.includes('CFG_OTHER_INCOME_DOP+CFG_OTHER_INCOME_USD*')), 'other income, every currency at its rate (v1.1.59)');
-  assert.ok(formulas.some(f => /\+N\d+-N\d+$/.test(f)), 'net income adds other income and takes other deductions off');
+  // v1.1.109: income & deductions moved under the categories (column C)
+  assert.ok(formulas.some(f => /\+C\d+-C\d+$/.test(f)), 'net income adds other income and takes other deductions off');
   assert.equal(mock.ss.getRangeByName('CFG_OTHER_INCOME_DOP').getValue(), 25000);
   assert.deepEqual(mock.ss.toasts.slice(0, 3), ['Saving your configuration...', 'Preparing sheets and daily triggers...', 'Rebuilding the Dashboard...']);
   const alert = mock.ui.alerts[mock.ui.alerts.length - 1];

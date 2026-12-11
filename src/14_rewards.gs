@@ -472,3 +472,57 @@ function cardMatrix(config) {
     .concat([CARD_MATRIX_MCC_NOTE]);
   return { columns: columns.map(c => ({ label: c.label, header: c.program.header, bank: c.bank })), rows: rows, notes: notes };
 }
+
+/* ---------- Dashboard: "Your cards" — v1.1.109 ---------- */
+const DASH_CARDSUM_NAME = 'DASH_CARDSUM';
+const DASH_CARDSUM_ROWS = 6;
+
+/**
+ * One row per card you set up → [[card and its days, what it needs now]]: a payment due (the statement's amount, or the
+ * day), how far this cycle is from a minimum or a cap, or its best promotion running today. Pure.
+ */
+function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey) {
+  if (!(cards || []).length) return [['No card set up', 'Add your cards in 📊 Tracker › Setup Wizard.']];
+  const seen = {};
+  return cards.filter(c => (seen[c.bank + '|' + c.name] ? false : (seen[c.bank + '|' + c.name] = true))).slice(0, DASH_CARDSUM_ROWS).map(c => {
+    const days = [c.closeDay ? 'closes ' + c.closeDay : '', c.dueDay ? 'due ' + c.dueDay : ''].filter(Boolean).join(' · ');
+    const due = dueNotices([c], dues, payments, todayKey)[0];
+    const progress = cycleProgress(rows, [c], todayKey)[0];
+    const promo = activePromotions(promotions || [], todayKey, [c])[0];
+    const now = due ? '⚠ ' + due.text.replace(/^\S+ card payment /, 'Payment ') : progress ? progress.text.replace(/^.*? · /, '')
+      : promo ? 'Today: ' + summaryPct(promo.rate) + ' back · ' + describePromotion(promo) : '—';
+    return [c.bank + (c.name ? ' ' + c.name : '') + (days ? '\n' + days : ''), now];
+  });
+}
+
+/** Writes "Your cards" (the Dashboard build and every daily run). Nothing when the Dashboard has no block yet. */
+function refreshDashboardCards() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const range = ss.getRangeByName(DASH_CARDSUM_NAME);
+  if (!range) return 0;
+  const cards = readDashboardCards(ss);
+  const rates = readDashboardRates(ss);
+  const tx = ss.getSheetByName(TRANSACTIONS_SHEET);
+  const todayKey = rewardsDayKey(new Date());
+  const from = rewardsDayKey(new Date(Number(todayKey.slice(0, 4)), Number(todayKey.slice(5, 7)) - 1, Number(todayKey.slice(8, 10)) - 62, 12));
+  const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
+  const rows = [];
+  (tx && tx.getLastRow() > 1 ? tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues() : []).forEach(r => {
+    if (!r[TX_COL.DATE]) return;
+    const key = normalizeDateForCompare(r[TX_COL.DATE]);
+    if (key < from || key > todayKey) return;
+    rows.push({ day: key, bank: String(r[TX_COL.BANK] || ''), merchant: String(r[TX_COL.MERCHANT] || ''), category: String(r[TX_COL.CATEGORY] || ''),
+      amount: toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]), type: r[TX_COL.TYPE] || 'Transaction' });
+  });
+  const payments = rows.filter(r => r.type === 'Card Payment').map(r => ({ day: r.day, bank: r.bank, amount: Math.abs(r.amount) }));
+  let promotions = [];
+  try { promotions = allPromotions(ss); } catch (error) { promotions = []; }
+  const out = dashboardCardSummary(cards, rows, readCardDues(), payments, promotions, todayKey);
+  const sheet = range.getSheet(), first = range.getRow(), col = range.getColumn();
+  // J:K the card · L:O what it needs now — each value in the first cell of its merge
+  [[col, 0], [col + 2, 1]].forEach(([c, i]) => {
+    sheet.getRange(first, c, DASH_CARDSUM_ROWS, 1).clearContent();
+    sheet.getRange(first, c, out.length, 1).setValues(out.map(r => [r[i]]));
+  });
+  return out.length;
+}

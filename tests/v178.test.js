@@ -105,7 +105,7 @@ test('"Which card for what" follows your LAFISE card (v1.1.105: a column per car
 test('the Dashboard shows a column per card you have, its pick tinted', () => {
   let { h, mock } = configured();
   h.ctx.saveSetupConfig(input([GOLD]));
-  let dash = mock.ss.getSheetByName('Dashboard');
+  let dash = mock.ss.getSheetByName('Cards');
   let all = [...dash.cells.values()];
   assert.ok(all.includes('LAFISE Visa Gold 10/10'));
   assert.ok(all.includes('Laundries\n→ Shopping & home') && all.includes('10% if ≥ RD$10,000 · cap RD$4,000'));
@@ -113,7 +113,7 @@ test('the Dashboard shows a column per card you have, its pick tinted', () => {
 
   ({ h, mock } = configured());
   h.ctx.saveSetupConfig(input([CLASICA, GOLD]));
-  dash = mock.ss.getSheetByName('Dashboard');
+  dash = mock.ss.getSheetByName('Cards');   // v1.1.109: "Which card for what" is on the Cards sheet
   all = [...dash.cells.values()];
   assert.ok(all.includes('LAFISE 10/10') && all.includes('LAFISE Visa Gold 10/10'));
   const tints = dash.cfRules.map(r => String(r.whenFormulaSatisfied || '')).filter(t => /^=LEFT\(\$H/.test(t));

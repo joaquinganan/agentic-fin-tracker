@@ -71,6 +71,15 @@ class FakeRange {
   setBackgrounds(colors) { this._checkShape(colors, 'setBackgrounds'); this.sheet.styles.push({ m: 'setBackgrounds', rect: this._rect(), v: colors }); return this; }
   setFontColors(colors) { this._checkShape(colors, 'setFontColors'); this.sheet.styles.push({ m: 'setFontColors', rect: this._rect(), v: colors }); return this; }
   getSheet() { return this.sheet; }
+  // v1.1.109: row groups (fold with +). Like Sheets, a depth can't go below 0 — that throws.
+  shiftRowGroupDepth(delta) {
+    for (let r = this.row; r <= this.getLastRow(); r++) {
+      const d = (this.sheet.rowDepth[r] || 0) + delta;
+      if (d < 0) throw new Error('Mock: row ' + r + ' has no group to remove');
+      this.sheet.rowDepth[r] = d;
+    }
+    return this;
+  }
   getRow() { return this.row; }
   getColumn() { return this.col; }
   getNumRows() { return this.numRows; }
@@ -137,7 +146,7 @@ class FakeRange {
 class FakeSheet {
   constructor(ss, name) {
     Object.assign(this, { ss, name, maxRows: 1000, maxCols: 26, cells: new Map(), filter: null, frozenRows: 0,
-      hidden: [], hiddenRows: new Set(), merges: [], charts: [], cfRules: [], rowHeights: {}, widths: {}, styles: [],
+      hidden: [], hiddenRows: new Set(), merges: [], charts: [], cfRules: [], rowHeights: {}, widths: {}, styles: [], rowDepth: {}, collapsed: new Set(),
       id: 1000 + ss.sheets.length });
   }
   /** A write into a cell hidden under a merge would be invisible in Sheets — treat it as a layout bug. */
@@ -149,6 +158,14 @@ class FakeSheet {
     this._set(r, c, v);
   }
   getParent() { return this.ss; }
+  getRowGroupDepth(r) { return this.rowDepth[r] || 0; }
+  getRowGroup(r, depth) {
+    if ((this.rowDepth[r] || 0) < depth) return null;
+    let first = r; while (first > 1 && (this.rowDepth[first - 1] || 0) >= depth) first--;
+    return { collapse: () => { this.collapsed.add(first); return this; }, expand: () => { this.collapsed.delete(first); return this; },
+      getRange: () => { let last = r; while ((this.rowDepth[last + 1] || 0) >= depth) last++; return this.getRange(first, 1, last - first + 1, 1); } };
+  }
+  setRowGroupControlPosition(p) { this.rowGroupControl = p; return this; }
   hideRows(r, n) { for (let i = 0; i < (n || 1); i++) this.hiddenRows.add(r + i); }
   showRows(r, n) { for (let i = 0; i < (n || 1); i++) this.hiddenRows.delete(r + i); }
   setRowHeight(r, h) { this.rowHeights[r] = h; return this; }
@@ -356,7 +373,8 @@ function makeServices(options) {
       newDataValidation: validationBuilder,
       newConditionalFormatRule: cfBuilder,
       flush: () => {},
-      BorderStyle: { SOLID: 'SOLID', SOLID_MEDIUM: 'SOLID_MEDIUM', SOLID_THICK: 'SOLID_THICK' }
+      BorderStyle: { SOLID: 'SOLID', SOLID_MEDIUM: 'SOLID_MEDIUM', SOLID_THICK: 'SOLID_THICK' },
+      GroupControlTogglePosition: { BEFORE: 'BEFORE', AFTER: 'AFTER' }
     },
     Charts: { ChartType: { COLUMN: 'COLUMN', PIE: 'PIE', BAR: 'BAR', LINE: 'LINE' } },
     GmailApp: {

@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.108"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.109"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -1150,6 +1150,7 @@ function runGmailMonitorCore(search, config, opts) {
         if (sheet) styleUnrecognizedSheet(sheet);
       }],
       ["promotions", () => { Logger.log('Dashboard promotions: ' + refreshDashboardPromotions() + ' row(s)'); }],   // v1.1.104
+      ["cards", () => { Logger.log('Dashboard cards: ' + refreshDashboardCards() + ' row(s)'); }],   // v1.1.109
       ["sheet order", () => ensureSheetOrder()],
       ["open Dashboard", () => {
         const dashboardSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Dashboard");

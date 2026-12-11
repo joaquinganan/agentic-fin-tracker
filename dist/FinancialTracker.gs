@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.108 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.109 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.108"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.109"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -1163,6 +1163,7 @@ function runGmailMonitorCore(search, config, opts) {
         if (sheet) styleUnrecognizedSheet(sheet);
       }],
       ["promotions", () => { Logger.log('Dashboard promotions: ' + refreshDashboardPromotions() + ' row(s)'); }],   // v1.1.104
+      ["cards", () => { Logger.log('Dashboard cards: ' + refreshDashboardCards() + ' row(s)'); }],   // v1.1.109
       ["sheet order", () => ensureSheetOrder()],
       ["open Dashboard", () => {
         const dashboardSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Dashboard");
@@ -5105,7 +5106,7 @@ const AUTO_NONE = '(none)';
  */
 // v1.1.37: spending, then everything about investments together, then settings
 const CANONICAL_SHEET_ORDER = [
-  "Dashboard", "Transactions", "Bank Transfers", "Incoming Transfers",
+  "Dashboard", "Cards", "Transactions", "Bank Transfers", "Incoming Transfers",   // v1.1.109: Cards
 ].concat(BANK_ORDER.map(b => 'Raw_' + b)).concat([   // v1.1.60: from the one list of banks
   "Unrecognized",
   "Holdings", "Investment Ledger", "Portfolio History",
@@ -5151,6 +5152,7 @@ function toggleSettingsTabs() {
  */
 const TAB_COLORS = {
   "Dashboard": "#1F3864",
+  "Cards": "#2E5395",                // v1.1.109
   "Transactions": "#0B8043",
   "Bank Transfers": "#E69138",
   "Custom Rules": "#8E63CE",
@@ -6507,7 +6509,8 @@ function readDashboardInputs(ss, sheet) {
   const filled = v => v !== '' && v !== null && v !== undefined;
   const named = key => {
     const r = ss.getRangeByName(DASH_NAMES[key]);
-    return (r && r.getSheet().getName() === DASH_SHEET) ? r : null;
+    // v1.1.109: the card table lives on the Cards sheet
+    return (r && (r.getSheet().getName() === DASH_SHEET || (key === 'cards' && r.getSheet().getName() === CARDS_SHEET))) ? r : null;
   };
 
   if (named('usd')) {
@@ -6572,6 +6575,12 @@ function resetDashboardSheet(sheet) {
   sheet.clearFormats();
   sheet.showRows(1, sheet.getMaxRows());
   sheet.setRowHeights(1, sheet.getMaxRows(), 21);
+  // v1.1.109: the row groups of the last build (a rebuild places them elsewhere)
+  const last = Math.min(sheet.getMaxRows(), 600);
+  for (let r = 1; r <= last; r++) {
+    const depth = sheet.getRowGroupDepth(r);
+    if (depth > 0) sheet.getRange(r, 1).shiftRowGroupDepth(-depth);
+  }
 }
 
 /**
@@ -6647,29 +6656,23 @@ function buildOrRefreshDashboard() {
   R.catLast = R.catFirst + n - 1;
   R.transfers = R.catLast + 1;
   R.total = R.transfers + 1;
-  R.income = 12; R.netDop = 19;                                   // right block: 12..19 (v1.1.59: + other deductions)
-  R.fvHead = 21; R.fvFirst = 22;                                  // 22..24
-  R.bankHead = 26; R.bankFirst = 27; R.bankLast = R.bankFirst + banks.length - 1;
+  // v1.1.109: income & deductions under the categories (a group you fold), the right column for your cards, fixed vs.
+  // variable, banks and what isn't spending
+  R.incHead = R.total + 2; R.income = R.incHead + 1; R.netDop = R.income + 7;     // 8 rows, the last the net income
+  R.cardHead = 11; R.cardFirst = 12; R.cardLast = R.cardFirst + DASH_CARDSUM_ROWS - 1;
+  R.fvHead = R.cardLast + 2; R.fvFirst = R.fvHead + 1;                           // 3 rows
+  R.bankHead = R.fvFirst + 4; R.bankFirst = R.bankHead + 1; R.bankLast = R.bankFirst + banks.length - 1;
   R.moveHead = Math.max(R.bankLast, R.bankHead) + 2; R.moveFirst = R.moveHead + 1;   // v1.1.70: money that moves
   R.moveLast = R.moveFirst + DASH_MOVEMENTS.length - 1;
-  R.monthsHead = Math.max(R.total, R.moveLast) + 2;
+  R.monthsHead = Math.max(R.netDop, R.moveLast) + 2;
   R.monthsCols = R.monthsHead + 1; R.monthsFirst = R.monthsCols + 1; R.monthsLast = R.monthsFirst + 11;
   R.gridHead = R.monthsLast + 2; R.gridCols = R.gridHead + 1; R.gridFirst = R.gridCols + 1;
   R.gridLastCat = R.gridFirst + n - 1; R.gridTransfers = R.gridLastCat + 1; R.gridTotal = R.gridTransfers + 1;
   R.gridPct = R.gridTotal + 1; R.gridFixed = R.gridPct + 1; R.gridVar = R.gridFixed + 1;
-  const cardRows = dashboardCardRows(config, inputs.cards);       // v1.1.27: from the Setup Wizard
-  const mx = cardMatrix(config);                                    // v1.1.105: from your cards' programs (14_rewards.gs)
-  R.cardsHead = R.gridVar + 2; R.cardsCols = R.cardsHead + 1; R.cardsFirst = R.cardsCols + 1;
-  R.cardsLast = R.cardsFirst + cardRows.length - 1; R.cardsHint = R.cardsLast + 1;
-  R.mxHead = R.cardsHint + 2; R.mxCols = R.mxHead + 1; R.mxFirst = R.mxCols + 1;
-  R.mxLast = R.mxFirst + mx.rows.length - 1;
-  R.notesFirst = R.mxLast + 2; R.notesLast = R.notesFirst + mx.notes.length - 1;
-  // v1.1.104: promotions of your cards this week (14_rewards.gs), rewritten by every daily run
-  R.promosHead = R.notesLast + 2; R.promosCols = R.promosHead + 1; R.promosFirst = R.promosCols + 1;
-  R.promosLast = R.promosFirst + DASH_PROMOS_ROWS - 1;
-  ensureRowCapacity(sheet, R.promosLast + 2);
+  R.notesLast = R.gridVar;   // v1.1.109: the cards, "Which card for what" and the promotions are on the Cards sheet
+  ensureRowCapacity(sheet, R.gridVar + 2);
 
-  const USD = '$K$4', EUR = '$M$4', COP = '$O$4', MONTH_NUM = '$C$3', PERIOD = '$D$3', NET_DOP = `$N$${R.netDop}`;
+  const USD = '$K$4', EUR = '$M$4', COP = '$O$4', MONTH_NUM = '$C$3', PERIOD = '$D$3', NET_DOP = `$C$${R.netDop}`;
   const fxSum = criteria => [['DOP', null], ['USD', USD], ['EUR', EUR], ['COP', COP]]
     .map(([cur, r]) => `SUMIFS(Transactions!$D:$D,${criteria},Transactions!$E:$E,"${cur}")` + (r ? `*${r}` : ''))
     .join('+');
@@ -6763,8 +6766,8 @@ function buildOrRefreshDashboard() {
   const gt = R.gridTotal;
   const kpis = [
     { c1: 2, c2: 2, label: 'NET INCOME', value: `=${NET_DOP}`, fmt: moneyFmt,
-      note: '="Gross " & TEXT(CFG_MONTHLY_INCOME,"#,##0") & " " & CFG_INCOME_CURRENCY & IF(N' + (R.income + 5) + '>0," + other income","") & ' +
-        'IF(N' + (R.income + 6) + '>0," − other deductions","") & " / month"' },
+      note: '="Gross " & TEXT(CFG_MONTHLY_INCOME,"#,##0") & " " & CFG_INCOME_CURRENCY & IF(C' + (R.income + 5) + '>0," + other income","") & ' +
+        'IF(C' + (R.income + 6) + '>0," − other deductions","") & " / month"' },
     { c1: 3, c2: 5, label: `="SPENT  ·  " & UPPER(TEXT(${PERIOD},"mmm yyyy"))`, value: `=$C$${R.total}`, fmt: moneyFmt,
       note: `=IF(${MONTH_NUM}=1,"vs. previous month: n/a",IFERROR("vs. previous month: "&TEXT(INDEX($C$${gt}:$N$${gt},1,${MONTH_NUM})/INDEX($C$${gt}:$N$${gt},1,${MONTH_NUM}-1)-1,"+0%;-0%;0%"),"vs. previous month: —"))` },
     { c1: 6, c2: 8, label: 'REMAINING', value: `=${NET_DOP}-$C$${R.total}`, fmt: moneyFmt,
@@ -6832,8 +6835,8 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.transfers, 2, 1, 7).setFontStyle('italic');
   totalRow(R.total, 2, 7);
 
-  // ---- 11+ right: income & deductions
-  section(R.sec1, 10, 15, 'Income & deductions');
+  // ---- left, under the categories: income & deductions — v1.1.109: a group of rows, folded (its title says the net)
+  section(R.incHead, 2, 8, `="Income & deductions  ·  net " & TEXT(C${R.netDop},"RD$#,##0") & " / month  (+ at the left to open)"`);
   const incomeRows = [
     ['="Monthly salary, gross (" & CFG_INCOME_CURRENCY & ")"', '=CFG_MONTHLY_INCOME', '#,##0.00'],
     ['="ARS (" & CFG_INCOME_CURRENCY & ")"', '=CFG_ARS', '#,##0.00'],
@@ -6842,22 +6845,30 @@ function buildOrRefreshDashboard() {
     // currencies keep a flat rate, shown as the amount it produces
     ['=IF(CFG_INCOME_CURRENCY="DOP","ISR — Impuesto Sobre la Renta" & IF(CFG_DEDUCTION_MODE="auto","  (auto)",""),' +
        '"Income tax (" & TEXT(CFG_TAX_RATE,"0.##") & "%)")',
-     `=IF(CFG_INCOME_CURRENCY="DOP",CFG_ISR,N${R.income}*CFG_TAX_RATE/100)`, '#,##0.00'],
-    ['="Net salary (" & CFG_INCOME_CURRENCY & ")"', `=N${R.income}-N${R.income + 1}-N${R.income + 2}-N${R.income + 3}`, '#,##0.00'],
+     `=IF(CFG_INCOME_CURRENCY="DOP",CFG_ISR,C${R.income}*CFG_TAX_RATE/100)`, '#,##0.00'],
+    ['="Net salary (" & CFG_INCOME_CURRENCY & ")"', `=C${R.income}-C${R.income + 1}-C${R.income + 2}-C${R.income + 3}`, '#,##0.00'],
     // v1.1.59: other incomes (in full, no deductions) and other deductions — every line converted at the live rates
     ['Other income (DOP-equivalent, no deductions)', `=CFG_OTHER_INCOME_DOP+CFG_OTHER_INCOME_USD*${USD}+CFG_OTHER_INCOME_EUR*${EUR}`, moneyFmt],
     ['Other deductions (DOP-equivalent)', `=CFG_OTHER_DED_DOP+CFG_OTHER_DED_USD*${USD}+CFG_OTHER_DED_EUR*${EUR}`, moneyFmt],
-    ['Net income (DOP-equivalent)', `=IF(CFG_INCOME_CURRENCY="DOP",N${R.income + 4},N${R.income + 4}*${USD})+N${R.income + 5}-N${R.income + 6}`, moneyFmt]
+    ['Net income (DOP-equivalent)', `=IF(CFG_INCOME_CURRENCY="DOP",C${R.income + 4},C${R.income + 4}*${USD})+C${R.income + 5}-C${R.income + 6}`, moneyFmt]
   ];
-  sheet.getRange(R.income, 10, incomeRows.length, 4).mergeAcross();
-  sheet.getRange(R.income, 14, incomeRows.length, 2).mergeAcross();
   incomeRows.forEach(([lab, val, fmt], i) => {
-    put(sheet.getRange(R.income + i, 10), lab);
-    put(sheet.getRange(R.income + i, 14), val);
-    sheet.getRange(R.income + i, 14).setNumberFormat(fmt).setHorizontalAlignment('right');
+    put(sheet.getRange(R.income + i, 2), lab);
+    put(sheet.getRange(R.income + i, 3), val);
+    sheet.getRange(R.income + i, 3).setNumberFormat(fmt).setHorizontalAlignment('right');
   });
-  stripe(R.income, 10, incomeRows.length - 1, 6);
-  totalRow(R.netDop, 10, 6);
+  stripe(R.income, 2, incomeRows.length - 1, 7);
+  totalRow(R.netDop, 2, 7);
+
+  // ---- right, top: your cards (v1.1.109) — what each needs now, written by every daily run (refreshDashboardCards)
+  section(R.cardHead, 10, 15, '💳  Your cards  ·  details in the "Cards" tab');
+  sheet.getRange(R.cardFirst, 10, DASH_CARDSUM_ROWS, 2).mergeAcross();
+  sheet.getRange(R.cardFirst, 12, DASH_CARDSUM_ROWS, 4).mergeAcross();
+  stripe(R.cardFirst, 10, DASH_CARDSUM_ROWS, 6);
+  sheet.getRange(R.cardFirst, 10, DASH_CARDSUM_ROWS, 1).setFontWeight('bold').setFontSize(9).setWrap(true);
+  sheet.getRange(R.cardFirst, 12, DASH_CARDSUM_ROWS, 1).setFontSize(9).setWrap(true).setFontColor(T.navy);
+  setNamedRangeSafe(ss, DASH_CARDSUM_NAME, sheet.getRange(R.cardFirst, 10, DASH_CARDSUM_ROWS, 6));
+  try { refreshDashboardCards(); } catch (error) { Logger.log('Dashboard cards: ' + error); }
 
   // ---- right: fixed vs. variable
   section(R.fvHead, 10, 15, `="Fixed vs. variable  ·  " & TEXT(${PERIOD},"mmm yyyy")`);
@@ -6981,6 +6992,94 @@ function buildOrRefreshDashboard() {
   totalRow(R.gridTotal, 2, 14);
   sheet.getRange(R.gridPct, 2, 3, 14).setFontSize(8).setFontColor(T.muted);
 
+  // ---- folded groups (v1.1.109): income & deductions, and the year at a glance — every number above reads from it,
+  // so it stays on this sheet
+  sheet.setRowGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
+  [[R.income, R.netDop], [R.gridCols, R.gridVar]].forEach(([first, last]) => {
+    sheet.getRange(first, 1, last - first + 1, 1).shiftRowGroupDepth(1);
+    const group = sheet.getRowGroup(first, 1);
+    if (group) group.collapse();
+  });
+
+  // ---- conditional formatting (replaces every rule on the sheet)
+  const cf = () => SpreadsheetApp.newConditionalFormatRule();
+  const rng = (row, col, rows, cols) => sheet.getRange(row, col, rows, cols);
+  sheet.setConditionalFormatRules([
+    cf().whenNumberLessThan(0).setFontColor(T.bad).setRanges([rng(R.kpiValue, 6, 1, 1)]).build(),
+    cf().whenNumberGreaterThan(0).setFontColor(T.warn).setRanges([rng(R.kpiValue, 12, 1, 1)]).build(),
+    cf().whenFormulaSatisfied('=COLUMN()-2=$C$3').setBackground(T.highlight).setBold(true)
+      .setRanges([rng(R.gridCols, 3, 1, 12), rng(R.gridTotal, 3, 1, 12)]).build(),
+    cf().whenFormulaSatisfied(`=ROW()-${R.monthsFirst - 1}=$C$3`).setBackground(T.input).setBold(true)
+      .setRanges([rng(R.monthsFirst, 2, 12, 5)]).build(),
+    cf().whenTextEqualTo('Logged').setFontColor(T.good).setRanges([rng(R.monthsFirst, 6, 12, 1)]).build(),
+    cf().whenTextEqualTo('No data').setFontColor(T.warn).setRanges([rng(R.monthsFirst, 6, 12, 1)]).build(),
+    cf().whenTextEqualTo('Upcoming').setFontColor(T.grey).setRanges([rng(R.monthsFirst, 6, 12, 1)]).build(),
+    // v1.1.70: the categories only — a group's subtotal would turn every category pale next to it
+    cf().setGradientMinpoint('#FFFFFF').setGradientMaxpoint(T.heat)
+      .setRanges(groupRows.map(r => rng(r + 1, 3, lines[r - R.gridFirst].cats, 12))).build(),
+  ]);
+
+  // ---- finish
+  sheet.setFrozenRows(5);                // title + controls stay visible; never freeze columns (v1.1.6)
+  sheet.setHiddenGridlines(true);
+  sheet.setTabColor(TAB_COLORS[DASH_SHEET]);
+
+  buildCardsSheet(ss, config, inputs);   // v1.1.109
+  buildOrRefreshCategoriesSheet(userEmail);
+  formatDataSheets();                    // v1.1.24; v1.1.28: styles too
+  ensureSheetOrder();
+  ss.setActiveSheet(sheet);              // LAST — creating the Categories sheet changes the active sheet
+  Logger.log("✅ Dashboard built/refreshed (" + categories.length + " categories, " + banks.length + " banks, year " + year + ")");
+  return sheet;
+}
+
+/**
+ * v1.1.109: the Cards sheet — the credit cards you set up, "Which card for what" and the promotions of your cards. They
+ * were the bottom of the Dashboard; they are reference, not what changes every day. Built with the Dashboard (the
+ * named ranges DASH_CARDS and DASH_PROMOS move here), the promotions rewritten by every daily run.
+ */
+const CARDS_SHEET = 'Cards';
+function buildCardsSheet(ss, config, inputs) {
+  let sheet = ss.getSheetByName(CARDS_SHEET);
+  if (!sheet) sheet = ss.insertSheet(CARDS_SHEET);
+  else resetDashboardSheet(sheet);
+  const T = DASH_THEME, border = SpreadsheetApp.BorderStyle;
+  const put = (range, v) => (typeof v === 'string' && v.charAt(0) === '=') ? range.setFormula(v) : range.setValue(v);
+  const section = (row, c1, c2, text) => {
+    put(sheet.getRange(row, c1, 1, c2 - c1 + 1).merge(), text);
+    sheet.getRange(row, c1, 1, c2 - c1 + 1).setFontWeight('bold').setFontSize(11).setFontColor(T.navy)
+      .setBorder(null, null, true, null, null, null, T.accent, border.SOLID_MEDIUM);
+    sheet.setRowHeight(row, 28);
+  };
+  const tableHead = (row, c1, labels) => sheet.getRange(row, c1, 1, labels.length).setValues([labels])
+    .setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
+    .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
+  const stripe = (row, c1, rows, cols) => sheet.getRange(row, c1, rows, cols).setBackgrounds(
+    Array.from({ length: rows }, (_, i) => new Array(cols).fill(i % 2 ? T.stripe : '#FFFFFF')));
+  const cf = () => SpreadsheetApp.newConditionalFormatRule();
+  const rng = (row, col, rows, cols) => sheet.getRange(row, col, rows, cols);
+  const cardRows = dashboardCardRows(config, inputs.cards);
+  const mx = cardMatrix(config);
+  const R = { cardsHead: 4 };
+  R.cardsCols = R.cardsHead + 1; R.cardsFirst = R.cardsCols + 1; R.cardsLast = R.cardsFirst + cardRows.length - 1; R.cardsHint = R.cardsLast + 1;
+  R.promosHead = R.cardsHint + 2; R.promosCols = R.promosHead + 1; R.promosFirst = R.promosCols + 1;
+  R.promosLast = R.promosFirst + DASH_PROMOS_ROWS - 1;
+  R.mxHead = R.promosLast + 2; R.mxCols = R.mxHead + 1; R.mxFirst = R.mxCols + 1; R.mxLast = R.mxFirst + mx.rows.length - 1;
+  R.notesFirst = R.mxLast + 2; R.notesLast = R.notesFirst + mx.notes.length - 1;
+  ensureRowCapacity(sheet, R.notesLast + 2);
+  sheet.getRange(1, 1, R.notesLast + 1, 16).setFontFamily('Roboto').setFontSize(10).setVerticalAlignment('middle');
+  sheet.setColumnWidth(1, 18);
+  sheet.setColumnWidth(2, 230);
+  for (let c = 3; c <= 14; c++) sheet.setColumnWidth(c, 86);
+  sheet.setColumnWidth(15, 104);
+  sheet.setColumnWidth(16, 18);
+  sheet.setRowHeight(1, 46);
+  sheet.setRowHeight(2, 24);
+  sheet.getRange(1, 1, 2, 16).setBackground(T.navy);
+  sheet.getRange('B1:O1').merge().setValue('💳  Cards').setFontSize(20).setFontWeight('bold').setFontColor('#FFFFFF');
+  sheet.getRange('B2:O2').merge().setValue('Your cards · the promotions of this month (and the next, once published) · which card for what')
+    .setFontColor(T.line);
+
   // ---- credit cards (v1.1.27: from the Setup Wizard + the card catalogue)
   section(R.cardsHead, 2, 15, '💳  Credit cards');
   tableHead(R.cardsCols, 2, ['Card', 'Cashback', 'Statement close', 'Payment due', 'Notes']);
@@ -7040,39 +7139,16 @@ function buildOrRefreshDashboard() {
   setNamedRangeSafe(ss, DASH_PROMOS_NAME, sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14));
   try { refreshDashboardPromotions(); } catch (error) { Logger.log('Dashboard promotions: ' + error); }
 
-  // ---- conditional formatting (replaces every rule on the sheet)
-  const cf = () => SpreadsheetApp.newConditionalFormatRule();
-  const rng = (row, col, rows, cols) => sheet.getRange(row, col, rows, cols);
-  sheet.setConditionalFormatRules([
-    cf().whenNumberLessThan(0).setFontColor(T.bad).setRanges([rng(R.kpiValue, 6, 1, 1)]).build(),
-    cf().whenNumberGreaterThan(0).setFontColor(T.warn).setRanges([rng(R.kpiValue, 12, 1, 1)]).build(),
-    cf().whenFormulaSatisfied('=COLUMN()-2=$C$3').setBackground(T.highlight).setBold(true)
-      .setRanges([rng(R.gridCols, 3, 1, 12), rng(R.gridTotal, 3, 1, 12)]).build(),
-    cf().whenFormulaSatisfied(`=ROW()-${R.monthsFirst - 1}=$C$3`).setBackground(T.input).setBold(true)
-      .setRanges([rng(R.monthsFirst, 2, 12, 5)]).build(),
-    cf().whenTextEqualTo('Logged').setFontColor(T.good).setRanges([rng(R.monthsFirst, 6, 12, 1)]).build(),
-    cf().whenTextEqualTo('No data').setFontColor(T.warn).setRanges([rng(R.monthsFirst, 6, 12, 1)]).build(),
-    cf().whenTextEqualTo('Upcoming').setFontColor(T.grey).setRanges([rng(R.monthsFirst, 6, 12, 1)]).build(),
-    // v1.1.70: the categories only — a group's subtotal would turn every category pale next to it
-    cf().setGradientMinpoint('#FFFFFF').setGradientMaxpoint(T.heat)
-      .setRanges(groupRows.map(r => rng(r + 1, 3, lines[r - R.gridFirst].cats, 12))).build(),
-    // v1.1.22: in "Which card for what", tint the cell of the card named first in the pick (v1.1.105: one rule per card)
-  ].concat(mx.columns.map((c, i) => {
+  // v1.1.22: in "Which card for what", tint the cell of the card named first in the pick (v1.1.105: one rule per card)
+  sheet.setConditionalFormatRules([].concat(mx.columns.map((c, i) => {
     const pick = String.fromCharCode(64 + 4 + 2 * mx.columns.length);   // the pick's column letter
     return cf().whenFormulaSatisfied(`=LEFT($${pick}${R.mxFirst},${c.label.length})="${c.label}"`).setBackground('#E2EFDA')
       .setRanges([rng(R.mxFirst, 4 + 2 * i, mx.rows.length, 1)]).build();
   })));
 
-  // ---- finish
-  sheet.setFrozenRows(5);                // title + controls stay visible; never freeze columns (v1.1.6)
+  sheet.setFrozenRows(2);
   sheet.setHiddenGridlines(true);
-  sheet.setTabColor(TAB_COLORS[DASH_SHEET]);
-
-  buildOrRefreshCategoriesSheet(userEmail);
-  formatDataSheets();                    // v1.1.24; v1.1.28: styles too
-  ensureSheetOrder();
-  ss.setActiveSheet(sheet);              // LAST — creating the Categories sheet changes the active sheet
-  Logger.log("✅ Dashboard built/refreshed (" + categories.length + " categories, " + banks.length + " banks, year " + year + ")");
+  sheet.setTabColor(TAB_COLORS[CARDS_SHEET]);
   return sheet;
 }
 
@@ -13784,6 +13860,60 @@ function cardMatrix(config) {
       'its promotions are in the block below.'] : [])
     .concat([CARD_MATRIX_MCC_NOTE]);
   return { columns: columns.map(c => ({ label: c.label, header: c.program.header, bank: c.bank })), rows: rows, notes: notes };
+}
+
+/* ---------- Dashboard: "Your cards" — v1.1.109 ---------- */
+const DASH_CARDSUM_NAME = 'DASH_CARDSUM';
+const DASH_CARDSUM_ROWS = 6;
+
+/**
+ * One row per card you set up → [[card and its days, what it needs now]]: a payment due (the statement's amount, or the
+ * day), how far this cycle is from a minimum or a cap, or its best promotion running today. Pure.
+ */
+function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey) {
+  if (!(cards || []).length) return [['No card set up', 'Add your cards in 📊 Tracker › Setup Wizard.']];
+  const seen = {};
+  return cards.filter(c => (seen[c.bank + '|' + c.name] ? false : (seen[c.bank + '|' + c.name] = true))).slice(0, DASH_CARDSUM_ROWS).map(c => {
+    const days = [c.closeDay ? 'closes ' + c.closeDay : '', c.dueDay ? 'due ' + c.dueDay : ''].filter(Boolean).join(' · ');
+    const due = dueNotices([c], dues, payments, todayKey)[0];
+    const progress = cycleProgress(rows, [c], todayKey)[0];
+    const promo = activePromotions(promotions || [], todayKey, [c])[0];
+    const now = due ? '⚠ ' + due.text.replace(/^\S+ card payment /, 'Payment ') : progress ? progress.text.replace(/^.*? · /, '')
+      : promo ? 'Today: ' + summaryPct(promo.rate) + ' back · ' + describePromotion(promo) : '—';
+    return [c.bank + (c.name ? ' ' + c.name : '') + (days ? '\n' + days : ''), now];
+  });
+}
+
+/** Writes "Your cards" (the Dashboard build and every daily run). Nothing when the Dashboard has no block yet. */
+function refreshDashboardCards() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const range = ss.getRangeByName(DASH_CARDSUM_NAME);
+  if (!range) return 0;
+  const cards = readDashboardCards(ss);
+  const rates = readDashboardRates(ss);
+  const tx = ss.getSheetByName(TRANSACTIONS_SHEET);
+  const todayKey = rewardsDayKey(new Date());
+  const from = rewardsDayKey(new Date(Number(todayKey.slice(0, 4)), Number(todayKey.slice(5, 7)) - 1, Number(todayKey.slice(8, 10)) - 62, 12));
+  const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
+  const rows = [];
+  (tx && tx.getLastRow() > 1 ? tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues() : []).forEach(r => {
+    if (!r[TX_COL.DATE]) return;
+    const key = normalizeDateForCompare(r[TX_COL.DATE]);
+    if (key < from || key > todayKey) return;
+    rows.push({ day: key, bank: String(r[TX_COL.BANK] || ''), merchant: String(r[TX_COL.MERCHANT] || ''), category: String(r[TX_COL.CATEGORY] || ''),
+      amount: toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]), type: r[TX_COL.TYPE] || 'Transaction' });
+  });
+  const payments = rows.filter(r => r.type === 'Card Payment').map(r => ({ day: r.day, bank: r.bank, amount: Math.abs(r.amount) }));
+  let promotions = [];
+  try { promotions = allPromotions(ss); } catch (error) { promotions = []; }
+  const out = dashboardCardSummary(cards, rows, readCardDues(), payments, promotions, todayKey);
+  const sheet = range.getSheet(), first = range.getRow(), col = range.getColumn();
+  // J:K the card · L:O what it needs now — each value in the first cell of its merge
+  [[col, 0], [col + 2, 1]].forEach(([c, i]) => {
+    sheet.getRange(first, c, DASH_CARDSUM_ROWS, 1).clearContent();
+    sheet.getRange(first, c, out.length, 1).setValues(out.map(r => [r[i]]));
+  });
+  return out.length;
 }
 
 // ====================================================================================================

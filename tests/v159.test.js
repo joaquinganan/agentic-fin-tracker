@@ -46,8 +46,11 @@ test('saving: the lines and their totals per currency are stored; the Dashboard 
   const name = n => mock.ss.getRangeByName(n).getValue();
   assert.deepEqual([name('CFG_OTHER_INCOME_DOP'), name('CFG_OTHER_INCOME_USD'), name('CFG_OTHER_INCOME_EUR'), name('CFG_OTHER_DED_DOP')], [15000, 500, 0, 8000]);
   const dash = mock.ss.getSheetByName('Dashboard');
-  assert.equal(dash.getRange(18, 10).getValue(), 'Other deductions (DOP-equivalent)');
-  assert.match(String(dash.getRange(19, 14).getFormula ? dash.getRange(19, 14).getFormula() : dash.getRange(19, 14).getValue()), /\+N17-N18$/);
+  // v1.1.109: under the categories, in B and C (found by its label: its row follows the categories)
+  const at = [...dash.cells.entries()].find(([k, v]) => v === 'Other deductions (DOP-equivalent)')[0].split(',').map(Number);
+  assert.equal(at[1], 2);
+  const net = dash.getRange(at[0] + 1, 3).getValue();
+  assert.match(String(net), new RegExp('\\+C' + (at[0] - 1) + '-C' + at[0] + '$'));
   assert.match(mock.ui.alerts[mock.ui.alerts.length - 1], /with 2 other income\(s\) and 1 other deduction\(s\)/);
 });
 
