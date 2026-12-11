@@ -2,6 +2,24 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.108 (Dec 11, 2026) — AFP Popular and BHD Fondos statements read by themselves; BDI's column
+- **Requested:** with the PDF password saved (v1.1.97), read the pension and fund statements instead of typing their
+  balances (➕ Add Balance or Deposit). New file `15_fundStatements.gs`, read with the broker emails:
+  - **AFP Popular** "Notificación de Balance" (monthly): the balance → a Valuation of the pension account; what the
+    contributions to date grew since the previous statement → a Deposit, so Holdings doesn't count your own
+    contributions as return (the first statement read has none: it is where the account starts). The six-monthly
+    "Estado de Cuenta periodo …" repeats it and is skipped.
+  - **BHD Fondos** "ESTADO DE CUENTA - FONDO DE INVERSIÓN" (monthly): units × the unit's value at the cut → a Valuation;
+    the month's contributions and redemptions → a Deposit and a Withdrawal. Units × value must give the final balance,
+    or it goes to Unrecognized. The fund's fact sheet (the other PDF) is not read.
+  - The account is the one already in Investment Accounts (a Pension account with "AFP" in its name; a Fund account
+    with the fund's name), or a new one ("AFP Popular", "BHD Liquidez"). A balance typed by hand for that account and
+    day stays: the statement's is not added.
+- **"Which card for what":** BDI's Visa Clásica has its own column, "15–20% on set days and merchants" (its yearly program
+  and monthly promotions), never the pick; up to 5 cards.
+- Tests: `tests/v208.test.js` (invented statements in the real layout); v205 and v207 follow BDI's column and the 5
+  columns; v124 accepts the sender afppopular.com.do.
+
 ### v1.1.107 (Dec 11, 2026) — POPULAR Mastercard MileagePlus in the card catalog
 - **Requested:** the card could only be set up as "Other card". It is now in the catalog with its public terms (Popular's
   product page and benefits guide): 1 United MileagePlus mile per US$1, or its RD$ equivalent, on every purchase; 2,000

@@ -1,0 +1,13 @@
+Estimado Se or: Cliente Ejemplo Prueba
+N mero Seguridad Social: 000000000
+Direcci n: Calle Ejemplo, # 1
+Santo Domingo, Distrito Nacional
+Nos place informarle el balance de su fondo de pensiones al 30 de noviembre del 2026.
+Monto Distribuci n %
+Aportes Obligatorios 400,000.00 66.67%
+Aportes Voluntarios Ordinarios 0.00 0.00%
+Aportes Voluntarios Extraordinarios 0.00 0.00%
+Aportes Otras Recaudaciones 500.00 0.08%
+Total Aportes Acumulados 400,500.00 66.75%
+RENDIMIENTO ACUMULADO 199,500.00 33.25%
+BALANCE AL 30/11/2026 600,000.00 100.00%

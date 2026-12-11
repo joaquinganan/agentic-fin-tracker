@@ -821,6 +821,16 @@ function runInvestmentsStep(range, opts) {
     : { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
   timeLap('broker emails');
   const accounts = readInvestmentAccounts();
+  // v1.1.108: AFP Popular and BHD Fondos statements (locked PDFs) → Valuation, Deposit and Withdrawal rows
+  const funds = range ? captureFundStatements(range, ledgerIds, accounts)
+    : { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
+  const typed = new Set(ledgerValues.slice(1).filter(r => r[LG.TYPE] === 'Valuation' && r[LG.DATE])   // a balance you typed for that day stays
+    .map(r => String(r[LG.ACCOUNT]).trim().toLowerCase() + '|' + normalizeDateForCompare(r[LG.DATE])));
+  const fundEvents = funds.events.filter(e => e.type !== 'Valuation' || !typed.has(e.account.toLowerCase() + '|' + normalizeDateForCompare(e.date)))
+    .concat(afpContributionDeposits(funds.events, ledgerValues));
+  fundEvents.filter(e => e.type === 'Valuation').forEach(e => ensureInvestmentAccount(e.account, /^afp:/.test(e.id) ? 'Pension' : 'Fund',
+    'Balance from its emailed statements (v1.1.108)'));
+  if (funds.events.length || funds.unparsed) timeLap('pension and fund statements');
   const tx = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
   const deposits = tx ? brokerDepositsFromTransactions(tx.getDataRange().getValues(), accounts) : [];
   timeLap('bank deposits');
@@ -828,8 +838,9 @@ function runInvestmentsStep(range, opts) {
   const ibkr = readIbkrForLedger(ledgerValues, { waits: opts.ibkrWaits, onWait: opts.onIbkrWait });
   const ibkrFresh = ibkr ? ibkr.events.filter(e => !ledgerIds.has(e.id)).length : 0;
   if (ibkr) timeLap('IBKR report');
-  const saved = saveInvestmentEvents(capture.events.concat(deposits, ibkr ? ibkr.events : []));
+  const saved = saveInvestmentEvents(capture.events.concat(deposits, ibkr ? ibkr.events : [], fundEvents));
   if (capture.threads.length) markEmailsAsProcessed(capture.threads, capture.failedThreadIds);
+  if (funds.threads.length) markEmailsAsProcessed(funds.threads, funds.failedThreadIds);   // v1.1.108
   timeLap('ledger save');
   let ibkrWarnings = [];
   if (ibkr) {
@@ -848,7 +859,8 @@ function runInvestmentsStep(range, opts) {
   const holdings = refreshHoldings(timeLap);
   return { parsed: capture.parsed, skipped: capture.skipped, unparsed: capture.unparsed, deposits: deposits.length,
     saved: saved.saved, duplicates: saved.duplicates, positions: holdings.positions.length, warnings: ibkrWarnings.concat(holdings.warnings),
-    unrecognized: capture.unrecognized.concat(ibkr ? ibkr.unrecognized : []), readIds: capture.readIds.concat(ibkr ? ibkr.readIds : []),
+    unrecognized: capture.unrecognized.concat(ibkr ? ibkr.unrecognized : [], funds.unrecognized), readIds: capture.readIds.concat(ibkr ? ibkr.readIds : [], funds.readIds),
+    statements: funds.parsed,   // v1.1.108
     ibkr: ibkr ? { ok: ibkr.ok, pending: ibkr.pending, error: ibkr.error, saved: ibkrFresh, unread: ibkr.unrecognized.length } : null };
 }
 

@@ -222,7 +222,8 @@ suite against another copy of the code.
    portfolio, select from *Total balance* down to the last asset, copy and paste; check the preview and save. (It can
    also be typed in the Investment Ledger: one `Snapshot` row per ticker — Quantity, Price, Amount = cost basis — plus a
    `CASH` row.) Positions start from it and add only the movements after that day.
-4. Funds and pensions: **📊 Tracker › ➕ Add Balance or Deposit** whenever you get a statement (units × unit
+4. Funds and pensions: **AFP Popular and BHD Fondos are read by themselves** (v1.1.108, with the cédula saved in the Setup
+   Wizard). For others, **📊 Tracker › ➕ Add Balance or Deposit** whenever you get a statement (units × unit
    price, or the balance). It adds a new `Valuation` row each time — Holdings shows the latest of each account.
    Saving the same account and date again updates that balance. To measure a return, add an earlier statement too
    (e.g. the balance on January 1): the earliest balance is where the account's history starts.

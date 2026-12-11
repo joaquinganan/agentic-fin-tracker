@@ -1,0 +1,25 @@
+ESTADO DE CUENTA
+FONDO MUTUO RENTA FIJA NACIONAL - BHD LIQUIDEZ
+R.N.C
+Número de Encargo: 0000000000000
+Nombre: CLIENTE EJEMPLO PRUEBA - 00000000000
+ID o R.N.C: 00000000000
+Dirección Calle Ejemplo 1 DISTRITO NACIONAL
+Periodo: 01 Mayo 2026 hasta 31 Mayo 2026
+Ciudad: SANTO DOMINGO Valor Cuota Inicial: $ 2,000.000000
+Valor Cuota al Corte: $ 2,010.000000
+Rentabilidad del periodo: 6.00%
+Rentabilidad Anual: 6.50%
+Comisión por Administración: 1.75%
+RESUMEN DE MOVIMIENTOS DEL PERIODO
+CONCEPTO EN CUOTAS EN $
+Saldo Anterior $
+40.000000 80,000.00
+Aportes 4.975124 $ 10,000.00
+Rescates 0.000000 $ .00
+Rendimientos $ 400.00
+Retención sobre rendimientos retirados** 0.000000 $ .00
+Saldo Final 44.975124 $ 90,400.00
+**Rendimientos Retirados 0.00
+MOVIMIENTOS DETALLADO DEL PERIODO
+Página 1 de 1

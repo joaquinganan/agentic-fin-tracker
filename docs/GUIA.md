@@ -275,7 +275,9 @@ como está).
 
 ### Fondos y pensión
 
-Con cada estado de cuenta, usa **➕ Add Balance or Deposit**: el fondo con *Units × unit price* (cuotas y valor de la
+**AFP Popular y BHD Fondos se leen solos** (desde v1.1.108), con la cédula guardada en el Setup Wizard: el balance mensual
+de la pensión (y tus aportes del mes como depósito) y las cuotas del fondo por su valor. Para otros fondos y pensiones,
+con cada estado de cuenta, usa **➕ Add Balance or Deposit**: el fondo con *Units × unit price* (cuotas y valor de la
 cuota) y la pensión con *A balance*. Cada estado de cuenta es una **fila nueva**: no edites las anteriores, que son el
 historial. Si guardas otra vez la misma cuenta con la misma fecha, se actualiza en lugar de duplicarse. Para medir el
 rendimiento del año, registra también el saldo al inicio del año.

@@ -17,13 +17,14 @@ test('"Which card for what": its own column of miles; a cashback card is still t
   const { ctx, plain } = load();
   const m = plain(ctx.cardMatrix({ cards: [{ bank: 'LAFISE', product: 'LAFISE_CLASICA' }, { bank: 'BANESCO', product: 'BANESCO_SUPERCASHBACK' },
     { bank: 'BHD', product: 'BHD_MIPAIS' }, { bank: 'POPULAR', product: 'POPULAR_MILEAGEPLUS' }, { bank: 'BDI', product: 'BDI_VISA_CLASICA' }] }));
-  assert.deepEqual(m.columns.map(c => c.header), ['LAFISE 10/10', 'BANESCO SuperCashBack', 'BHD Visa Mi País', 'POPULAR MileagePlus']);
+  assert.deepEqual(m.columns.map(c => c.header), ['LAFISE 10/10', 'BANESCO SuperCashBack', 'BHD Visa Mi País', 'POPULAR MileagePlus', 'BDI Visa Clásica']);
   const row = k => m.rows.find(r => r.kind === k);
   assert.equal(row('Supermarkets').cells[3], 'Miles (1 per US$1)');
   assert.equal(row('Supermarkets').best, 'BANESCO');
   assert.equal(row('Everything else').best, 'BHD (Stars — value not in the terms shared)', 'the first card with points or miles, as the Wizard lists them');
   assert.ok(m.notes.some(n => /^POPULAR Mastercard MileagePlus — 1 United MileagePlus mile/.test(n)));
-  assert.ok(m.notes.some(n => /^BDI Visa Clásica: no program in the tracker/.test(n)), 'BDI: its promotions, below');
+  assert.ok(m.notes.some(n => /^BDI Visa Clásica — no base cashback: 15–20%/.test(n)), 'v1.1.108: BDI has a column and its note');
+  assert.equal(row('Restaurants').cells[4], '15–20% on set days and merchants');
   // in the summaries it earns nothing in cashback: no rule to compute with
   assert.deepEqual(plain(ctx.cardRules({ bank: 'POPULAR', product: 'POPULAR_MILEAGEPLUS', rate: 0 })), []);
 });

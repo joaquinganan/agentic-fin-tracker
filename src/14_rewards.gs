@@ -67,6 +67,11 @@ const CARD_PROGRAMS = {
   ], notes: ['BHD Visa Mi País — from the product page: caps, minimums and the value of BHD Stars are not stated there. ' +
     'Only purchases with the credit card count (the Visa Débito Intl earns nothing).'] },
   BHD_LIFEMILES: { header: 'BHD Visa LifeMiles', rest: 'Miles', rules: [] },
+  // v1.1.108: no base cashback — 15–20% on set days at specific merchants (its yearly program and monthly promotions,
+  // in the promotions block): shown, never the pick
+  BDI_VISA_CLASICA: { header: 'BDI Visa Clásica', rest: '15–20% on set days and merchants', restPick: false, rules: [],
+    notes: ['BDI Visa Clásica — no base cashback: 15–20% back on set days at specific merchants (BDI Beneficios, minimum per ' +
+      'purchase, caps per month). Which ones, when: the promotions block below.'] },
   // v1.1.107: miles on everything, no cashback
   POPULAR_MILEAGEPLUS: { header: 'POPULAR MileagePlus', rest: 'Miles (1 per US$1)', rules: [],
     notes: ['POPULAR Mastercard MileagePlus — 1 United MileagePlus mile per US$1 (or its RD$ equivalent) on every purchase; ' +
@@ -87,7 +92,7 @@ const SPENDING_KINDS = [
   ['Ferretería Listo', '—', 'Shopping & home'], ['Tiendas Corripio', '—', 'Shopping & home'],
   ['Everything else', '—', 'the rest']
 ];
-const CARD_MATRIX_MAX_CARDS = 4;
+const CARD_MATRIX_MAX_CARDS = 5;   // v1.1.108: 5 (the pick then takes N:O)
 // with no card set up yet, the table shows these three programs (as before v1.1.105)
 const CARD_MATRIX_DEFAULT = ['LAFISE_CLASICA', 'BANESCO_SUPERCASHBACK', 'BHD_MIPAIS'];
 const CARD_MATRIX_MCC_NOTE = 'All programs pay by the merchant\'s MCC, which bank emails don\'t include — the tracker\'s categories are an ' +
@@ -453,7 +458,7 @@ function cardMatrix(config) {
         best = !top.x.min ? top.c.label : fallback ? top.c.label + ' once the cycle reaches ' + minText + '; otherwise ' + fallback.c.label
           : top.c.label + ' (pays nothing below ' + minText + ')';
       } else {
-        const rest = cells.map((x, i) => ({ x: x, c: columns[i] })).find(o => o.x.rest);
+        const rest = cells.map((x, i) => ({ x: x, c: columns[i] })).find(o => o.x.rest && columns[cells.indexOf(o.x)].program.restPick !== false);
         best = rest ? rest.c.label + ' (' + rest.x.text + ' — value not in the terms shared)' : '—';
       }
       return { kind: kind, mcc: mcc, category: category, cells: cells.map(x => x.text), best: best };

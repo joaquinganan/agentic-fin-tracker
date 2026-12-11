@@ -10,21 +10,22 @@ test('your cards, in the Wizard\'s order: a known program each; an "Other card" 
   const { ctx, plain } = load();
   const m = plain(ctx.cardMatrix({ cards: [card('BANESCO', 'BANESCO_SUPERCASHBACK'), card('BDI', 'BDI_VISA_CLASICA'),
     card('POPULAR', 'other', { name: 'Ejemplo Card', cashback: 2 }), card('BHD', 'BHD_MIPAIS'), card('QIK', 'other', { name: 'Sin Cashback' })] }));
-  assert.deepEqual(m.columns.map(c => c.header), ['BANESCO SuperCashBack', 'POPULAR Ejemplo Card', 'BHD Visa Mi País']);
+  // v1.1.108: BDI's Visa has a column (its 15–20% on set days), never the pick
+  assert.deepEqual(m.columns.map(c => c.header), ['BANESCO SuperCashBack', 'BDI Visa Clásica', 'POPULAR Ejemplo Card', 'BHD Visa Mi País']);
   const row = k => m.rows.find(r => r.kind === k);
-  assert.deepEqual(row('Everything else').cells, ['—', '2%', 'Stars']);
+  assert.deepEqual(row('Everything else').cells, ['—', '15–20% on set days and merchants', '2%', 'Stars']);
   assert.equal(row('Everything else').best, 'POPULAR');
-  assert.deepEqual(row('Pharmacies').cells, ['—', '2%', '5%']);
+  assert.deepEqual(row('Pharmacies').cells, ['—', '15–20% on set days and merchants', '2%', '5%']);
   assert.equal(row('Pharmacies').best, 'BHD');
-  assert.ok(m.notes.some(n => /^BDI Visa Clásica, QIK Sin Cashback: no program in the tracker/.test(n)), m.notes.join('|'));
+  assert.ok(m.notes.some(n => /^QIK Sin Cashback: no program in the tracker/.test(n)), m.notes.join('|'));
 });
 
-test('at most four columns, and a note says the others still count; one program listed once', () => {
+test('at most five columns (v1.1.108), and a note says the others still count; one program listed once', () => {
   const { ctx, plain } = load();
   const m = plain(ctx.cardMatrix({ cards: [card('LAFISE', 'LAFISE_CLASICA'), card('LAFISE', 'LAFISE_VISA_GOLD'), card('BANESCO', 'BANESCO_SUPERCASHBACK'),
-    card('BHD', 'BHD_MIPAIS'), card('QIK', 'QIK_MASTERCARD'), card('BHD', 'BHD_MIPAIS')] }));
-  assert.equal(m.columns.length, 4);
-  assert.ok(m.notes.some(n => /^Only 4 cards fit here/.test(n)));
+    card('BHD', 'BHD_MIPAIS'), card('QIK', 'QIK_MASTERCARD'), card('POPULAR', 'POPULAR_MILEAGEPLUS'), card('BHD', 'BHD_MIPAIS')] }));
+  assert.equal(m.columns.length, 5);
+  assert.ok(m.notes.some(n => /^Only 5 cards fit here/.test(n)));
   const one = plain(ctx.cardMatrix({ cards: [card('BHD', 'BHD_MIPAIS'), card('BHD', 'BHD_MIPAIS')] }));
   assert.deepEqual(one.columns.map(c => c.label), ['BHD']);
 });
