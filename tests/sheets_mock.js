@@ -242,8 +242,15 @@ class FakeSheet {
   clear() { this.cells.clear(); return this; }  // like Sheets: merges, charts, rules and validations survive clear()
   clearFormats() { return this; }
   getFilter() { return this.filter; }
-  setFrozenRows(n) { this.frozenRows = n; }
-  setFrozenColumns(n) { this.frozenColumns = n; }
+  // v1.1.118: like Sheets, a freeze can't cut a merged cell (reported: the Year tab froze A:B under a title merged B:P)
+  setFrozenRows(n) {
+    if (n && this.merges.some(m => m.r1 <= n && m.r2 > n)) throw new Error("Sorry, you can't freeze rows which contain only part of a merged cell.");
+    this.frozenRows = n;
+  }
+  setFrozenColumns(n) {
+    if (n && this.merges.some(m => m.c1 <= n && m.c2 > n)) throw new Error("Sorry, you can't freeze columns which contain only part of a merged cell.");
+    this.frozenColumns = n;
+  }
   showColumns(c, n) { this.hidden = this.hidden.filter(x => x < c || x >= c + (n || 1)); }
   setHiddenGridlines() { return this; }
   getColumnWidth(c) { return this.widths[c] || 100; }

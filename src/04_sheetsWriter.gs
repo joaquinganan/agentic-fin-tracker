@@ -1671,8 +1671,9 @@ function buildYearSheet(ss, lines, netRef) {
     cf().setGradientMinpoint('#FFFFFF').setGradientMaxpoint(T.heat)
       .setRanges(groupRows.map(r => sheet.getRange(r + 1, 3, lines[r - Y.first].cats, 12))).build()
   ]);
+  // v1.1.118 (reported: "you can't freeze columns which contain only part of a merged cell"): the band's title is merged
+  // B:P, so freezing A:B cut it and the whole Dashboard build stopped. The grid fits the width: only its rows are frozen.
   sheet.setFrozenRows(Y.head);
-  sheet.setFrozenColumns(2);
   sheet.setHiddenGridlines(true);
   sheet.setTabColor(TAB_COLORS[YEAR_SHEET]);
   Y.sheet = sheet;

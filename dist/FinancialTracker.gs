@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.117 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.118 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.117"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.118"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -6757,8 +6757,9 @@ function buildYearSheet(ss, lines, netRef) {
     cf().setGradientMinpoint('#FFFFFF').setGradientMaxpoint(T.heat)
       .setRanges(groupRows.map(r => sheet.getRange(r + 1, 3, lines[r - Y.first].cats, 12))).build()
   ]);
+  // v1.1.118 (reported: "you can't freeze columns which contain only part of a merged cell"): the band's title is merged
+  // B:P, so freezing A:B cut it and the whole Dashboard build stopped. The grid fits the width: only its rows are frozen.
   sheet.setFrozenRows(Y.head);
-  sheet.setFrozenColumns(2);
   sheet.setHiddenGridlines(true);
   sheet.setTabColor(TAB_COLORS[YEAR_SHEET]);
   Y.sheet = sheet;

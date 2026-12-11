@@ -2,6 +2,14 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.118 (Dec 11, 2026) — the Dashboard build stopped on the Year tab
+- **Reported:** "Exception: Sorry, you can't freeze columns which contain only part of a merged cell" in
+  `buildYearSheet`. The Year tab froze columns A:B under its title, merged B:P; Sheets refuses a freeze that cuts a
+  merged cell, and the Dashboard build stopped there. The Year tab freezes its header rows only (the grid fits the width).
+- The test mock now refuses such a freeze too, on every sheet, rows and columns: the tests missed it because the mock
+  accepted it.
+- Tests: `tests/v218.test.js`.
+
 ### v1.1.117 (Dec 11, 2026) — Holdings of the approved mock
 - **Requested** (the mock redrawn "as Sheets allows", approved):
   - a **teal band** naming the accounts and the latest statement; the page grey, every block white;
