@@ -2,6 +2,21 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.111 (Dec 11, 2026) — the Dashboard in the mock's style; "Your cards" on one line each
+- **Reported:** after v1.1.109 the Dashboard looked the same, only with the cards moved to the Cards tab — and the
+  category rows beside "Your cards" were taller. v1.1.109 changed the layout, not the style; and "Your cards" wrapped
+  its text (the card's name and days on two lines, long notes on two or three), so Sheets grew those rows, which the
+  categories share. Now each card is one line, clipped at the cell: the card's name, then its days and what it needs
+  now; a long text is whole in the cell's note.
+- **The mock's style:**
+  - SPENT adds the month's **pace** while the month runs (spent so far ÷ days gone × days in the month);
+  - categories get **vs. avg** (this month against its usual month, ▲ red above +10 %, ▼ green below −10 %), and those
+    with nothing this month are grey; the bar keeps column E alone;
+  - **Spending by month** shows the month on show in the accent and the rest grey (two stacked series in the hidden
+    columns Q:R);
+  - **Fixed vs. variable** gets bars, like By bank.
+- Tests: `tests/v211.test.js`; v209 and the integration test follow the one-line cards and the three new rules on purpose.
+
 ### v1.1.110 (Dec 11, 2026) — a more compact Holdings; BANESCO's older card statements
 - **Reported:** BANESCO card statements from January to September 2026, read again by date range, went to Unrecognized
   ("the statement's cut date was not found"). Until October Banesco used another layout: each description on the line

@@ -112,7 +112,7 @@ test('recategorize repairs a mis-typed row and keeps Raw_ notes (C3, C5, M7)', (
 });
 
 // ---------- Dashboard (v1.1.21 layout)
-const SHEETS_FUNCTIONS = new Set(['IF', 'IFERROR', 'INDEX', 'MATCH', 'MONTH', 'TODAY', 'DATE', 'EDATE', 'SUMIFS',
+const SHEETS_FUNCTIONS = new Set(['IF', 'IFERROR', 'INDEX', 'MATCH', 'MONTH', 'TODAY', 'DAY', 'EOMONTH', 'OR', 'DATE', 'EDATE', 'SUMIFS',
   'SUM', 'SUMPRODUCT', 'AVERAGEIF', 'TEXT', 'UPPER', 'SPARKLINE', 'MAX', 'MIN', 'GOOGLEFINANCE', 'COLUMN', 'ROW', 'LEFT',
   'ABS',   // v1.1.70: the "Not spending" block shows amounts as positive
   'AND', 'YEAR']);   // v1.1.95: the Year helper (E3) — "Current year" follows the calendar
@@ -203,7 +203,7 @@ test('Dashboard: every formula passes the lint; KPIs and tables point at the rig
   // one chart, the conditional-format rules, the LAFISE reference
   assert.equal(dash.charts.length, 1);
   assert.equal(dash.charts[0].cfg.type, 'COLUMN');
-  assert.equal(dash.cfRules.length, 8);   // v1.1.109: the tints of "Which card for what" moved to the Cards sheet
+  assert.equal(dash.cfRules.length, 11);   // v1.1.109: the tints of "Which card for what" moved to the Cards sheet; v1.1.111: + vs. avg ▲▼, categories with nothing
   const all = [...dash.cells.values()];
   // "Which card for what": with no card set up, the three programs side by side (v1.1.22; v1.1.105: built from CARD_PROGRAMS)
   const mx = h.plain(h.ctx.cardMatrix(null)), row = name => mx.rows.find(r => r.kind === name);
@@ -269,7 +269,7 @@ test('Dashboard: first build migrates the v1.1.20 inputs; later builds keep ever
   assert.equal(named('DASH_CARDS').getValues()[0][4], h.get('CARD_NOTES').LAFISE, 'old default upgraded on the named path too');
   assert.equal(Object.prototype.toString.call(named('RATE_UPDATED').getValue()), '[object Date]');
   assert.equal(dash.charts.length, 1, 'rebuilds never stack charts');
-  assert.equal(dash.cfRules.length, 8, 'rebuilds never stack rules');   // v1.1.109: the 3 tints of "Which card for what" are on Cards
+  assert.equal(dash.cfRules.length, 11, 'rebuilds never stack rules');   // v1.1.111: + 3   // v1.1.109: the 3 tints of "Which card for what" are on Cards
   assert.equal(mock.ss.getSheetByName('Cards').cfRules.length, 3);
 });
 

@@ -17,7 +17,7 @@
 const STYLE_METHODS = [
   'setNumberFormat', 'setFontWeight', 'setFontSize', 'setFontColor', 'setFontStyle', 'setBackground',
   'setHorizontalAlignment', 'setVerticalAlignment', 'setDataValidation', 'clearDataValidations', 'setWrap',
-  'setNote', 'setFontFamily', 'setBorder'
+  'setNote', 'setNotes', 'setFontFamily', 'setBorder', 'setWrapStrategy'
 ];
 
 const overlaps = (a, b) => a.r1 <= b.r2 && b.r1 <= a.r2 && a.c1 <= b.c2 && b.c1 <= a.c2;
@@ -390,7 +390,8 @@ function makeServices(options) {
       newConditionalFormatRule: cfBuilder,
       flush: () => {},
       BorderStyle: { SOLID: 'SOLID', SOLID_MEDIUM: 'SOLID_MEDIUM', SOLID_THICK: 'SOLID_THICK' },
-      GroupControlTogglePosition: { BEFORE: 'BEFORE', AFTER: 'AFTER' }
+      GroupControlTogglePosition: { BEFORE: 'BEFORE', AFTER: 'AFTER' },
+      WrapStrategy: { WRAP: 'WRAP', OVERFLOW: 'OVERFLOW', CLIP: 'CLIP' }
     },
     Charts: { ChartType: { COLUMN: 'COLUMN', PIE: 'PIE', BAR: 'BAR', LINE: 'LINE' } },
     GmailApp: {

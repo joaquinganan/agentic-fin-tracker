@@ -1420,6 +1420,8 @@ const DASH_MOVEMENTS = [
   ['🚫 Purchases left out', 'Transactions!$L:$L,"Transaction",Transactions!$F:$F,"' + EXCLUDE_CATEGORY + '"', 'Uber holds, Exclude by hand']
 ];
 
+const DASH_CHART_COL = 17;   // v1.1.111: Q:R, hidden — the two series of "Spending by month"
+
 const DASH_THEME = {
   navy: '#1F3864', blue: '#2E5395', accent: '#4472C4', soft: '#F3F6FB', stripe: '#F7F9FC', line: '#D9E1F2',
   input: '#FFF2CC', inputBorder: '#F4B183', muted: '#7F7F7F', total: '#DDEBF7', heat: '#F4B183',
@@ -1697,7 +1699,9 @@ function buildOrRefreshDashboard() {
       note: '="Gross " & TEXT(CFG_MONTHLY_INCOME,"#,##0") & " " & CFG_INCOME_CURRENCY & IF(C' + (R.income + 5) + '>0," + other income","") & ' +
         'IF(C' + (R.income + 6) + '>0," − other deductions","") & " / month"' },
     { c1: 3, c2: 5, label: `="SPENT  ·  " & UPPER(TEXT(${PERIOD},"mmm yyyy"))`, value: `=$C$${R.total}`, fmt: moneyFmt,
-      note: `=IF(${MONTH_NUM}=1,"vs. previous month: n/a",IFERROR("vs. previous month: "&TEXT(INDEX($C$${gt}:$N$${gt},1,${MONTH_NUM})/INDEX($C$${gt}:$N$${gt},1,${MONTH_NUM}-1)-1,"+0%;-0%;0%"),"vs. previous month: —"))` },
+      // v1.1.111: the month in course adds its pace (spent so far ÷ days gone × days in the month)
+      note: `=IF(TEXT(${PERIOD},"yyyymm")=TEXT(TODAY(),"yyyymm"),"Pace "&TEXT($C$${R.total}/DAY(TODAY())*DAY(EOMONTH(TODAY(),0)),"RD$#,##0")&"  ·  ","")&` +
+        `IF(${MONTH_NUM}=1,"vs. previous month: n/a",IFERROR("vs. previous month: "&TEXT(INDEX($C$${gt}:$N$${gt},1,${MONTH_NUM})/INDEX($C$${gt}:$N$${gt},1,${MONTH_NUM}-1)-1,"+0%;-0%;0%"),"vs. previous month: —"))` },
     { c1: 6, c2: 8, label: 'REMAINING', value: `=${NET_DOP}-$C$${R.total}`, fmt: moneyFmt,
       note: 'Net income − spending this month' },
     { c1: 9, c2: 11, label: '% OF INCOME SPENT', value: `=IFERROR($C$${R.total}/${NET_DOP},0)`, fmt: pctFmt,
@@ -1726,7 +1730,7 @@ function buildOrRefreshDashboard() {
 
   // ---- 11+ left: where the money went
   section(R.sec1, 2, 8, `="Where the money went  ·  " & TEXT(${PERIOD},"mmmm yyyy")`);
-  tableHead(R.head1, 2, ['Category', 'This month', 'Share', '', '', 'Monthly avg', 'Type']);
+  tableHead(R.head1, 2, ['Category', 'This month', 'Share', '', 'vs. avg', 'Monthly avg', 'Type']);   // v1.1.111: vs. avg
   const leftCount = n + 2;                                          // groups and categories + transfers + total
   // v1.1.70: each group's row (bold, its subtotal) before its categories; the Type column is empty on a group row,
   // so "Subtotal fixed / variable" (SUMPRODUCT over it) counts each category once
@@ -1745,6 +1749,9 @@ function buildOrRefreshDashboard() {
     [`=SPARKLINE(C${R.catFirst + i},{"charttype","bar";"max",${barMax(x.isGroup)};"color1","${x.color}"})`]));
   sheet.getRange(R.catFirst, 7, leftRows.length, 1).setFormulas(leftRows.map(x =>
     [`=IFERROR(AVERAGEIF($C$${x.g}:$N$${x.g},">0"),0)`]));
+  // v1.1.111: this month against its usual month (▲ red, ▼ green by the rules below); nothing when either is 0
+  sheet.getRange(R.catFirst, 6, leftRows.length + 1, 1).setFormulas(leftRows.map((x, i) => R.catFirst + i).concat([R.total]).map(r =>
+    [`=IF(OR(C${r}=0,G${r}=0),"",C${r}/G${r}-1)`])).setNumberFormat('"▲ "0%;"▼ "0%;0%').setFontSize(9).setHorizontalAlignment('right');
   sheet.getRange(R.catFirst, 8, leftRows.length, 1).setValues(leftRows.map(x => [x.type]));
   sheet.getRange(R.total, 2).setValue('TOTAL');
   // v1.1.70: the grid's TOTAL for the month (groups + transfers) — a SUM of this column would count each group twice
@@ -1755,7 +1762,6 @@ function buildOrRefreshDashboard() {
     if (x.isGroup && x.type !== '—') sheet.getRange(R.catFirst + i, 2, 1, 7).setFontWeight('bold').setBackground(T.soft)
       .setBorder(true, null, null, null, null, null, T.line, border.SOLID);
   });
-  sheet.getRange(R.head1, 5, leftCount + 1, 2).mergeAcross();
   sheet.getRange(R.catFirst, 3, leftCount, 1).setNumberFormat(moneyFmt);
   sheet.getRange(R.catFirst, 7, leftCount, 1).setNumberFormat(moneyFmt);
   sheet.getRange(R.catFirst, 4, leftCount, 1).setNumberFormat(pctFmt);
@@ -1793,8 +1799,11 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.cardFirst, 10, DASH_CARDSUM_ROWS, 2).mergeAcross();
   sheet.getRange(R.cardFirst, 12, DASH_CARDSUM_ROWS, 4).mergeAcross();
   stripe(R.cardFirst, 10, DASH_CARDSUM_ROWS, 6);
-  sheet.getRange(R.cardFirst, 10, DASH_CARDSUM_ROWS, 1).setFontWeight('bold').setFontSize(9).setWrap(true);
-  sheet.getRange(R.cardFirst, 12, DASH_CARDSUM_ROWS, 1).setFontSize(9).setWrap(true).setFontColor(T.navy);
+  // v1.1.111: one line each, clipped — the categories share these rows, and a wrapped card made them tall
+  sheet.getRange(R.cardFirst, 10, DASH_CARDSUM_ROWS, 1).setFontWeight('bold').setFontSize(9)
+    .setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+  sheet.getRange(R.cardFirst, 12, DASH_CARDSUM_ROWS, 1).setFontSize(9).setFontColor(T.navy)
+    .setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
   setNamedRangeSafe(ss, DASH_CARDSUM_NAME, sheet.getRange(R.cardFirst, 10, DASH_CARDSUM_ROWS, 6));
   try { refreshDashboardCards(); } catch (error) { Logger.log('Dashboard cards: ' + error); }
 
@@ -1803,13 +1812,17 @@ function buildOrRefreshDashboard() {
   const fvRows = [
     ['Fixed (this month)', `=INDEX($C$${R.gridFixed}:$N$${R.gridFixed},1,${MONTH_NUM})`],
     ['Variable (this month)', `=INDEX($C$${R.gridVar}:$N$${R.gridVar},1,${MONTH_NUM})`],
-    ['Variable — monthly average', `=IFERROR(AVERAGEIF($C$${R.gridVar}:$N$${R.gridVar},">0"),0)`]
+    ['Variable — avg month', `=IFERROR(AVERAGEIF($C$${R.gridVar}:$N$${R.gridVar},">0"),0)`]
   ];
-  sheet.getRange(R.fvFirst, 10, fvRows.length, 4).mergeAcross();
-  sheet.getRange(R.fvFirst, 14, fvRows.length, 2).mergeAcross();
+  // v1.1.111: label J:K, amount L, a bar M:O (like By bank)
+  sheet.getRange(R.fvFirst, 10, fvRows.length, 2).mergeAcross();
+  sheet.getRange(R.fvFirst, 13, fvRows.length, 3).mergeAcross();
+  const fvMax = `MAX(MAX($L$${R.fvFirst}:$L$${R.fvFirst + fvRows.length - 1}),1)`;
   fvRows.forEach(([lab, val], i) => {
-    sheet.getRange(R.fvFirst + i, 10).setValue(lab);
-    sheet.getRange(R.fvFirst + i, 14).setFormula(val).setNumberFormat(moneyFmt).setHorizontalAlignment('right');
+    const r = R.fvFirst + i;
+    sheet.getRange(r, 10).setValue(lab);
+    sheet.getRange(r, 12).setFormula(val).setNumberFormat(moneyFmt).setHorizontalAlignment('right');
+    sheet.getRange(r, 13).setFormula(`=SPARKLINE(L${r},{"charttype","bar";"max",${fvMax};"color1","${i ? T.accent : T.navy}"})`);
   });
   stripe(R.fvFirst, 10, fvRows.length, 6);
 
@@ -1860,14 +1873,23 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.monthsFirst, 5, 12, 1).setNumberFormat('+0%;-0%;0%');
   sheet.getRange(R.monthsFirst, 6, 12, 1).setFontSize(9).setHorizontalAlignment('center');
   stripe(R.monthsFirst, 2, 12, 5);
+  // v1.1.111: the month on show in the accent, the others grey — two stacked series in the hidden columns Q:R
+  sheet.getRange(R.monthsCols, DASH_CHART_COL, 1, 2).setValues([['Other months', 'Month on show']]);
+  sheet.getRange(R.monthsFirst, DASH_CHART_COL, 12, 2).setFormulas(MONTHS12.map(m => {
+    const r = R.monthsFirst + m;
+    return [`=IF(${m + 1}=${MONTH_NUM},0,C${r})`, `=IF(${m + 1}=${MONTH_NUM},C${r},0)`];
+  }));
+  sheet.hideColumns(DASH_CHART_COL, 2);
   sheet.insertChart(sheet.newChart()
     .setChartType(Charts.ChartType.COLUMN)
-    .addRange(sheet.getRange(R.monthsCols, 2, 13, 2))
+    .addRange(sheet.getRange(R.monthsCols, 2, 13, 1))
+    .addRange(sheet.getRange(R.monthsCols, DASH_CHART_COL, 13, 2))
     .setNumHeaders(1)
     .setPosition(R.monthsCols, 8, 0, 0)
     .setOption('title', 'Spending by month (DOP-equivalent)')
     .setOption('legend', { position: 'none' })
-    .setOption('colors', [T.accent])
+    .setOption('isStacked', true)
+    .setOption('colors', ['#C9D2E3', T.accent])
     .setOption('width', 700)
     .setOption('height', 270)
     .build());
@@ -1942,6 +1964,10 @@ function buildOrRefreshDashboard() {
     cf().whenTextEqualTo('Logged').setFontColor(T.good).setRanges([rng(R.monthsFirst, 6, 12, 1)]).build(),
     cf().whenTextEqualTo('No data').setFontColor(T.warn).setRanges([rng(R.monthsFirst, 6, 12, 1)]).build(),
     cf().whenTextEqualTo('Upcoming').setFontColor(T.grey).setRanges([rng(R.monthsFirst, 6, 12, 1)]).build(),
+    // v1.1.111: above its usual month red, below green; a category with nothing this month in grey
+    cf().whenNumberGreaterThan(0.1).setFontColor(T.bad).setRanges([rng(R.catFirst, 6, R.total - R.catFirst + 1, 1)]).build(),
+    cf().whenNumberLessThan(-0.1).setFontColor(T.good).setRanges([rng(R.catFirst, 6, R.total - R.catFirst + 1, 1)]).build(),
+    cf().whenFormulaSatisfied(`=$C${R.catFirst}=0`).setFontColor('#B4B4B4').setRanges([rng(R.catFirst, 2, R.total - R.catFirst, 1)]).build(),
     // v1.1.70: the categories only — a group's subtotal would turn every category pale next to it
     cf().setGradientMinpoint('#FFFFFF').setGradientMaxpoint(T.heat)
       .setRanges(groupRows.map(r => rng(r + 1, 3, lines[r - R.gridFirst].cats, 12))).build(),

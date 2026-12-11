@@ -53,9 +53,10 @@ test('"Your cards": a row per card, its days, and what it needs now — a paymen
   const rows = [{ day: '2026-12-22', bank: 'LAFISE', merchant: 'GAS EJEMPLO', category: 'Fuel & vehicle', amount: 3200, type: 'Transaction' }];
   const dues = { BDI: { cut: '2026-12-09', due: '2026-12-25', closing: 1980.4, minimum: 99.02 } };
   const out = plain(ctx.dashboardCardSummary(cards, rows, dues, [], [], '2026-12-23'));
-  assert.deepEqual(out.map(r => r[0]), ['BDI Visa Clásica\ncloses 9 · due 25', 'LAFISE Clásica Mastercard\ncloses 20 · due 12', 'BHD Mi País']);
-  assert.match(out[0][1], /^⚠ Payment due in 2 days \(Dec 25\): RD\$1,980/);
-  assert.match(out[1][1], /^Gas stations: RD\$3,200 of RD\$5,000 this cycle/);
+  // v1.1.111: one line each — the days lead what it needs now (a two-line card made the category rows beside it tall)
+  assert.deepEqual(out.map(r => r[0]), ['BDI Visa Clásica', 'LAFISE Clásica Mastercard', 'BHD Mi País']);
+  assert.match(out[0][1], /^closes 9 · due 25 {2}· {2}⚠ Payment due in 2 days \(Dec 25\): RD\$1,980/);
+  assert.match(out[1][1], /^closes 20 · due 12 {2}· {2}Gas stations: RD\$3,200 of RD\$5,000 this cycle/);
   assert.equal(out[2][1], '—');
   assert.deepEqual(plain(ctx.dashboardCardSummary([], [], {}, [], [], '2026-12-23')), [['No card set up', 'Add your cards in 📊 Tracker › Setup Wizard.']]);
 });
@@ -65,8 +66,9 @@ test('"Your cards" is written by the build and by the daily run, under its named
   h.ctx.buildOrRefreshDashboard();
   const range = mock.ss.getRangeByName('DASH_CARDSUM'), sheet = range.getSheet(), r = range.getRow(), c = range.getColumn();
   assert.equal(sheet.getName(), 'Dashboard');
-  assert.equal(sheet.getRange(r, c).getValue(), 'LAFISE Clásica Mastercard\ncloses 20 · due 12');
-  assert.equal(sheet.getRange(r + 1, c).getValue(), 'BDI Visa Clásica\ncloses 9 · due 25');
+  assert.equal(sheet.getRange(r, c).getValue(), 'LAFISE Clásica Mastercard');   // v1.1.111: one line
+  assert.equal(sheet.getRange(r + 1, c).getValue(), 'BDI Visa Clásica');
+  assert.match(String(sheet.getRange(r, c + 2).getValue()), /^closes 20 · due 12/);
   assert.equal(sheet.getRange(r + 2, c).getValue(), '');
   assert.equal(h.ctx.refreshDashboardCards(), 2);
 });

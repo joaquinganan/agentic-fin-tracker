@@ -491,7 +491,7 @@ function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey)
     const promo = activePromotions(promotions || [], todayKey, [c])[0];
     const now = due ? '⚠ ' + due.text.replace(/^\S+ card payment /, 'Payment ') : progress ? progress.text.replace(/^.*? · /, '')
       : promo ? 'Today: ' + summaryPct(promo.rate) + ' back · ' + describePromotion(promo) : '—';
-    return [c.bank + (c.name ? ' ' + c.name : '') + (days ? '\n' + days : ''), now];
+    return [c.bank + (c.name ? ' ' + c.name : ''), (days ? days + '  ·  ' : '') + now];   // v1.1.111: one line each
   });
 }
 
@@ -521,8 +521,11 @@ function refreshDashboardCards() {
   const sheet = range.getSheet(), first = range.getRow(), col = range.getColumn();
   // J:K the card · L:O what it needs now — each value in the first cell of its merge
   [[col, 0], [col + 2, 1]].forEach(([c, i]) => {
-    sheet.getRange(first, c, DASH_CARDSUM_ROWS, 1).clearContent();
+    sheet.getRange(first, c, DASH_CARDSUM_ROWS, 1).clearContent().setNote('');
     sheet.getRange(first, c, out.length, 1).setValues(out.map(r => [r[i]]));
   });
+  // v1.1.111: one line each, cut at the cell (the categories share these rows: a wrapped line made them tall) — the
+  // whole text in the cell's note
+  sheet.getRange(first, col + 2, out.length, 1).setNotes(out.map(r => [String(r[1]).length > 60 ? r[1] : '']));
   return out.length;
 }
