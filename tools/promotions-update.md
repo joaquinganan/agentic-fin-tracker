@@ -7,7 +7,11 @@ reaches anyone until a person merges the pull request**.
 ## Rules
 - Only public facts from each bank's own site. Nothing about any user: no names, cards, amounts or purchases.
 - Never push to `main`. Work on a branch `promotions/<yyyy-mm-dd>` and open one pull request, titled
-  `Promotions: <yyyy-mm-dd>`, whose description lists what was added, changed and removed, with each source.
+  `Promociones: <yyyy-mm-dd>` (texts in Spanish), whose description has: a summary per bank, what to check with care
+  (everything read from BDI's picture, anything not confirmed, any bank that failed), the steps to review and merge, and
+  each promotion added, changed or removed with its source. GitHub emails the owner about it.
+- A week with no changes: no pull request; one issue titled `Promociones: sin cambios (<yyyy-mm-dd>)` that says, per
+  bank, that its source was read or why it failed.
 - If a site fails, blocks the request or changed its layout, leave that bank's promotions as they are and say so in
   the pull request. Don't work around a block.
 - Before opening the pull request: `node --test tests/v202.test.js` must pass.
