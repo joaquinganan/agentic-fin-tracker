@@ -191,7 +191,7 @@ test('Dashboard: every formula passes the lint; KPIs and tables point at the rig
   // named ranges for every input, the helpers and Configuration
   assert.deepEqual(Object.keys(mock.ss.namedRanges).sort(), ['CFG_AFP', 'CFG_ARS', 'CFG_DEDUCTION_MODE', 'CFG_INCOME_CURRENCY',
     'CFG_ISR', 'CFG_MONTHLY_INCOME', 'CFG_OTHER_DED_DOP', 'CFG_OTHER_DED_EUR', 'CFG_OTHER_DED_USD', 'CFG_OTHER_INCOME_DOP',
-    'CFG_OTHER_INCOME_EUR', 'CFG_OTHER_INCOME_USD', 'CFG_TAX_RATE', 'DASH_CARDS', 'DASH_MONTH', 'DASH_MONTH_NUM', 'DASH_PERIOD_START',
+    'CFG_OTHER_INCOME_EUR', 'CFG_OTHER_INCOME_USD', 'CFG_TAX_RATE', 'DASH_CARDS', 'DASH_MONTH', 'DASH_MONTH_NUM', 'DASH_PERIOD_START', 'DASH_PROMOS',
     'DASH_YEAR', 'DASH_YEAR_NUM', 'RATE_COP', 'RATE_EUR', 'RATE_UPDATED', 'RATE_USD']);
   assert.equal(cell('C4'), 'Current month');
   // v1.1.95 (deliberate change): a new Dashboard starts on "Current year", not on the number of the year it was built —

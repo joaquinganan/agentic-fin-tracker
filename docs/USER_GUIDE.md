@@ -356,6 +356,12 @@ expired ones are ignored. Since v1.1.102, **BANESCO, BDI and LAFISE** promotions
 downloads a shared, reviewed list from the repository and uses only those your card qualifies for (BANESCO's exclude
 the Super Cashback, for example). Popular's and BHD's are typed by hand.
 
+**Your cards in the summaries** (v1.1.104): the daily email lists **card payments** due within 3 days (the amount from
+BDI's and BANESCO's statements; for others, the day in the Setup Wizard), how far each category is from its cycle
+**minimum** (LAFISE pays nothing below it) or which **cap** is reached, and on Mondays the week's promotions. The monthly
+email works out the **cashback left on the table** purchase by purchase and lists **recurring charges**, new ones and
+price rises marked. The Dashboard shows the week's promotions under "Which card for what".
+
 Locked statements — BDI (card and accounts) and POPULAR (account), v1.1.97: these PDFs open with your cédula. Type it once in **📊
 Tracker › Setup Wizard › 🔐 PDF Statements**. It is kept in private properties only your Google account can read, never in
 the sheet or an email; tick *Delete the saved password* and save to remove it. When it is missing or doesn't open the PDF,

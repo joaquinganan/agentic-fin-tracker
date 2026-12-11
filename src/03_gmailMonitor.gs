@@ -1920,6 +1920,12 @@ function parseBanescoCardStatement(text) {
   }
   if (out.problems.length) return out;
   out.entries = cardStatementEntries(out.cut, out.rows, 'BANESCO cashback (statement)', true);
+  // v1.1.104: what to pay and by when ("Paga antes del:" — the date may come a line later, after the card's name)
+  const payBy = flat.match(/Paga antes del:.*?(\d{1,2})\/([a-z]{3})[a-z]*\/(\d{4})/i), minimum = field('Pago m[íi]nimo');
+  if (payBy && SPANISH_MONTHS[payBy[2].toLowerCase()]) {
+    out.due = { cut: out.cut, due: payBy[3] + '-' + String(SPANISH_MONTHS[payBy[2].toLowerCase()]).padStart(2, '0') + '-' + payBy[1].padStart(2, '0'),
+      closing: closing, minimum: minimum };
+  }
   return out;
 }
 
@@ -1971,6 +1977,12 @@ function parseBDICardStatement(text) {
   if (!totals && !pending.length && !/Balance al corte:\s*0\.00\s+0\.00(?!\d)/i.test(flat)) out.problems.push('no transactions found');
   if (out.problems.length) return out;
   out.entries = cardStatementEntries(out.cut, out.rows, 'BDI cashback (statement)', true);
+  // v1.1.104: what to pay (pesos) and by when
+  const payBy = flat.match(/Fecha L[íi]mite de Pago:\s*(\d{2})\/(\d{2})\/(\d{4})/i);
+  const closing = flat.match(/Balance al corte:\s*(-?[\d,]+\.\d{2})/i), minimum = flat.match(/Pago m[íi]nimo:\s*([\d,]+\.\d{2})/i);
+  if (payBy && closing) {
+    out.due = { cut: out.cut, due: payBy[3] + '-' + payBy[2] + '-' + payBy[1], closing: num(closing[1]), minimum: minimum ? num(minimum[1]) : null };
+  }
   return out;
 }
 
@@ -2107,6 +2119,7 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
       snippet: subject + ' · ' + parsed.rows.length + ' row(s) read' };
   }
   const baseMessageId = message.getId();
+  if (parsed.due) rememberCardDue(bank, parsed.due);   // v1.1.104: for the daily summary's card payments
   if (parsed.entries) {   // v1.1.72: a card statement — the rows already saved from their alerts are left out when saved
     const items = parsed.entries.map(x => {
       let category = findCustomRuleOverride(x.merchant, rawCustomRules);

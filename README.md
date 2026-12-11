@@ -130,6 +130,7 @@ src/                  Apps Script sources (bound to the spreadsheet) + appsscrip
   10_ibkr.gs          Interactive Brokers: Flex Web Service connection (Connect IBKR)
   12_pdfDecrypt.gs    opens password-protected statement PDFs
   13_promotions.gs    the banks' promotions (Promotions sheet) for the daily summary
+  14_rewards.gs       card program rules: cycle progress, payments due, missed cashback, recurring charges
 dist/FinancialTracker.gs   the seven files as ONE file — what you paste (generated: npm run bundle)
 tools/bundle.js       builds and checks dist/
 tests/                automated test framework (see below)

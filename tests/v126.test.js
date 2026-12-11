@@ -95,7 +95,8 @@ test('monthly: totals, comparisons, subscriptions, missed cashback, year to date
   const texts = m.recommendations.map(r => r.text).join(' | ');
   assert.match(texts, /Spending was up \d+% vs\. July, mostly Ride apps & taxis/);
   assert.match(texts, /2 subscription\(s\) cost RD\$1,320 this month — about RD\$15,840 a year/);
-  assert.match(texts, /RD\$100 in cashback was left on the table — e\.g\. pharmacies paid with POPULAR/);
+  // v1.1.104: worded per purchase (each purchase against the best of your cards that day)
+  assert.match(texts, /About RD\$100 more cashback with the best of your cards in each purchase — the biggest: FARMA VALUE FD05 \(RD\$2,000 on POPULAR\)/);
   assert.match(texts, /1 transfer\(s\) have no category/);
 });
 

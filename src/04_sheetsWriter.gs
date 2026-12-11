@@ -1360,7 +1360,8 @@ function resolveCards(cards) {
       cashback: p ? p.cashback : (Number(c.cashback) > 0 ? Number(c.cashback) / 100 : 0),
       closeDay: Number(c.closeDay) || null,
       dueDay: Number(c.dueDay) || null,
-      note: p ? p.note : ''
+      note: p ? p.note : '',
+      product: c.product   // v1.1.104: its program's rules (CARD_PROGRAM_RULES)
     };
   });
 }
@@ -1679,7 +1680,10 @@ function buildOrRefreshDashboard() {
   R.mxHead = R.cardsHint + 2; R.mxCols = R.mxHead + 1; R.mxFirst = R.mxCols + 1;
   R.mxLast = R.mxFirst + mx.rows.length - 1;
   R.notesFirst = R.mxLast + 2; R.notesLast = R.notesFirst + mx.notes.length - 1;
-  ensureRowCapacity(sheet, R.notesLast + 2);
+  // v1.1.104: promotions of your cards this week (14_rewards.gs), rewritten by every daily run
+  R.promosHead = R.notesLast + 2; R.promosCols = R.promosHead + 1; R.promosFirst = R.promosCols + 1;
+  R.promosLast = R.promosFirst + DASH_PROMOS_ROWS - 1;
+  ensureRowCapacity(sheet, R.promosLast + 2);
 
   const USD = '$K$4', EUR = '$M$4', COP = '$O$4', MONTH_NUM = '$C$3', PERIOD = '$D$3', NET_DOP = `$N$${R.netDop}`;
   const fxSum = criteria => [['DOP', null], ['USD', USD], ['EUR', EUR], ['COP', COP]]
@@ -2037,6 +2041,19 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.notesFirst, 2, mx.notes.length, 14).setWrap(true).setFontSize(8)
     .setFontStyle('italic').setFontColor(T.muted);
   sheet.setRowHeights(R.notesFirst, mx.notes.length, 32);
+
+  // ---- promotions this week (v1.1.104): B card · C:F promotion · G % · H:I days · J until · K:O terms
+  section(R.promosHead, 2, 15, '🏷️  Promotions of your cards this week (BANESCO, BDI and LAFISE by themselves; others in 🏷️ Promotions)');
+  sheet.getRange(R.promosCols, 2, 1, 14).setValues([['Card', 'Promotion', '', '', '', '% back', 'Days', '', 'Until', 'Terms', '', '', '', '']])
+    .setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
+    .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
+  [[3, 4], [8, 2], [11, 5]].forEach(([c, w]) => sheet.getRange(R.promosCols, c, DASH_PROMOS_ROWS + 1, w).mergeAcross());
+  stripe(R.promosFirst, 2, DASH_PROMOS_ROWS, 14);
+  sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14).setFontSize(9);
+  sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 1).setFontWeight('bold');
+  sheet.getRange(R.promosFirst, 11, DASH_PROMOS_ROWS, 1).setFontColor(T.muted);
+  setNamedRangeSafe(ss, DASH_PROMOS_NAME, sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14));
+  try { refreshDashboardPromotions(); } catch (error) { Logger.log('Dashboard promotions: ' + error); }
 
   // ---- conditional formatting (replaces every rule on the sheet)
   const cf = () => SpreadsheetApp.newConditionalFormatRule();

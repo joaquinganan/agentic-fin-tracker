@@ -2,6 +2,29 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.104 (Dec 11, 2026) — card rewards in the summaries; promotions on the Dashboard
+- **Requested:** make the summaries more useful. New file `14_rewards.gs`: each card program's terms as rules the
+  summaries compute with (`CARD_PROGRAM_RULES`: LAFISE 10/10 Clásica and Gold, BANESCO SuperCashBack, BHD Mi País, QIK).
+- **Daily — card payments due** (first, after the total): from the card statement when one was read (BDI and BANESCO
+  give the balance, the minimum and the date; kept in the script properties), until card payments since its cut cover
+  it; otherwise from the payment day in the Setup Wizard. Three days ahead.
+- **Daily — card rewards this cycle:** how far each rule is from its minimum (LAFISE pays nothing below it) and which
+  caps are reached, for the billing cycle that ends on the card's statement day. A bank with two of your cards is left
+  out (alerts don't say which card).
+- **Daily — Mondays:** the week's promotions of your cards, with their days, in place of today's.
+- **Daily — shorter:** "Last 7 days" with no spending, "Transfers to review" with nothing open and "Card & cashback
+  tips" with none are left out.
+- **Monthly — cashback left on the table:** each purchase against the best of your cards that day (a program's rule,
+  its minimum reached in the month, or a promotion), instead of three fixed rules; the biggest named.
+- **Monthly — recurring charges:** one charge a month from the same merchant at a similar amount, in any category; new
+  ones and price changes go to the recommendations.
+- **Dashboard — "Promotions of your cards this week"** under "Which card for what", rewritten by every daily run.
+  "Which card for what" itself is still written by hand for LAFISE, BANESCO and BHD.
+- Approximations, said in the code: banks pay by MCC, which alerts don't carry (rules match the tracker's category or
+  the merchant's name), and one category can hold two of a program's (LAFISE restaurants and fast food).
+- Tests: `tests/v204.test.js`; v126 (the new wording of the missed cashback), v127, v178 and the integration test (a
+  new named range) updated on purpose.
+
 ### v1.1.103 (Dec 11, 2026) — today's promotions grouped by card
 - **Requested:** in the daily summary, "Promotions today" lists the promotions under each of your cards, the card with
   the best one first. A line no longer names the days of the week (the list is today's) and the shared list's titles

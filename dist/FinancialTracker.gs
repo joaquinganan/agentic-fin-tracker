@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.103 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.104 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.103"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.104"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -1162,6 +1162,7 @@ function runGmailMonitorCore(search, config, opts) {
         const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
         if (sheet) styleUnrecognizedSheet(sheet);
       }],
+      ["promotions", () => { Logger.log('Dashboard promotions: ' + refreshDashboardPromotions() + ' row(s)'); }],   // v1.1.104
       ["sheet order", () => ensureSheetOrder()],
       ["open Dashboard", () => {
         const dashboardSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName("Dashboard");
@@ -4265,6 +4266,12 @@ function parseBanescoCardStatement(text) {
   }
   if (out.problems.length) return out;
   out.entries = cardStatementEntries(out.cut, out.rows, 'BANESCO cashback (statement)', true);
+  // v1.1.104: what to pay and by when ("Paga antes del:" — the date may come a line later, after the card's name)
+  const payBy = flat.match(/Paga antes del:.*?(\d{1,2})\/([a-z]{3})[a-z]*\/(\d{4})/i), minimum = field('Pago m[íi]nimo');
+  if (payBy && SPANISH_MONTHS[payBy[2].toLowerCase()]) {
+    out.due = { cut: out.cut, due: payBy[3] + '-' + String(SPANISH_MONTHS[payBy[2].toLowerCase()]).padStart(2, '0') + '-' + payBy[1].padStart(2, '0'),
+      closing: closing, minimum: minimum };
+  }
   return out;
 }
 
@@ -4316,6 +4323,12 @@ function parseBDICardStatement(text) {
   if (!totals && !pending.length && !/Balance al corte:\s*0\.00\s+0\.00(?!\d)/i.test(flat)) out.problems.push('no transactions found');
   if (out.problems.length) return out;
   out.entries = cardStatementEntries(out.cut, out.rows, 'BDI cashback (statement)', true);
+  // v1.1.104: what to pay (pesos) and by when
+  const payBy = flat.match(/Fecha L[íi]mite de Pago:\s*(\d{2})\/(\d{2})\/(\d{4})/i);
+  const closing = flat.match(/Balance al corte:\s*(-?[\d,]+\.\d{2})/i), minimum = flat.match(/Pago m[íi]nimo:\s*([\d,]+\.\d{2})/i);
+  if (payBy && closing) {
+    out.due = { cut: out.cut, due: payBy[3] + '-' + payBy[2] + '-' + payBy[1], closing: num(closing[1]), minimum: minimum ? num(minimum[1]) : null };
+  }
   return out;
 }
 
@@ -4452,6 +4465,7 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
       snippet: subject + ' · ' + parsed.rows.length + ' row(s) read' };
   }
   const baseMessageId = message.getId();
+  if (parsed.due) rememberCardDue(bank, parsed.due);   // v1.1.104: for the daily summary's card payments
   if (parsed.entries) {   // v1.1.72: a card statement — the rows already saved from their alerts are left out when saved
     const items = parsed.entries.map(x => {
       let category = findCustomRuleOverride(x.merchant, rawCustomRules);
@@ -6417,7 +6431,8 @@ function resolveCards(cards) {
       cashback: p ? p.cashback : (Number(c.cashback) > 0 ? Number(c.cashback) / 100 : 0),
       closeDay: Number(c.closeDay) || null,
       dueDay: Number(c.dueDay) || null,
-      note: p ? p.note : ''
+      note: p ? p.note : '',
+      product: c.product   // v1.1.104: its program's rules (CARD_PROGRAM_RULES)
     };
   });
 }
@@ -6736,7 +6751,10 @@ function buildOrRefreshDashboard() {
   R.mxHead = R.cardsHint + 2; R.mxCols = R.mxHead + 1; R.mxFirst = R.mxCols + 1;
   R.mxLast = R.mxFirst + mx.rows.length - 1;
   R.notesFirst = R.mxLast + 2; R.notesLast = R.notesFirst + mx.notes.length - 1;
-  ensureRowCapacity(sheet, R.notesLast + 2);
+  // v1.1.104: promotions of your cards this week (14_rewards.gs), rewritten by every daily run
+  R.promosHead = R.notesLast + 2; R.promosCols = R.promosHead + 1; R.promosFirst = R.promosCols + 1;
+  R.promosLast = R.promosFirst + DASH_PROMOS_ROWS - 1;
+  ensureRowCapacity(sheet, R.promosLast + 2);
 
   const USD = '$K$4', EUR = '$M$4', COP = '$O$4', MONTH_NUM = '$C$3', PERIOD = '$D$3', NET_DOP = `$N$${R.netDop}`;
   const fxSum = criteria => [['DOP', null], ['USD', USD], ['EUR', EUR], ['COP', COP]]
@@ -7094,6 +7112,19 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.notesFirst, 2, mx.notes.length, 14).setWrap(true).setFontSize(8)
     .setFontStyle('italic').setFontColor(T.muted);
   sheet.setRowHeights(R.notesFirst, mx.notes.length, 32);
+
+  // ---- promotions this week (v1.1.104): B card · C:F promotion · G % · H:I days · J until · K:O terms
+  section(R.promosHead, 2, 15, '🏷️  Promotions of your cards this week (BANESCO, BDI and LAFISE by themselves; others in 🏷️ Promotions)');
+  sheet.getRange(R.promosCols, 2, 1, 14).setValues([['Card', 'Promotion', '', '', '', '% back', 'Days', '', 'Until', 'Terms', '', '', '', '']])
+    .setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
+    .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
+  [[3, 4], [8, 2], [11, 5]].forEach(([c, w]) => sheet.getRange(R.promosCols, c, DASH_PROMOS_ROWS + 1, w).mergeAcross());
+  stripe(R.promosFirst, 2, DASH_PROMOS_ROWS, 14);
+  sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14).setFontSize(9);
+  sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 1).setFontWeight('bold');
+  sheet.getRange(R.promosFirst, 11, DASH_PROMOS_ROWS, 1).setFontColor(T.muted);
+  setNamedRangeSafe(ss, DASH_PROMOS_NAME, sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14));
+  try { refreshDashboardPromotions(); } catch (error) { Logger.log('Dashboard promotions: ' + error); }
 
   // ---- conditional formatting (replaces every rule on the sheet)
   const cf = () => SpreadsheetApp.newConditionalFormatRule();
@@ -7698,6 +7729,7 @@ function computeDailySummary(values, opts) {
   const weekStartKey = shiftKey(-6);          // v1.1.26: last 7 days incl. yesterday
   const dayTotals = {};
   const dayToDayTotals = {};                  // v1.1.64: day-to-day spending per day, for the typical day
+  const rewardRows = [], rewardsFrom = shiftKey(-62);   // v1.1.104
 
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
@@ -7711,6 +7743,8 @@ function computeDailySummary(values, opts) {
     const open = type === 'Transfer' && cat === '';
     const month = key.slice(0, 7);
     const item = { merchant: String(r[TX_COL.MERCHANT] || ''), bank: String(r[TX_COL.BANK] || ''), category: cat, amount: amt, type: type };
+    // v1.1.104: the last ~2 months, for the billing cycle's progress and the card payments
+    if (key >= rewardsFrom && key <= dayKey) rewardRows.push(Object.assign({ day: key }, item));
 
     if (spend && (s.firstKey === null || key < s.firstKey)) s.firstKey = key;
     // v1.1.80: money received toward a category (negative: a roommate's share, a split part) still reduces the month,
@@ -7800,6 +7834,12 @@ function computeDailySummary(values, opts) {
   const promo = promotionSummary(opts.promotions || [], normalizeDateForCompare(today), dayKey, s.items, opts.cards || []);
   s.promotionsToday = promo.today;
   promo.tips.forEach(t => { if (!s.tips.some(x => x.text.indexOf(t.text.split(' (')[0] + ' (') === 0)) s.tips.push(t); });
+  // v1.1.104: the billing cycle's minimums and caps, the card payments coming up, and on Mondays the week's promotions
+  const todayKey = normalizeDateForCompare(today);
+  s.progress = cycleProgress(rewardRows, opts.cards || [], dayKey);
+  s.dues = dueNotices(opts.cards || [], opts.cardDues || {}, rewardRows.filter(r => r.type === 'Card Payment').map(r => ({ day: r.day, bank: r.bank,
+    amount: Math.abs(r.amount) })).concat(opts.extraPayments || []), todayKey);
+  s.weekPromotions = today.getDay() === 1 ? weekPromotions(opts.promotions || [], todayKey, opts.cards || []) : [];
   return s;
 }
 
@@ -8151,6 +8191,12 @@ function buildDailySummaryEmail(s, opts) {
     if (receivedText) T.push('Received toward your spending yesterday: ' + summaryMoney(s.received) + ' (' + s.receivedCategories.join(', ') + ')');
   }
 
+  // ---- v1.1.104: card payments due in the next days (always: missing one costs interest)
+  if ((s.dues || []).length) {
+    rows.push(ekSection('Card payments due', ekNotes(s.dues)));
+    T.push('', 'Card payments due:', ...s.dues.map(x => '  • ' + x.text));
+  }
+
   // ---- month KPIs + pace
   if (sec.vsAverage) {
     const tiles = [{ label: 'This month', value: summaryMoneyShort(s.mtd),
@@ -8176,7 +8222,7 @@ function buildDailySummaryEmail(s, opts) {
 
   // ---- last 7 days + purchases
   if (sec.totals) {
-    rows.push(ekSection('Last 7 days', ekColumns(s.last7.map((x, i) => ({
+    if (s.last7.some(x => x.amount > 0)) rows.push(ekSection('Last 7 days', ekColumns(s.last7.map((x, i) => ({
       label: SUMMARY_DAYS[x.date.getDay()], sub: x.amount ? summaryMoneyShort(x.amount) : '·',
       value: Math.max(0, x.amount), highlight: i === s.last7.length - 1 })))));
     if (s.items.length) {
@@ -8204,7 +8250,7 @@ function buildDailySummaryEmail(s, opts) {
   }
 
   // ---- transfers to review
-  if (sec.transfers) {
+  if (sec.transfers && (s.openTransfers.length || s.mtdOpenCount)) {   // v1.1.104: nothing to review, no section
     let inner;
     if (s.openTransfers.length) {
       inner = ekList(s.openTransfers.map(t => ({ title: t.merchant, meta: t.bank + ' · no category', right: summaryMoney(t.amount) })));
@@ -8225,6 +8271,20 @@ function buildDailySummaryEmail(s, opts) {
     T.push('', 'Recommendations:', ...recs.map(r => '  • ' + r.text));
   }
   if (sec.cashback) {
+    // v1.1.104: on Mondays, the week's promotions (with their days) in place of today's
+    if ((s.weekPromotions || []).length) {
+      const groups = [];
+      s.weekPromotions.slice(0, PROMO_SUMMARY_MAX * 2).forEach(w => {
+        let g = groups.find(x => x.card === w.card);
+        if (!g) groups.push(g = { card: w.card, items: [] });
+        g.items.push(summaryPct(w.promo.rate) + ' back · ' + describePromotion(w.promo) + ' · ' + w.days);
+      });
+      s.promotionsToday = [];
+      rows.push(ekSection('Promotions this week', groups.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy +
+        ';margin:4px 0 6px">💳 ' + summaryEscape(g.card) + '</div>' + ekNotes(g.items.map(t => ({ tone: 'good', text: t })))).join('')));
+      T.push('', 'Promotions this week:');
+      groups.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
+    }
     if ((s.promotionsToday || []).length) {   // v1.1.101
       // v1.1.103: one group per card
       rows.push(ekSection('Promotions today', s.promotionsToday.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy +
@@ -8232,10 +8292,14 @@ function buildDailySummaryEmail(s, opts) {
       T.push('', 'Promotions today:');
       s.promotionsToday.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
     }
-    rows.push(ekSection('Card & cashback tips', s.tips.length
-      ? ekNotes(s.tips.map(t => ({ tone: 'info', text: t.text })))
-      : '<div style="font-size:14px;color:' + EK.muted + '">No card tips for yesterday.</div>'));
-    T.push('', 'Card tips:', ...(s.tips.length ? s.tips.map(t => '  • ' + t.text) : ['  • none']));
+    if ((s.progress || []).length) {   // v1.1.104: this billing cycle's minimums and caps
+      rows.push(ekSection('Card rewards this cycle', ekNotes(s.progress)));
+      T.push('', 'Card rewards this cycle:', ...s.progress.map(x => '  • ' + x.text));
+    }
+    if (s.tips.length) {   // v1.1.104: no tips, no section
+      rows.push(ekSection('Card & cashback tips', ekNotes(s.tips.map(t => ({ tone: 'info', text: t.text })))));
+      T.push('', 'Card tips:', ...s.tips.map(t => '  • ' + t.text));
+    }
   }
 
   // ---- investments (v1.1.32)
@@ -8347,7 +8411,8 @@ function readDashboardRates(ss) {
 function readDashboardCards(ss) {
   const config = getConfig();
   if (config && Array.isArray(config.cards)) {
-    return resolveCards(config.cards).map(c => ({ bank: c.bank, rate: c.cashback, name: c.name }));
+    return resolveCards(config.cards).map(c => ({ bank: c.bank, rate: c.cashback, name: c.name, product: c.product,   // v1.1.104
+      closeDay: c.closeDay, dueDay: c.dueDay }));
   }
   const r = ss.getRangeByName('DASH_CARDS');
   if (!r) return [];
@@ -8448,6 +8513,7 @@ function deliverDailySummary(now) {
       today: now || new Date(), rates: rates, netIncomeDop: computeNetIncomeDop(config, rates), cards: readDashboardCards(ss),
       lastRun: readLastRun(), now: now || new Date(), investments: investments,
       promotions: (() => { try { return allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); return []; } })(),   // v1.1.101-102
+      cardDues: readCardDues(),   // v1.1.104
       ibkrToken: ibkrTokenWarning(now || new Date()),   // v1.1.89
       notSent: summaryNotSentNotice(previous, now || new Date())   // v1.1.90
     });
@@ -8530,9 +8596,6 @@ function computeMonthlySummary(values, opts) {
   const usualKeys = [1, 2, 3].map(k => monthKeyOf(new Date(month.getFullYear(), month.getMonth() - k, 1, 12)));
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
-  const cardRate = {}, cardName = {};
-  // v1.1.78: with several cards from one bank, the one with the best rate
-  (opts.cards || []).forEach(c => { if (c.rate > (cardRate[c.bank] || 0)) { cardRate[c.bank] = c.rate; cardName[c.bank] = c.name || ''; } });
 
   const m = {
     month: month, monthKey: monthKey, prevMonth: prevMonth, daysInMonth: daysInMonth,
@@ -8542,9 +8605,10 @@ function computeMonthlySummary(values, opts) {
     prevSubs: {}, prevByCategory: {}, usualCatSums: {}, monthTotals: {},
     fixed: 0, variable: 0, transfersOut: 0, transfersCount: 0, openCount: 0, openTotal: 0,
     placeholders: 0, unmatchedReversals: 0, purchases: 0, biggest: null,
-    missed: { total: 0, byRule: {} }
+    missed: { total: 0 }
   };
 
+  const monthRows = [], recentRows = [];   // v1.1.104: for the cashback left on the table and the recurring charges
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
     if (!r[TX_COL.DATE]) continue;
@@ -8576,17 +8640,7 @@ function computeMonthlySummary(values, opts) {
           const sg = m.subs[merchant] || (m.subs[merchant] = { merchant: merchant, total: 0, count: 0 });
           sg.total += amt; sg.count++;
         }
-        // cashback left on the table: a purchase whose best card (per the terms) is one you have, paid with another
-        if (type === 'Transaction' && amt > 0) {
-          const rule = CARD_TIP_RULES.find(x => x.test.test(normalizeKeyword(merchant)));
-          if (rule && cardRate[rule.bank] && bank !== rule.bank) {
-            const k = rule.label + '|' + bank + '|' + rule.bank;
-            const e = m.missed.byRule[k] || (m.missed.byRule[k] = { label: rule.label, paidWith: bank,
-              best: rule.bank + (cardName[rule.bank] ? ' ' + cardName[rule.bank] : ''), spent: 0, cashback: 0 });
-            e.spent += amt; e.cashback += amt * cardRate[rule.bank];
-            m.missed.total += amt * cardRate[rule.bank];
-          }
-        }
+        monthRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });   // v1.1.104
       }
       if (type === 'Transfer' && !isReservedCategory(cat)) { m.transfersOut += amt; m.transfersCount++; }
       if (type === 'Transfer' && cat === '') { m.openCount++; m.openTotal += amt; }
@@ -8598,6 +8652,7 @@ function computeMonthlySummary(values, opts) {
       if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) m.prevSubs[merchant] = true;
     }
     if (spend && usualKeys.indexOf(mk) !== -1) m.usualCatSums[cat] = (m.usualCatSums[cat] || 0) + amt;
+    if (spend && (mk === monthKey || usualKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });
   }
 
   // comparisons
@@ -8621,7 +8676,11 @@ function computeMonthlySummary(values, opts) {
     .sort((a, b) => b.total - a.total);
   m.subscriptionsTotal = m.subscriptions.reduce((a, x) => a + x.total, 0);
   m.banks = Object.keys(m.byBank).map(b => ({ bank: b, amount: m.byBank[b] })).sort((a, b) => b.amount - a.amount);
-  m.missedList = Object.keys(m.missed.byRule).map(k => m.missed.byRule[k]).sort((a, b) => b.cashback - a.cashback);
+  // v1.1.104: each purchase against the best of your cards that day — its program's rules and the day's promotions
+  const missed = missedCashback(monthRows, opts.cards || [], opts.promotions || []);
+  m.missed = { total: missed.total };
+  m.missedList = missed.list;
+  m.recurring = recurringCharges(recentRows, monthKey);
 
   // year to date (same year, up to this month)
   const year = String(month.getFullYear());
@@ -8665,8 +8724,14 @@ function monthlyRecommendations(m) {
   }
   if (m.missed.total >= 50) {
     const top = m.missedList[0];
-    out.push({ tone: 'info', text: 'About ' + summaryMoney(m.missed.total) + ' in cashback was left on the table — e.g. ' +
-      top.label.toLowerCase() + ' paid with ' + top.paidWith + ' (' + summaryMoney(top.spent) + ') would earn with your ' + top.best + ' card.' });
+    out.push({ tone: 'info', text: 'About ' + summaryMoney(m.missed.total) + ' more cashback with the best of your cards in each purchase — ' +
+      'the biggest: ' + top.label + ' (' + summaryMoney(top.spent) + ' on ' + top.paidWith + '), ' + summaryMoney(top.cashback) + ' more with your ' + top.best + '.' });
+  }
+  // v1.1.104: a repeating charge that is new or changed price
+  const changed = (m.recurring || []).filter(x => x.change || x.isNew);
+  if (changed.length) {
+    out.push({ tone: 'warn', text: changed.slice(0, 3).map(x => x.merchant + (x.isNew ? ': new, ' + summaryMoney(x.amount) + ' a month' :
+      ': ' + summaryMoney(x.previous) + ' → ' + summaryMoney(x.amount))).join('; ') + '. Check that each is still worth it.' });
   }
   if (m.openCount) {
     out.push({ tone: 'note', text: m.openCount + ' transfer(s) have no category (' + summaryMoney(m.openTotal) +
@@ -8781,6 +8846,17 @@ function buildMonthlySummaryEmail(m, opts) {
     T.push('', 'Subscriptions: ' + summaryMoney(m.subscriptionsTotal) + ' (' + m.subscriptions.map(x => x.merchant).join(', ') + ')');
   }
 
+  // v1.1.104: charges that repeat every month (any category), new ones and price changes marked
+  if ((m.recurring || []).length) {
+    const yearly = m.recurring.reduce((a, x) => a + x.amount, 0) * 12;
+    rows.push(ekSection('Recurring charges', ekList(m.recurring.slice(0, 10).map(x => ({ title: x.merchant,
+      meta: x.isNew ? 'new since last month' : x.change ? 'was ' + summaryMoney(x.previous) : 'every month',
+      right: summaryMoney(x.amount), rightTone: x.isNew || x.change > 0 ? 'bad' : null }))) +
+      '<div style="font-size:12px;color:' + EK.muted + ';padding-top:6px">≈ ' + summaryEscape(summaryMoney(yearly)) + ' a year.</div>'));
+    T.push('', 'Recurring charges: ' + m.recurring.map(x => x.merchant + ' ' + summaryMoney(x.amount) + (x.isNew ? ' (new)' : x.change ? ' (was ' +
+      summaryMoney(x.previous) + ')' : '')).join(', '));
+  }
+
   // banks + cashback left on the table
   if (m.banks.length) {
     const maxBank = Math.max.apply(null, m.banks.map(b => b.amount).concat([1]));
@@ -8788,7 +8864,7 @@ function buildMonthlySummaryEmail(m, opts) {
     if (m.missedList.length) {
       bankHtml += '<div style="height:6px;font-size:0">&nbsp;</div>' + ekNotes(m.missedList.slice(0, 3).map(e => ({ tone: 'info',
         text: e.label + ' paid with ' + e.paidWith + ' (' + summaryMoney(e.spent) + '): about ' + summaryMoney(e.cashback) +
-          ' back with your ' + e.best + ' card.' })));
+          ' more with your ' + e.best + '.' })));
     }
     rows.push(ekSection('By bank', bankHtml));
   }
@@ -8876,7 +8952,8 @@ function deliverMonthlySummary(now) {
   } catch (error) { Logger.log('Investments brief: ' + error); }
   const summary = computeMonthlySummary(values, {
     today: ref, rates: rates, netIncomeDop: computeNetIncomeDop(config, rates),
-    cards: readDashboardCards(ss), lastRun: readLastRun(), now: ref, investments: investments
+    cards: readDashboardCards(ss), lastRun: readLastRun(), now: ref, investments: investments,
+    promotions: (() => { try { return allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); return []; } })()   // v1.1.104
   });
   const mail = buildMonthlySummaryEmail(summary, { sheetName: ss.getName(), links: summaryLinks(ss) });
   const to = config.notifyEmail || config.email;
@@ -13261,4 +13338,289 @@ function openPromotions() {
   const problems = parsePromotionRows(sheet.getDataRange().getValues()).problems;
   if (problems.length) safeAlert('🏷️ Some promotions are not read:\n\n' + problems.slice(0, 10).join('\n'));
   return sheet;
+}
+
+// ====================================================================================================
+// 14_rewards.gs
+// ====================================================================================================
+
+/**
+ * CARD REWARDS IN THE SUMMARIES — v1.1.104
+ *
+ * What each card program pays, as rules the summaries can compute with (the Dashboard's "Which card for what" is the
+ * same terms written for people): how far this billing cycle is from a minimum or a cap, the card payments coming up,
+ * the cashback a month left on the table, and the charges that repeat every month.
+ *
+ * Approximations, said where they show: the banks pay by the merchant's MCC, which alerts don't carry, so a rule
+ * matches the tracker's category or the merchant's name; one tracker category can hold two of a program's (LAFISE
+ * pays fast food from RD$2,000 and restaurants from RD$5,000: here "Restaurants & cafés" takes the higher minimum); and
+ * purchases are told apart by bank, not by card, so a bank with two of your cards is left out of the cycle's progress.
+ */
+
+/** Program rules by card product (CARD_PRODUCTS). A rule: categories or merchants (or all: '*'), rate, and the
+ *  minimum spend of the billing cycle below which that rule pays nothing (LAFISE 10/10), and its cap per cycle. */
+const CARD_PROGRAM_RULES = {
+  LAFISE_CLASICA: [
+    { label: 'Restaurants & cafés', categories: ['Restaurants & cafés'], rate: 0.10, min: 5000, cap: 1000, note: 'fast food from RD$2,000' },
+    { label: 'Fuel & vehicle', categories: ['Fuel & vehicle'], rate: 0.10, min: 5000, cap: 1000 },
+    { label: 'Phone & internet', categories: ['Phone & internet'], rate: 0.10, min: 3000, cap: 1000 },
+    { label: 'Ride apps & taxis', categories: ['Ride apps & taxis'], rate: 0.10, min: 3000, cap: 500 },
+    { label: 'Personal care', categories: ['Personal care'], rate: 0.10, min: 1500, cap: 500 },
+    { label: 'Gym', categories: ['Gym'], rate: 0.10, min: 1500, cap: 500 },
+    { label: 'Subscriptions', categories: ['Subscriptions'], rate: 0.10, min: 600, cap: 500, note: 'US$10 minimum' },
+    { label: 'Cinema', merchants: ['CINE', 'CINEMA', 'CINEMAS'], rate: 0.10, min: 1000, cap: 500 }
+  ],
+  LAFISE_VISA_GOLD: [
+    { label: 'Groceries', categories: ['Groceries'], rate: 0.10, min: 10000, cap: 4000 },
+    { label: 'Restaurants & cafés', categories: ['Restaurants & cafés'], rate: 0.10, min: 3000, cap: 1000 },
+    { label: 'Fuel & vehicle', categories: ['Fuel & vehicle'], rate: 0.10, min: 5000, cap: 1000 },
+    { label: 'Phone & internet', categories: ['Phone & internet'], rate: 0.10, min: 1500, cap: 500 },
+    { label: 'Amazon', merchants: ['AMAZON'], rate: 0.10, min: 6000, cap: 1000, note: 'US$100 minimum' },
+    { label: 'Insurance', categories: ['Insurance'], rate: 0.10, min: 1500, cap: 500 },
+    { label: 'Personal care', categories: ['Personal care'], rate: 0.10, min: 500, cap: 500 },
+    { label: 'Subscriptions', categories: ['Subscriptions'], rate: 0.10, min: 500, cap: 500 },
+    { label: 'Cinema', merchants: ['CINE', 'CINEMA', 'CINEMAS'], rate: 0.10, min: 1000, cap: 500 }
+  ],
+  BANESCO_SUPERCASHBACK: [
+    { label: 'Groceries', categories: ['Groceries'], rate: 0.07, cap: 5000 },
+    { label: 'Utilities', categories: ['Utilities'], rate: 0.07, cap: 2000 },
+    { label: 'Personal care', categories: ['Personal care'], rate: 0.07, cap: 1000 }
+  ],
+  BHD_MIPAIS: [
+    { label: 'Ferretería Listo', merchants: ['FERRETERIA LISTO'], rate: 0.08 },
+    { label: 'Tiendas Corripio', merchants: ['CORRIPIO'], rate: 0.06 },
+    { label: 'Health & pharmacy', categories: ['Health & pharmacy'], rate: 0.05 },
+    { label: 'Restaurants & cafés', categories: ['Restaurants & cafés'], rate: 0.05 }
+  ],
+  QIK_MASTERCARD: [{ label: 'Everything', categories: ['*'], rate: 0.01 }]
+};
+const REWARDS_PROGRESS_MAX = 4;
+const CARD_DUE_PROPERTY = 'CARD_STATEMENT_DUE';
+const CARD_DUE_NOTICE_DAYS = 3;
+
+/** A card's rules: its program's; for an "other" card, one rule for everything at the rate typed; for a card with no
+ *  product (an older Dashboard's card table), its rate where the daily tips use it (CARD_TIP_RULES), as before. */
+function cardRules(card) {
+  if (card.product && CARD_PROGRAM_RULES[card.product]) return CARD_PROGRAM_RULES[card.product];
+  if (!(card.rate > 0)) return [];
+  if (card.product) return [{ label: 'Everything', categories: ['*'], rate: card.rate }];
+  return CARD_TIP_RULES.filter(r => r.bank === card.bank).map(r => ({ label: r.label, test: r.test, rate: card.rate }));
+}
+
+function ruleCovers(rule, item) {
+  const text = normalizeKeyword(item.merchant);
+  return (rule.test && rule.test.test(text)) || (rule.merchants || []).some(m => keywordMatches(text, m)) ||
+    (rule.categories || []).some(c => c === '*' ? isSpendingCategory(item.category) : c === item.category);
+}
+
+/** The rule of a card that pays most for a purchase, or null. Merchant rules first (they are more specific). */
+function bestCardRule(card, item) {
+  const rules = cardRules(card).filter(r => ruleCovers(r, item));
+  return rules.sort((a, b) => (b.merchants ? 1 : 0) - (a.merchants ? 1 : 0) || b.rate - a.rate)[0] || null;
+}
+
+const rewardsDayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const rewardsDaysIn = (y, m) => new Date(y, m + 1, 0).getDate();   // m: 0-11
+
+/** The billing cycle that contains `dayKey` for a card that closes on `closeDay` → { start, end } ("yyyy-mm-dd"). Pure. */
+function billingCycle(dayKey, closeDay) {
+  const y = Number(dayKey.slice(0, 4)), m = Number(dayKey.slice(5, 7)) - 1, d = Number(dayKey.slice(8, 10));
+  const closeIn = (yy, mm) => new Date(yy, mm, Math.min(closeDay, rewardsDaysIn(yy, mm)), 12);
+  const thisClose = closeIn(y, m);
+  const end = d <= thisClose.getDate() ? thisClose : closeIn(y, m + 1);
+  const prev = closeIn(end.getFullYear(), end.getMonth() - 1);
+  return { start: rewardsDayKey(new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + 1, 12)), end: rewardsDayKey(end) };
+}
+
+/**
+ * Daily: how far this cycle is from each rule's minimum or cap, for your cards with a statement day → [{tone, text}],
+ * the nearest minimum first. `rows`: [{day, bank, merchant, category, amount (DOP), type}]. Pure.
+ */
+function cycleProgress(rows, cards, dayKey) {
+  const out = [];
+  const perBank = {};
+  (cards || []).forEach(c => { perBank[c.bank] = (perBank[c.bank] || 0) + 1; });
+  (cards || []).filter(c => c.closeDay && perBank[c.bank] === 1).forEach(card => {
+    const cycle = billingCycle(dayKey, card.closeDay);
+    const mine = rows.filter(r => r.type === 'Transaction' && r.amount > 0 && r.bank === card.bank && r.day >= cycle.start && r.day <= dayKey);
+    cardRules(card).filter(r => r.min || r.cap).forEach(rule => {
+      const spent = mine.filter(r => ruleCovers(rule, r)).reduce((s, r) => s + r.amount, 0);
+      if (!(spent > 0)) return;
+      const name = card.bank + (card.name ? ' ' + card.name : '') + ' · ' + rule.label;
+      const until = promoShortDay(cycle.end);
+      if (rule.min && spent < rule.min) {
+        const gap = rule.min - spent, back = Math.min(rule.min * rule.rate, rule.cap || Infinity);
+        out.push({ gap: gap / rule.min, tone: 'info', text: name + ': ' + summaryMoney(spent) + ' of ' + summaryMoney(rule.min) +
+          ' this cycle. ' + summaryMoney(gap) + ' more by ' + until + ' and it all earns ' + summaryPct(rule.rate) +
+          ' (at least ' + summaryMoney(back) + ' back); below it, nothing.' + (rule.note ? ' (' + rule.note + ')' : '') });
+      } else if (rule.cap && spent * rule.rate >= rule.cap) {
+        out.push({ gap: 2, tone: 'warn', text: name + ': cap reached (' + summaryMoney(rule.cap) + ' back, ' + summaryMoney(spent) +
+          ' spent). Until ' + until + ' another card earns more there.' });
+      }
+    });
+  });
+  return out.sort((a, b) => a.gap - b.gap).slice(0, REWARDS_PROGRESS_MAX).map(x => ({ tone: x.tone, text: x.text }));
+}
+
+/** The statements' due dates and balances ({bank: {cut, due, closing, minimum}}), kept when a statement is read. */
+function readCardDues() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(CARD_DUE_PROPERTY) || '{}') || {}; } catch (error) { return {}; }
+}
+function rememberCardDue(bank, due) {
+  if (!due || !due.due) return;
+  try {
+    const all = readCardDues();
+    if (all[bank] && all[bank].cut > due.cut) return;   // an older statement read again keeps the newer one
+    all[bank] = due;
+    PropertiesService.getScriptProperties().setProperty(CARD_DUE_PROPERTY, JSON.stringify(all));
+  } catch (error) { Logger.log('Card due date not kept: ' + error); }
+}
+
+/**
+ * Daily: card payments due in the next CARD_DUE_NOTICE_DAYS days → [{tone, text}]. From the statement when one was read
+ * (its balance and minimum; nothing once card payments since its cut cover the balance), otherwise from the payment day
+ * in the Setup Wizard (nothing when the card was paid in the last 20 days). `payments`: [{day, bank, amount}]. Pure.
+ */
+function dueNotices(cards, dues, payments, todayKey) {
+  const out = [], seen = {};
+  const dayNum = k => Date.UTC(Number(k.slice(0, 4)), Number(k.slice(5, 7)) - 1, Number(k.slice(8, 10))) / 86400000;
+  const when = left => left === 0 ? 'today' : left === 1 ? 'tomorrow' : 'in ' + left + ' days';
+  (cards || []).forEach(card => {
+    if (seen[card.bank]) return;
+    seen[card.bank] = true;
+    const paidSince = from => (payments || []).filter(p => p.bank === card.bank && p.day >= from).reduce((s, p) => s + p.amount, 0);
+    const st = (dues || {})[card.bank];
+    if (st && st.due >= todayKey) {
+      const left = dayNum(st.due) - dayNum(todayKey);
+      if (left > CARD_DUE_NOTICE_DAYS || !(st.closing > 0) || paidSince(st.cut) >= st.closing - 0.01) return;
+      out.push({ tone: left <= 1 ? 'warn' : 'info', text: card.bank + ' card payment due ' + when(left) + ' (' + promoShortDay(st.due) +
+        '): ' + summaryMoney(st.closing) + (st.minimum ? ' (minimum ' + summaryMoney(st.minimum) + ')' : '') + ', from the statement of ' +
+        promoShortDay(st.cut) + '.' });
+      return;
+    }
+    if (!card.dueDay) return;
+    const y = Number(todayKey.slice(0, 4)), m = Number(todayKey.slice(5, 7)) - 1, d = Number(todayKey.slice(8, 10));
+    const dueThis = Math.min(card.dueDay, rewardsDaysIn(y, m));
+    const due = d <= dueThis ? new Date(y, m, dueThis, 12) : new Date(y, m + 1, Math.min(card.dueDay, rewardsDaysIn(y, m + 1)), 12);
+    const dueKey = rewardsDayKey(due), left = dayNum(dueKey) - dayNum(todayKey);
+    const recent = rewardsDayKey(new Date(y, m, d - 20, 12));
+    if (left > CARD_DUE_NOTICE_DAYS || paidSince(recent) > 0) return;
+    out.push({ tone: left <= 1 ? 'warn' : 'info', text: card.bank + ' card payment due ' + when(left) + ' (' + promoShortDay(dueKey) +
+      ', the day in the Setup Wizard).' });
+  });
+  return out;
+}
+
+/**
+ * Monthly: the cashback a month left on the table → { total, list: [{label, paidWith, best, spent, cashback}] }, the
+ * biggest first. For each purchase, the best of your cards that day — its program, or a promotion of the day for it
+ * (a minimum per purchase must be reached) — against what the card used pays. A program's minimum per cycle counts as
+ * reached when the month's spending under that rule (on any card) reaches it; caps are left out. Pure.
+ */
+function missedCashback(rows, cards, promotions) {
+  const spentUnder = {};
+  rows.forEach(r => (cards || []).forEach(c => cardRules(c).forEach(rule => {
+    if (rule.min && ruleCovers(rule, r)) spentUnder[c.bank + '|' + rule.label] = (spentUnder[c.bank + '|' + rule.label] || 0) + r.amount;
+  })));
+  const pays = (card, item) => {
+    const rule = bestCardRule(card, item);
+    return rule && (!rule.min || (spentUnder[card.bank + '|' + rule.label] || 0) >= rule.min) ? rule.rate : 0;
+  };
+  const out = { total: 0, list: [] };
+  rows.filter(r => r.type === 'Transaction' && r.amount > 0).forEach(r => {
+    const promos = activePromotions(promotions || [], r.day, cards).filter(p => promoCovers(p, r) && !(p.minPer === 'purchase' && r.amount < p.min));
+    const used = Math.max.apply(null, [0].concat((cards || []).filter(c => c.bank === r.bank).map(c => pays(c, r)))
+      .concat(promos.filter(p => p.bank === r.bank).map(p => p.rate)));
+    let best = null;
+    (cards || []).forEach(c => { const rate = pays(c, r); if (rate > used && (!best || rate > best.rate)) best = { rate: rate, name: c.bank + (c.name ? ' ' + c.name : '') }; });
+    promos.forEach(p => { if (p.rate > used && (!best || p.rate > best.rate)) best = { rate: p.rate, name: p.bank + (p.cardOf && p.cardOf.name ? ' ' + p.cardOf.name : '') + ' (promotion)' }; });
+    if (!best) return;
+    const lost = r.amount * (best.rate - used);
+    out.total += lost;
+    out.list.push({ label: r.merchant, paidWith: r.bank, best: best.name, spent: r.amount, cashback: lost });
+  });
+  out.list.sort((a, b) => b.cashback - a.cashback);
+  return out;
+}
+
+/**
+ * Monthly: charges that repeat every month — one a month from the same merchant, at a similar amount (±15%), in this
+ * month and in at least two of the three before → [{merchant, amount, previous, change, isNew}]. Also those that started
+ * last month (this month and the one before only). A price change of more than 5% (and RD$50) is noted. Pure.
+ */
+function recurringCharges(rows, monthKey) {
+  const shift = (key, n) => { const d = new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1 + n, 1, 12); return rewardsDayKey(d).slice(0, 7); };
+  const months = [0, -1, -2, -3].map(n => shift(monthKey, n));
+  const byMerchant = {};
+  rows.filter(r => r.amount > 0 && (r.type === 'Transaction' || r.type === 'Transfer') && months.indexOf(r.day.slice(0, 7)) !== -1).forEach(r => {
+    const key = normalizedWords(r.merchant).slice(0, 3).join(' ');
+    if (!key) return;
+    const e = byMerchant[key] || (byMerchant[key] = { merchant: r.merchant, by: {} });
+    (e.by[r.day.slice(0, 7)] = e.by[r.day.slice(0, 7)] || []).push(r.amount);
+  });
+  const out = [];
+  Object.keys(byMerchant).forEach(k => {
+    const e = byMerchant[k], one = mk => (e.by[mk] || []).length === 1 ? e.by[mk][0] : null;
+    const now = one(months[0]), prev = one(months[1]);
+    if (now === null || prev === null || Object.keys(e.by).some(mk => e.by[mk].length > 1)) return;
+    const similar = (a, b) => Math.abs(a - b) <= Math.max(a, b) * 0.15;
+    const before = [months[2], months[3]].map(one).filter(x => x !== null);
+    // established: last month like the one before (this month's may differ: a new price, up to half again)
+    if (before.length && similar(prev, before[0]) && Math.abs(now - prev) <= prev * 0.5) {
+      out.push({ merchant: e.merchant, amount: now, previous: prev, change: Math.abs(now - prev) > Math.max(50, prev * 0.05) ? now - prev : 0, isNew: false });
+    } else if (!before.length && similar(now, prev)) {   // started last month
+      out.push({ merchant: e.merchant, amount: now, previous: prev, change: 0, isNew: true });
+    }
+  });
+  return out.sort((a, b) => b.amount - a.amount);
+}
+
+/** The promotions of your cards running on some day of the 7 from `startKey` → [{card, promo, days: "Thu–Sun"|"every day"}]. */
+function weekPromotions(promotions, startKey, cards) {
+  const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  const start = new Date(Number(startKey.slice(0, 4)), Number(startKey.slice(5, 7)) - 1, Number(startKey.slice(8, 10)), 12);
+  const seen = {};
+  for (let i = 0; i < 7; i++) {
+    const day = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i, 12);
+    activePromotions(promotions, rewardsDayKey(day), cards).forEach(p => {
+      const key = (p.id || p.row) + '|' + p.bank;
+      (seen[key] = seen[key] || { promo: p, days: [] }).days.push(day.getDay());
+    });
+  }
+  return Object.keys(seen).map(k => seen[k]).map(x => ({
+    card: x.promo.bank + (x.promo.cardOf && x.promo.cardOf.name ? ' ' + x.promo.cardOf.name : ''), promo: x.promo,
+    days: x.days.length === 7 ? 'every day' : x.days.length > 2 && x.days.every((d, i) => i === 0 || d === (x.days[i - 1] + 1) % 7)
+      ? names[x.days[0]] + '–' + names[x.days[x.days.length - 1]] : x.days.map(d => names[d]).join(', ')
+  })).sort((a, b) => b.promo.rate - a.promo.rate);
+}
+
+/* ---------- Dashboard: "Promotions this week" ---------- */
+const DASH_PROMOS_NAME = 'DASH_PROMOS';
+const DASH_PROMOS_ROWS = 10;
+
+/** The rows of the Dashboard's block → [[card, promotion, %, days, until, terms]]; a single row saying none, otherwise. */
+function dashboardPromotionRows(promotions, todayKey, cards) {
+  const week = weekPromotions(promotions, todayKey, cards).slice(0, DASH_PROMOS_ROWS);
+  if (!week.length) return [['No promotion of your cards this week', '', '', '', '', '']];
+  return week.map(w => [w.card, w.promo.title || w.promo.merchants.concat(w.promo.categories).join(', '), w.promo.rate, w.days,
+    w.promo.until ? promoShortDay(w.promo.until) : '', [w.promo.min ? 'min ' + summaryMoney(w.promo.min) + (w.promo.minPer === 'purchase' ? ' a purchase' : '') : '',
+      w.promo.cap ? 'cap ' + summaryMoney(w.promo.cap) : ''].filter(Boolean).join(' · ')]);
+}
+
+/** Writes the block's rows (the daily run and the Dashboard build). Nothing when the Dashboard has no block yet. */
+function refreshDashboardPromotions(promotions) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const range = ss.getRangeByName(DASH_PROMOS_NAME);
+  if (!range) return 0;
+  const config = getConfig();
+  const cards = config && Array.isArray(config.cards) ? resolveCards(config.cards).map(c => ({ bank: c.bank, rate: c.cashback, name: c.name })) : [];
+  const rows = dashboardPromotionRows(promotions || allPromotions(ss), rewardsDayKey(new Date()), cards);
+  const sheet = range.getSheet(), first = range.getRow();
+  // B card · C:F promotion · G % · H:I days · J until · K:O terms — each value in the first cell of its merge
+  [2, 3, 7, 8, 10, 11].forEach((col, i) => {
+    sheet.getRange(first, col, DASH_PROMOS_ROWS, 1).clearContent();
+    sheet.getRange(first, col, rows.length, 1).setValues(rows.map(r => [r[i]]));
+  });
+  sheet.getRange(first, 7, DASH_PROMOS_ROWS, 1).setNumberFormat('0%');
+  return rows.length;
 }

@@ -65,7 +65,7 @@ test('monthly "cashback left on the table" with two cards from one bank: the bet
     rates: { USD: 60, EUR: 64, COP: 0.015 }, netIncomeDop: 80000,
     cards: [{ bank: 'BHD', rate: 0.08, name: 'Better' }, { bank: 'BHD', rate: 0.05, name: 'Mi País' }] }));
   assert.equal(m.missed.total, 160);
-  assert.equal(Object.values(m.missed.byRule)[0].best, 'BHD Better');
+  assert.equal(m.missedList[0].best, 'BHD Better');   // v1.1.104: one entry per purchase
 });
 
 test('"Which card for what" follows your LAFISE card', () => {

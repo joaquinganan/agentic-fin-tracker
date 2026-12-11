@@ -198,6 +198,13 @@ Desde v1.1.102 las de **BANESCO, BDI y LAFISE** llegan solas: el tracker descarg
 revisada antes de publicarse, y solo usa las que aplican a tu tarjeta (las de BANESCO, por ejemplo, excluyen la Super
 Cashback). Las de Popular y BHD se escriben a mano.
 
+**Tus tarjetas en los resúmenes** (desde v1.1.104): el diario avisa los **pagos de tarjeta** que vencen en 3 días (con
+el monto del estado de cuenta de BDI y Banesco; de los demás, el día del Setup Wizard), cuánto te falta para el
+**mínimo** de cada categoría en el ciclo (LAFISE no paga nada por debajo) o qué **tope** ya alcanzaste, y los lunes las
+promociones de la semana. El mensual calcula el **cashback que dejaste de ganar** compra por compra y lista los **cobros
+recurrentes**, con los nuevos y los que subieron de precio. El Dashboard muestra las promociones de la semana debajo de
+"Which card for what".
+
 **Estados con contraseña: BDI (tarjeta y cuentas) y Popular (cuenta)** (desde v1.1.97): estos PDF se abren con tu cédula. Escríbela
 una vez en **📊 Tracker › Setup Wizard › 🔐 PDF Statements**. Se guarda en propiedades privadas que solo tu cuenta de
 Google puede leer: nunca en la hoja ni en un correo. Para quitarla, marca *Delete the saved password* y guarda. Si falta o

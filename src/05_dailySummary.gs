@@ -132,6 +132,7 @@ function computeDailySummary(values, opts) {
   const weekStartKey = shiftKey(-6);          // v1.1.26: last 7 days incl. yesterday
   const dayTotals = {};
   const dayToDayTotals = {};                  // v1.1.64: day-to-day spending per day, for the typical day
+  const rewardRows = [], rewardsFrom = shiftKey(-62);   // v1.1.104
 
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
@@ -145,6 +146,8 @@ function computeDailySummary(values, opts) {
     const open = type === 'Transfer' && cat === '';
     const month = key.slice(0, 7);
     const item = { merchant: String(r[TX_COL.MERCHANT] || ''), bank: String(r[TX_COL.BANK] || ''), category: cat, amount: amt, type: type };
+    // v1.1.104: the last ~2 months, for the billing cycle's progress and the card payments
+    if (key >= rewardsFrom && key <= dayKey) rewardRows.push(Object.assign({ day: key }, item));
 
     if (spend && (s.firstKey === null || key < s.firstKey)) s.firstKey = key;
     // v1.1.80: money received toward a category (negative: a roommate's share, a split part) still reduces the month,
@@ -234,6 +237,12 @@ function computeDailySummary(values, opts) {
   const promo = promotionSummary(opts.promotions || [], normalizeDateForCompare(today), dayKey, s.items, opts.cards || []);
   s.promotionsToday = promo.today;
   promo.tips.forEach(t => { if (!s.tips.some(x => x.text.indexOf(t.text.split(' (')[0] + ' (') === 0)) s.tips.push(t); });
+  // v1.1.104: the billing cycle's minimums and caps, the card payments coming up, and on Mondays the week's promotions
+  const todayKey = normalizeDateForCompare(today);
+  s.progress = cycleProgress(rewardRows, opts.cards || [], dayKey);
+  s.dues = dueNotices(opts.cards || [], opts.cardDues || {}, rewardRows.filter(r => r.type === 'Card Payment').map(r => ({ day: r.day, bank: r.bank,
+    amount: Math.abs(r.amount) })).concat(opts.extraPayments || []), todayKey);
+  s.weekPromotions = today.getDay() === 1 ? weekPromotions(opts.promotions || [], todayKey, opts.cards || []) : [];
   return s;
 }
 
@@ -585,6 +594,12 @@ function buildDailySummaryEmail(s, opts) {
     if (receivedText) T.push('Received toward your spending yesterday: ' + summaryMoney(s.received) + ' (' + s.receivedCategories.join(', ') + ')');
   }
 
+  // ---- v1.1.104: card payments due in the next days (always: missing one costs interest)
+  if ((s.dues || []).length) {
+    rows.push(ekSection('Card payments due', ekNotes(s.dues)));
+    T.push('', 'Card payments due:', ...s.dues.map(x => '  • ' + x.text));
+  }
+
   // ---- month KPIs + pace
   if (sec.vsAverage) {
     const tiles = [{ label: 'This month', value: summaryMoneyShort(s.mtd),
@@ -610,7 +625,7 @@ function buildDailySummaryEmail(s, opts) {
 
   // ---- last 7 days + purchases
   if (sec.totals) {
-    rows.push(ekSection('Last 7 days', ekColumns(s.last7.map((x, i) => ({
+    if (s.last7.some(x => x.amount > 0)) rows.push(ekSection('Last 7 days', ekColumns(s.last7.map((x, i) => ({
       label: SUMMARY_DAYS[x.date.getDay()], sub: x.amount ? summaryMoneyShort(x.amount) : '·',
       value: Math.max(0, x.amount), highlight: i === s.last7.length - 1 })))));
     if (s.items.length) {
@@ -638,7 +653,7 @@ function buildDailySummaryEmail(s, opts) {
   }
 
   // ---- transfers to review
-  if (sec.transfers) {
+  if (sec.transfers && (s.openTransfers.length || s.mtdOpenCount)) {   // v1.1.104: nothing to review, no section
     let inner;
     if (s.openTransfers.length) {
       inner = ekList(s.openTransfers.map(t => ({ title: t.merchant, meta: t.bank + ' · no category', right: summaryMoney(t.amount) })));
@@ -659,6 +674,20 @@ function buildDailySummaryEmail(s, opts) {
     T.push('', 'Recommendations:', ...recs.map(r => '  • ' + r.text));
   }
   if (sec.cashback) {
+    // v1.1.104: on Mondays, the week's promotions (with their days) in place of today's
+    if ((s.weekPromotions || []).length) {
+      const groups = [];
+      s.weekPromotions.slice(0, PROMO_SUMMARY_MAX * 2).forEach(w => {
+        let g = groups.find(x => x.card === w.card);
+        if (!g) groups.push(g = { card: w.card, items: [] });
+        g.items.push(summaryPct(w.promo.rate) + ' back · ' + describePromotion(w.promo) + ' · ' + w.days);
+      });
+      s.promotionsToday = [];
+      rows.push(ekSection('Promotions this week', groups.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy +
+        ';margin:4px 0 6px">💳 ' + summaryEscape(g.card) + '</div>' + ekNotes(g.items.map(t => ({ tone: 'good', text: t })))).join('')));
+      T.push('', 'Promotions this week:');
+      groups.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
+    }
     if ((s.promotionsToday || []).length) {   // v1.1.101
       // v1.1.103: one group per card
       rows.push(ekSection('Promotions today', s.promotionsToday.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy +
@@ -666,10 +695,14 @@ function buildDailySummaryEmail(s, opts) {
       T.push('', 'Promotions today:');
       s.promotionsToday.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
     }
-    rows.push(ekSection('Card & cashback tips', s.tips.length
-      ? ekNotes(s.tips.map(t => ({ tone: 'info', text: t.text })))
-      : '<div style="font-size:14px;color:' + EK.muted + '">No card tips for yesterday.</div>'));
-    T.push('', 'Card tips:', ...(s.tips.length ? s.tips.map(t => '  • ' + t.text) : ['  • none']));
+    if ((s.progress || []).length) {   // v1.1.104: this billing cycle's minimums and caps
+      rows.push(ekSection('Card rewards this cycle', ekNotes(s.progress)));
+      T.push('', 'Card rewards this cycle:', ...s.progress.map(x => '  • ' + x.text));
+    }
+    if (s.tips.length) {   // v1.1.104: no tips, no section
+      rows.push(ekSection('Card & cashback tips', ekNotes(s.tips.map(t => ({ tone: 'info', text: t.text })))));
+      T.push('', 'Card tips:', ...s.tips.map(t => '  • ' + t.text));
+    }
   }
 
   // ---- investments (v1.1.32)
@@ -781,7 +814,8 @@ function readDashboardRates(ss) {
 function readDashboardCards(ss) {
   const config = getConfig();
   if (config && Array.isArray(config.cards)) {
-    return resolveCards(config.cards).map(c => ({ bank: c.bank, rate: c.cashback, name: c.name }));
+    return resolveCards(config.cards).map(c => ({ bank: c.bank, rate: c.cashback, name: c.name, product: c.product,   // v1.1.104
+      closeDay: c.closeDay, dueDay: c.dueDay }));
   }
   const r = ss.getRangeByName('DASH_CARDS');
   if (!r) return [];
@@ -882,6 +916,7 @@ function deliverDailySummary(now) {
       today: now || new Date(), rates: rates, netIncomeDop: computeNetIncomeDop(config, rates), cards: readDashboardCards(ss),
       lastRun: readLastRun(), now: now || new Date(), investments: investments,
       promotions: (() => { try { return allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); return []; } })(),   // v1.1.101-102
+      cardDues: readCardDues(),   // v1.1.104
       ibkrToken: ibkrTokenWarning(now || new Date()),   // v1.1.89
       notSent: summaryNotSentNotice(previous, now || new Date())   // v1.1.90
     });

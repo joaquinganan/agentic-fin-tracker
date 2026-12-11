@@ -29,9 +29,6 @@ function computeMonthlySummary(values, opts) {
   const usualKeys = [1, 2, 3].map(k => monthKeyOf(new Date(month.getFullYear(), month.getMonth() - k, 1, 12)));
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
-  const cardRate = {}, cardName = {};
-  // v1.1.78: with several cards from one bank, the one with the best rate
-  (opts.cards || []).forEach(c => { if (c.rate > (cardRate[c.bank] || 0)) { cardRate[c.bank] = c.rate; cardName[c.bank] = c.name || ''; } });
 
   const m = {
     month: month, monthKey: monthKey, prevMonth: prevMonth, daysInMonth: daysInMonth,
@@ -41,9 +38,10 @@ function computeMonthlySummary(values, opts) {
     prevSubs: {}, prevByCategory: {}, usualCatSums: {}, monthTotals: {},
     fixed: 0, variable: 0, transfersOut: 0, transfersCount: 0, openCount: 0, openTotal: 0,
     placeholders: 0, unmatchedReversals: 0, purchases: 0, biggest: null,
-    missed: { total: 0, byRule: {} }
+    missed: { total: 0 }
   };
 
+  const monthRows = [], recentRows = [];   // v1.1.104: for the cashback left on the table and the recurring charges
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
     if (!r[TX_COL.DATE]) continue;
@@ -75,17 +73,7 @@ function computeMonthlySummary(values, opts) {
           const sg = m.subs[merchant] || (m.subs[merchant] = { merchant: merchant, total: 0, count: 0 });
           sg.total += amt; sg.count++;
         }
-        // cashback left on the table: a purchase whose best card (per the terms) is one you have, paid with another
-        if (type === 'Transaction' && amt > 0) {
-          const rule = CARD_TIP_RULES.find(x => x.test.test(normalizeKeyword(merchant)));
-          if (rule && cardRate[rule.bank] && bank !== rule.bank) {
-            const k = rule.label + '|' + bank + '|' + rule.bank;
-            const e = m.missed.byRule[k] || (m.missed.byRule[k] = { label: rule.label, paidWith: bank,
-              best: rule.bank + (cardName[rule.bank] ? ' ' + cardName[rule.bank] : ''), spent: 0, cashback: 0 });
-            e.spent += amt; e.cashback += amt * cardRate[rule.bank];
-            m.missed.total += amt * cardRate[rule.bank];
-          }
-        }
+        monthRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });   // v1.1.104
       }
       if (type === 'Transfer' && !isReservedCategory(cat)) { m.transfersOut += amt; m.transfersCount++; }
       if (type === 'Transfer' && cat === '') { m.openCount++; m.openTotal += amt; }
@@ -97,6 +85,7 @@ function computeMonthlySummary(values, opts) {
       if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) m.prevSubs[merchant] = true;
     }
     if (spend && usualKeys.indexOf(mk) !== -1) m.usualCatSums[cat] = (m.usualCatSums[cat] || 0) + amt;
+    if (spend && (mk === monthKey || usualKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });
   }
 
   // comparisons
@@ -120,7 +109,11 @@ function computeMonthlySummary(values, opts) {
     .sort((a, b) => b.total - a.total);
   m.subscriptionsTotal = m.subscriptions.reduce((a, x) => a + x.total, 0);
   m.banks = Object.keys(m.byBank).map(b => ({ bank: b, amount: m.byBank[b] })).sort((a, b) => b.amount - a.amount);
-  m.missedList = Object.keys(m.missed.byRule).map(k => m.missed.byRule[k]).sort((a, b) => b.cashback - a.cashback);
+  // v1.1.104: each purchase against the best of your cards that day — its program's rules and the day's promotions
+  const missed = missedCashback(monthRows, opts.cards || [], opts.promotions || []);
+  m.missed = { total: missed.total };
+  m.missedList = missed.list;
+  m.recurring = recurringCharges(recentRows, monthKey);
 
   // year to date (same year, up to this month)
   const year = String(month.getFullYear());
@@ -164,8 +157,14 @@ function monthlyRecommendations(m) {
   }
   if (m.missed.total >= 50) {
     const top = m.missedList[0];
-    out.push({ tone: 'info', text: 'About ' + summaryMoney(m.missed.total) + ' in cashback was left on the table — e.g. ' +
-      top.label.toLowerCase() + ' paid with ' + top.paidWith + ' (' + summaryMoney(top.spent) + ') would earn with your ' + top.best + ' card.' });
+    out.push({ tone: 'info', text: 'About ' + summaryMoney(m.missed.total) + ' more cashback with the best of your cards in each purchase — ' +
+      'the biggest: ' + top.label + ' (' + summaryMoney(top.spent) + ' on ' + top.paidWith + '), ' + summaryMoney(top.cashback) + ' more with your ' + top.best + '.' });
+  }
+  // v1.1.104: a repeating charge that is new or changed price
+  const changed = (m.recurring || []).filter(x => x.change || x.isNew);
+  if (changed.length) {
+    out.push({ tone: 'warn', text: changed.slice(0, 3).map(x => x.merchant + (x.isNew ? ': new, ' + summaryMoney(x.amount) + ' a month' :
+      ': ' + summaryMoney(x.previous) + ' → ' + summaryMoney(x.amount))).join('; ') + '. Check that each is still worth it.' });
   }
   if (m.openCount) {
     out.push({ tone: 'note', text: m.openCount + ' transfer(s) have no category (' + summaryMoney(m.openTotal) +
@@ -280,6 +279,17 @@ function buildMonthlySummaryEmail(m, opts) {
     T.push('', 'Subscriptions: ' + summaryMoney(m.subscriptionsTotal) + ' (' + m.subscriptions.map(x => x.merchant).join(', ') + ')');
   }
 
+  // v1.1.104: charges that repeat every month (any category), new ones and price changes marked
+  if ((m.recurring || []).length) {
+    const yearly = m.recurring.reduce((a, x) => a + x.amount, 0) * 12;
+    rows.push(ekSection('Recurring charges', ekList(m.recurring.slice(0, 10).map(x => ({ title: x.merchant,
+      meta: x.isNew ? 'new since last month' : x.change ? 'was ' + summaryMoney(x.previous) : 'every month',
+      right: summaryMoney(x.amount), rightTone: x.isNew || x.change > 0 ? 'bad' : null }))) +
+      '<div style="font-size:12px;color:' + EK.muted + ';padding-top:6px">≈ ' + summaryEscape(summaryMoney(yearly)) + ' a year.</div>'));
+    T.push('', 'Recurring charges: ' + m.recurring.map(x => x.merchant + ' ' + summaryMoney(x.amount) + (x.isNew ? ' (new)' : x.change ? ' (was ' +
+      summaryMoney(x.previous) + ')' : '')).join(', '));
+  }
+
   // banks + cashback left on the table
   if (m.banks.length) {
     const maxBank = Math.max.apply(null, m.banks.map(b => b.amount).concat([1]));
@@ -287,7 +297,7 @@ function buildMonthlySummaryEmail(m, opts) {
     if (m.missedList.length) {
       bankHtml += '<div style="height:6px;font-size:0">&nbsp;</div>' + ekNotes(m.missedList.slice(0, 3).map(e => ({ tone: 'info',
         text: e.label + ' paid with ' + e.paidWith + ' (' + summaryMoney(e.spent) + '): about ' + summaryMoney(e.cashback) +
-          ' back with your ' + e.best + ' card.' })));
+          ' more with your ' + e.best + '.' })));
     }
     rows.push(ekSection('By bank', bankHtml));
   }
@@ -375,7 +385,8 @@ function deliverMonthlySummary(now) {
   } catch (error) { Logger.log('Investments brief: ' + error); }
   const summary = computeMonthlySummary(values, {
     today: ref, rates: rates, netIncomeDop: computeNetIncomeDop(config, rates),
-    cards: readDashboardCards(ss), lastRun: readLastRun(), now: ref, investments: investments
+    cards: readDashboardCards(ss), lastRun: readLastRun(), now: ref, investments: investments,
+    promotions: (() => { try { return allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); return []; } })()   // v1.1.104
   });
   const mail = buildMonthlySummaryEmail(summary, { sheetName: ss.getName(), links: summaryLinks(ss) });
   const to = config.notifyEmail || config.email;
