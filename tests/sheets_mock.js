@@ -100,6 +100,18 @@ class FakeRange {
   }
   /** v1.1.80: as the sheet shows them (here: as text) */
   getDisplayValues() { return this.getValues().map(r => r.map(v => (v === null || v === undefined ? '' : String(v)))); }
+  // v1.1.122: each cell's number format — the last setNumberFormat over it, or what Sheets reports for automatic
+  getNumberFormats() {
+    const { r1, c1, r2, c2 } = this._rect();
+    const out = [];
+    for (let r = r1; r <= r2; r++) out.push(new Array(c2 - c1 + 1).fill('0.###############'));
+    this.sheet.styles.forEach(s => {
+      if (s.m !== 'setNumberFormat') return;
+      for (let r = Math.max(r1, s.rect.r1); r <= Math.min(r2, s.rect.r2); r++)
+        for (let c = Math.max(c1, s.rect.c1); c <= Math.min(c2, s.rect.c2); c++) out[r - r1][c - c1] = s.v;
+    });
+    return out;
+  }
   getValues() {
     const out = Array.from({ length: this.numRows }, () => new Array(this.numCols).fill(''));
     this._each((r, c, i, j) => { out[i][j] = this.sheet._get(r, c); });

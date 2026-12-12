@@ -2,6 +2,16 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.123 (Dec 12, 2026) — the month chart lost its RD$
+- **Reported (screenshot, right after v1.1.122):** column H showed its text again, but the month chart's labels and axis
+  read "12345.678" and "100000". v1.1.122 wrote '0.###############' on every cell of a rebuilt sheet: that is what
+  Sheets reports for the automatic format, but written it is a fixed one, and the chart's series no longer took the RD$
+  of the cells they read.
+- Only the cells still hidden by `;;;` get a visible format now, and the chart's series carry `RD$` themselves. The
+  sheets v1.1.122 already touched keep the fixed format: every other visible number sets its own format (checked by
+  listing, in the mock, the cells with a number or a formula and no format: only hidden helpers and text).
+- Tests: `tests/v223.test.js`; the mock reads number formats back (`getNumberFormats`).
+
 ### v1.1.122 (Dec 12, 2026) — the Dashboard's column H showed no text
 - **Reported (screenshots), diagnosed in the real sheet** with a temporary script that logged each cell of H: the
   values and formulas were there, the displayed text was empty, and the number format was `;;;`. Up to v1.1.115, H was a

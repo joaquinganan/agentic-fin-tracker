@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.122** (12 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.123** (12 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas— y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.122)
+## 2. Estado actual (v1.1.123)
 
-- **619 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **620 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -190,7 +190,9 @@ git push
   filas (`showRows`) después de quitarlos (v1.1.119).
 - **Un formato de número puede sobrevivir a `clear()` y `clearFormats()`.** La columna H del Dashboard conservó el `;;;`
   de la antigua columna auxiliar oculta (v1.1.113–115) y no mostraba ningún texto del panel derecho. Al reconstruir una
-  hoja, `resetNumberFormats` deja todo en el formato automático antes de escribir (v1.1.122). Para diagnosticar algo que
+  hoja, `resetNumberFormats` da un formato visible solo a las celdas que siguen en `;;;` (v1.1.122–123). **No escribir
+  `0.###############` en toda la hoja:** es lo que `getNumberFormat` dice del formato automático, pero escrito es un formato
+  fijo; el gráfico de meses perdió el RD$ de sus etiquetas (v1.1.123). Una celda que importa (datos de un gráfico) lleva su formato. Para diagnosticar algo que
   se ve distinto en la hoja real que en el simulador, registrar `getDisplayValue`, `getNumberFormat` y el color de la celda.
 - **GOOGLEFINANCE** tarda en cargar después de escribir la fórmula; mientras carga, la fórmula cae al último precio
   conocido. Holdings espera hasta que "Price source" diga *live* (`waitForLivePrices`).

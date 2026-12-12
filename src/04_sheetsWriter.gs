@@ -1513,11 +1513,21 @@ const DASH_YEAR_FORMULA = '=IFERROR(IF(AND(--$K$2>=2000,--$K$2<=2100),--$K$2,YEA
 /**
  * v1.1.122 (diagnosed in the real sheet): a sheet's number formats can outlive clear() and clearFormats(). The Dashboard's
  * column H kept the ';;;' of the old hidden helper (v1.1.113–115) and showed none of the right panel's text. A rebuilt
- * sheet sets every cell back to the automatic format before writing; each block sets its own after.
+ * sheet gives the cells still hidden by ';;;' a visible format. Only those: setting '0.###############' everywhere
+ * (what Sheets reports for automatic) is a fixed format, not automatic — the month chart's labels lost their RD$.
  */
 const AUTOMATIC_NUMBER_FORMAT = '0.###############';
 function resetNumberFormats(sheet) {
-  sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).setNumberFormat(AUTOMATIC_NUMBER_FORMAT);
+  const rows = sheet.getMaxRows(), cols = sheet.getMaxColumns();
+  const formats = sheet.getRange(1, 1, rows, cols).getNumberFormats();
+  for (let c = 0; c < cols; c++) {
+    let start = -1;
+    for (let r = 0; r <= rows; r++) {
+      const hidden = r < rows && formats[r][c] === ';;;';
+      if (hidden && start < 0) start = r;
+      if (!hidden && start >= 0) { sheet.getRange(start + 1, c + 1, r - start, 1).setNumberFormat(AUTOMATIC_NUMBER_FORMAT); start = -1; }
+    }
+  }
 }
 
 function resetDashboardSheet(sheet) {
@@ -2041,6 +2051,7 @@ function buildOrRefreshDashboard() {
     const r = R.monthsFirst + m;
     return [`=IF(${m + 1}=${MONTH_NUM},NA(),D${r})`, `=IF(${m + 1}=${MONTH_NUM},D${r},NA())`];
   }));
+  sheet.getRange(R.monthsFirst, 15, 12, 2).setNumberFormat(moneyFmt);   // v1.1.122: the chart's labels and axis in RD$
   sheet.insertChart(sheet.newChart()
     .setChartType(Charts.ChartType.COLUMN)
     .addRange(sheet.getRange(R.monthsCols, 2, 13, 1))
