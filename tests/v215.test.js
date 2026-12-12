@@ -52,7 +52,7 @@ function holdings() {
 test('Holdings: the rate falls back to the one the build read; the cards sit off the folded columns', () => {
   const { sheet } = holdings();
   const cells = [...sheet.cells.entries()].map(([k, v]) => ({ r: +k.split(',')[0], c: +k.split(',')[1], v: String(v) }));
-  const usd = cells.find(x => /^=IF\(I\d+="DOP",IFERROR\(D\d+\/IFERROR\(1\*RATE_USD,/.test(x.v));   // v1.1.117: currency in I, value in D
+  const usd = cells.find(x => /^=IF\(S\d+="DOP",IFERROR\(D\d+\/IFERROR\(1\*RATE_USD,/.test(x.v));   // v1.1.119: currency hidden in S, value in D
   assert.ok(usd, 'Value (US$) with the fallback');
   assert.match(usd.v, /IFERROR\(1\*RATE_USD,\d+(\.\d+)?\)/, 'a number, not ""');
   const folded = c => sheet.getColumnGroupDepth(c) > 0;

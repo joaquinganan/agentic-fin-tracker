@@ -2,6 +2,18 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.119 (Dec 11, 2026) — Holdings, from the first screenshot of the new layout
+- **Reported (screenshot):**
+  - the cards cut ("US$12,345.6…"): whole dollars, 18 pt;
+  - shares, a crypto's price and an account's name cut: wider shares, price and market value (K is also Performance's
+    account);
+  - "Where it is" showed 2 of 4 accounts: the last build's notes were folded where it is now, and rows a folded group
+    hid stay hidden once the group is removed — every rebuild shows all rows first;
+  - Other accounts' "Units × unit price · as of" cut (E is narrow while F:H are folded): it spans E:I now; the currency
+    column is gone (the value says RD$ or US$; the currency is kept hidden in S for the US$ formula);
+  - "✓ Coinbase · 2026-12-11 19:39" overflowed the table: "✓ Coinbase" (the time stays in the hidden text).
+- Tests: `tests/v219.test.js`; v215 and v217 follow the hidden currency and "✓ Coinbase" on purpose.
+
 ### v1.1.118 (Dec 11, 2026) — the Dashboard build stopped on the Year tab
 - **Reported:** "Exception: Sorry, you can't freeze columns which contain only part of a merged cell" in
   `buildYearSheet`. The Year tab froze columns A:B under its title, merged B:P; Sheets refuses a freeze that cuts a

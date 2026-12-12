@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.118 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.119 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.118"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.119"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -9732,9 +9732,10 @@ function holdingPriceFormulas(ticker, lastPrice, opts) {
  */
 const HC = {
   ticker: 2, account: 3, weightBar: 4, weight: 5, avg: 6, cost: 7, div: 8, qty: 9, price: 10, value: 11, day: 12, pl: 13, plPct: 14,
-  spark: 15, source: 16, margin: 17, sourceRaw: 18, history: 21, returnNum: 23
+  spark: 15, source: 16, margin: 17, sourceRaw: 18, currency: 19, history: 21, returnNum: 23
 };
-const HOLDINGS_WIDTHS = { 1: 14, 2: 92, 3: 110, 4: 120, 5: 52, 6: 90, 7: 100, 8: 90, 9: 80, 10: 90, 11: 110, 12: 74, 13: 104, 14: 74, 15: 130, 16: 130, 17: 14 };
+// v1.1.119 (reported): shares, a crypto price and an account's name were cut — wider I, J, K
+const HOLDINGS_WIDTHS = { 1: 14, 2: 92, 3: 110, 4: 120, 5: 52, 6: 90, 7: 100, 8: 90, 9: 104, 10: 112, 11: 140, 12: 74, 13: 104, 14: 74, 15: 130, 16: 120, 17: 14 };
 const HOLDINGS_TEAL = '#0F5257';
 
 /** The rows of the positions table, in h.positions' order, and each stock's Day change formula. */
@@ -9759,7 +9760,8 @@ function writeHoldingPositions(sheet, h, prices, R) {
     row[HC.sourceRaw] = f.source;
     // the source with its sign: ✓ a live price, ⚠ anything else (its own text stays in the hidden column for the run)
     const raw = at(HC.sourceRaw);
-    row[HC.source] = '=IF(' + raw + '="live","✓ live",IF(LEFT(' + raw + ',8)="Coinbase","✓ "&' + raw + ',IF(' + raw + '="","","⚠ "&' + raw + ')))';
+    // v1.1.119: "✓ Coinbase" (its time is in the hidden text) — the whole of it overflowed the table
+    row[HC.source] = '=IF(' + raw + '="live","✓ live",IF(LEFT(' + raw + ',8)="Coinbase","✓ Coinbase",IF(' + raw + '="","","⚠ "&' + raw + ')))';
     row[HC.day] = '=IF(T' + r + '="","",T' + r + ')';
     [HC.ticker, HC.account, HC.weight, HC.avg, HC.cost, HC.div, HC.qty, HC.price, HC.value, HC.pl, HC.plPct, HC.sourceRaw, HC.source, HC.day]
       .forEach(c => { const v = row[c]; const cell = sheet.getRange(r, c); typeof v === 'string' && v.charAt(0) === '=' ? cell.setFormula(v) : cell.setValue(v); });
@@ -9797,12 +9799,15 @@ function buildHoldingsSheet(h, prices) {
   if (sheet) {
     sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).breakApart();
     removeSheetGroups(sheet);   // v1.1.110: the folded columns and notes of the last build
+    // v1.1.119 (reported: "Where it is" showed 2 of 4 accounts): rows a folded group hid stay hidden once the group is
+    // gone — the notes of the last build were where "Where it is" is now
+    sheet.showRows(1, sheet.getMaxRows());
     sheet.clear();
     sheet.setConditionalFormatRules([]);
     sheet.getCharts().forEach(c => sheet.removeChart(c));   // sheet.clear() keeps embedded charts
     if (sheet.showColumns) sheet.showColumns(1, sheet.getMaxColumns());   // v1.1.117: the hidden helpers moved
   } else sheet = ss.insertSheet(HOLDINGS_SHEET);
-  const T = DASH_THEME, border = SpreadsheetApp.BorderStyle, usd = '"US$"#,##0.00', year = new Date().getFullYear();
+  const T = DASH_THEME, border = SpreadsheetApp.BorderStyle, usd = '"US$"#,##0.00', usd0 = '"US$"#,##0', year = new Date().getFullYear();
   const L = c => String.fromCharCode(64 + c);
   const nPos = Math.max(h.positions.length, 1), nCash = h.cash.length, nVal = Math.max(h.valuations.length, 1);
   const R = { kpiLabel: 4, kpiValue: 5, kpiNote: 6, posHead: 8, posCols: 9, posFirst: 10 };
@@ -9858,12 +9863,12 @@ function buildHoldingsSheet(h, prices) {
   const dayUsd = 'SUMPRODUCT(' + col(HC.value) + ',IFERROR(' + col(DAY_CHANGE_COL) + '/(1+' + col(DAY_CHANGE_COL) + '),0))';
   const at = (c, r) => L(c) + r;
   const kpis = [
-    { c: 2, w: 2, label: 'PORTFOLIO VALUE', value: '=' + at(HC.price, R.grand) + '', fmt: usd,
+    { c: 2, w: 2, label: 'PORTFOLIO VALUE', value: '=' + at(HC.price, R.grand) + '', fmt: usd0,
       note: '=IFERROR("RD$"&TEXT(' + at(HC.price, R.grand) + '*' + RATE + ',"#,##0")&" · DOP-equivalent","")' },
-    { c: 4, w: 2, label: 'TODAY', value: h.positions.length ? '=IFERROR(' + dayUsd + ',"")' : '—', fmt: '"▲ US$"#,##0.00;"▼ US$"#,##0.00;"US$"0.00',
+    { c: 4, w: 2, label: 'TODAY', value: h.positions.length ? '=IFERROR(' + dayUsd + ',"")' : '—', fmt: '"▲ US$"#,##0;"▼ US$"#,##0;"US$"0',
       note: h.positions.length ? '=IFERROR(TEXT(' + dayUsd + '/(' + at(HC.value, R.posTotal) + '-' + dayUsd + '),"+0.00%;-0.00%")&" on positions","")' : 'No positions' },
-    { c: HC.qty, w: 2, label: 'INVESTED (COST)', value: '=' + at(HC.cost, R.posTotal), fmt: usd, note: 'positions + cash, from the ledger' },
-    { c: HC.value, w: 2, label: 'UNREALIZED P/L', value: '=' + at(HC.pl, R.posTotal), fmt: '"▲ US$"#,##0.00;"▼ US$"#,##0.00',
+    { c: HC.qty, w: 2, label: 'INVESTED (COST)', value: '=' + at(HC.cost, R.posTotal), fmt: usd0, note: 'positions + cash, from the ledger' },
+    { c: HC.value, w: 2, label: 'UNREALIZED P/L', value: '=' + at(HC.pl, R.posTotal), fmt: '"▲ US$"#,##0;"▼ US$"#,##0',
       note: '=IFERROR(TEXT(' + at(HC.plPct, R.posTotal) + ',"+0.0%;-0.0%")&" on cost","")' },
     { c: HC.pl, w: 2, label: 'RETURN SINCE START', value: '—', fmt: '"▲ "0.0%;"▼ "0.0%;0.0%', note: 'deposits left out · Modified Dietz' },
     { c: HC.spark, w: 2, label: year + ' · DIVIDENDS', value: h.totals.dividendsYtd, fmt: usd,
@@ -9877,7 +9882,8 @@ function buildHoldingsSheet(h, prices) {
     block.setBackground(T.panel).setHorizontalAlignment('left').setBorder(null, true, null, true, null, null, T.page, border.SOLID_THICK);
     sheet.getRange(R.kpiLabel, k.c, 1, k.w).setBorder(true, null, null, null, null, null, HOLDINGS_TEAL, border.SOLID_THICK);
     sheet.getRange(R.kpiLabel, k.c).setValue(k.label).setFontSize(8).setFontWeight('bold').setFontColor(T.muted);
-    sheet.getRange(R.kpiValue, k.c).setValue(k.value).setFontSize(20).setFontWeight('bold').setFontColor('#202124').setNumberFormat(k.fmt);
+    // v1.1.119 (reported: "US$12,345.6…" cut): whole dollars, 18 pt
+    sheet.getRange(R.kpiValue, k.c).setValue(k.value).setFontSize(18).setFontWeight('bold').setFontColor('#202124').setNumberFormat(k.fmt);
     sheet.getRange(R.kpiNote, k.c).setValue(k.note).setFontSize(8).setFontColor(T.muted);
   });
   R.kpiReturnCol = HC.pl;
@@ -9927,12 +9933,14 @@ function buildHoldingsSheet(h, prices) {
   rows(HC.weight).setNumberFormat('0%');
   sheet.getRange(R.posFirst, HC.avg, nRows, HC.plPct - HC.avg + 1).setHorizontalAlignment('right');
   rows(HC.source).setFontSize(9);
-  sheet.hideColumns(HC.sourceRaw);
+  sheet.hideColumns(HC.sourceRaw, 2);   // the source's text, an account's currency
   if (h.positions.length) sheet.hideColumns(DAY_CHANGE_COL);
 
   // ---- left, below: other accounts (kept by their balance), TOTAL INVESTED
   section(R.valHead, left.c1, left.c2, '🏦  Other accounts', 'from their statements');
-  tableHead(R.valCols, [[HC.ticker, 'Account', 2], [HC.weightBar, 'Value', 1, 'right'], [HC.weight, 'Units × unit price  ·  as of', 4], [HC.qty, 'Currency', 1, 'center'], [HC.price, 'US$', 1, 'right']]);
+  // v1.1.119 (reported: "Units × uni…" cut — E is narrow while F:H are folded): no currency column (the value says RD$
+  // or US$; the currency itself hidden in S), units × unit price · as of across E:I
+  tableHead(R.valCols, [[HC.ticker, 'Account', 2], [HC.weightBar, 'Value', 1, 'right'], [HC.weight, 'Units × unit price  ·  as of', 5], [HC.price, 'US$', 1, 'right']]);
   const dayDate = k => { const p = String(k).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2], 12); };
   if (h.valuations.length) {
     h.valuations.forEach((v, i) => {
@@ -9940,11 +9948,11 @@ function buildHoldingsSheet(h, prices) {
       sheet.getRange(r, HC.ticker, 1, 2).merge().setValue(v.account).setFontWeight('bold');
       sheet.getRange(r, HC.weightBar).setValue(v.value)
         .setNumberFormat((v.currency === 'DOP' ? '"RD$"' : '"US$"') + '#,##0');
-      sheet.getRange(r, HC.weight, 1, 4).merge().setValue(v.units && v.unitPrice ? (+Number(v.units).toFixed(4)).toLocaleString('en-US') + ' × ' +
+      sheet.getRange(r, HC.weight, 1, 5).merge().setValue(v.units && v.unitPrice ? (+Number(v.units).toFixed(4)).toLocaleString('en-US') + ' × ' +
         Number(v.unitPrice).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '  ·  ' + shortDay(v.day) : '—  ·  ' + shortDay(v.day))
         .setFontSize(9).setFontColor(T.muted);
-      sheet.getRange(r, HC.qty).setValue(v.currency).setHorizontalAlignment('center').setFontSize(9).setFontColor(T.muted);
-      sheet.getRange(r, HC.price).setFormula('=IF(' + at(HC.qty, r) + '="DOP",IFERROR(' + at(HC.weightBar, r) + '/' + RATE + ',""),' + at(HC.weightBar, r) + ')')
+      sheet.getRange(r, HC.currency).setValue(v.currency);
+      sheet.getRange(r, HC.price).setFormula('=IF(' + at(HC.currency, r) + '="DOP",IFERROR(' + at(HC.weightBar, r) + '/' + RATE + ',""),' + at(HC.weightBar, r) + ')')
         .setNumberFormat('"US$"#,##0');
       sheet.getRange(r, HC.sourceRaw).setValue(dayDate(v.day)).setNumberFormat('yyyy-mm-dd');   // v1.1.34: the date as a date (hidden)
     });
