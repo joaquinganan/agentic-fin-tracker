@@ -1443,7 +1443,8 @@ const DASH_CHART_ROWS = 14;   // v1.1.113: the rows the month chart takes
 // F vs. usual · G gap · H:K the right column · L margin. B is widened to its labels.
 const DASH_COLUMN_WIDTHS = [14, 210, 250, 96, 56, 66, 14, 190, 120, 80, 110, 14];
 // v1.1.125: the wide layout (2K / 4K): wider panels, the hidden helpers M:R as they are, the third panel in S:X past them
-const DASH_COLUMN_WIDTHS_WIDE = [14, 220, 330, 100, 60, 72, 16, 210, 130, 110, 140, 16, 100, 100, 100, 100, 100, 100, 165, 165, 165, 165, 165, 165, 14];
+// v1.1.126 (reported: X cut at 2560): narrower C, D, K and S:X — at most 2,360 px with B at its widest (tests/v226)
+const DASH_COLUMN_WIDTHS_WIDE = [14, 220, 300, 96, 60, 72, 16, 210, 130, 110, 130, 16, 100, 100, 100, 100, 100, 100, 145, 145, 145, 145, 145, 145, 14];
 /** v1.1.113: the width in pixels of columns c1..c2 (the chart spans the page). */
 function dashWidth(sheet, c1, c2) {
   let w = 0;

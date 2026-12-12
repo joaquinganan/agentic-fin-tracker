@@ -72,7 +72,7 @@ test('wide: every column open, the right panel in X:AC past the hidden helpers, 
   assert.match(String(sheet.getRange(5, 2).getValue()), /^=AC\d+$/);
   const notes = at(/^Notes — how positions are computed/);
   assert.ok(sheet.merges.some(m => m.r1 === notes[0] && m.c1 === 2 && m.c2 === 16), 'notes B:P');
-  assert.equal(sheet.widths[24], 170);
+  assert.equal(sheet.widths[24], 150);   // v1.1.126: narrower, to fit 2560 (on purpose)
 });
 
 // found in the layout preview: the band, the warnings and the notes merged across the hidden helpers — the value-over-time

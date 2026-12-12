@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.125 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.126 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.125"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.126"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -6578,7 +6578,8 @@ const DASH_CHART_ROWS = 14;   // v1.1.113: the rows the month chart takes
 // F vs. usual · G gap · H:K the right column · L margin. B is widened to its labels.
 const DASH_COLUMN_WIDTHS = [14, 210, 250, 96, 56, 66, 14, 190, 120, 80, 110, 14];
 // v1.1.125: the wide layout (2K / 4K): wider panels, the hidden helpers M:R as they are, the third panel in S:X past them
-const DASH_COLUMN_WIDTHS_WIDE = [14, 220, 330, 100, 60, 72, 16, 210, 130, 110, 140, 16, 100, 100, 100, 100, 100, 100, 165, 165, 165, 165, 165, 165, 14];
+// v1.1.126 (reported: X cut at 2560): narrower C, D, K and S:X — at most 2,360 px with B at its widest (tests/v226)
+const DASH_COLUMN_WIDTHS_WIDE = [14, 220, 300, 96, 60, 72, 16, 210, 130, 110, 130, 16, 100, 100, 100, 100, 100, 100, 145, 145, 145, 145, 145, 145, 14];
 /** v1.1.113: the width in pixels of columns c1..c2 (the chart spans the page). */
 function dashWidth(sheet, c1, c2) {
   let w = 0;
@@ -9860,8 +9861,9 @@ const HOLDINGS_TEAL = '#0F5257';
 // v1.1.124: the wide layout (2K / 4K, 2560 wide; the mock approved): every column open, and the right panel in X:AC — past
 // the hidden helpers R:W, so on screen it sits right beside the positions. Other accounts (at the panel's top),
 // Performance and the value over time; "where it is" becomes a card.
-const HOLDINGS_WIDTHS_WIDE = Object.assign({}, HOLDINGS_WIDTHS, { 3: 100, 4: 130, 6: 96, 7: 104, 8: 92, 11: 130, 12: 76, 13: 110, 14: 76,
-  16: 110, 17: 16, 24: 170, 25: 110, 26: 110, 27: 120, 28: 170, 29: 160, 30: 14 });
+// v1.1.126 (reported: AC cut at 2560, a crypto's avg cost cut in F): at most 2,360 px (tests/v226), F wider
+const HOLDINGS_WIDTHS_WIDE = Object.assign({}, HOLDINGS_WIDTHS, { 3: 100, 4: 110, 6: 112, 7: 104, 8: 92, 11: 120, 12: 76, 13: 110, 14: 76,
+  15: 120, 16: 110, 17: 16, 24: 150, 25: 105, 26: 100, 27: 110, 28: 150, 29: 140, 30: 14 });
 function holdingsLayout(size) {
   if (size === 'WIDE') {
     // no merge may cross the hidden helpers R:W (the value-over-time data runs down U:V from row 1); Other accounts shares

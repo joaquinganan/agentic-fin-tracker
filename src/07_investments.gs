@@ -586,8 +586,9 @@ const HOLDINGS_TEAL = '#0F5257';
 // v1.1.124: the wide layout (2K / 4K, 2560 wide; the mock approved): every column open, and the right panel in X:AC — past
 // the hidden helpers R:W, so on screen it sits right beside the positions. Other accounts (at the panel's top),
 // Performance and the value over time; "where it is" becomes a card.
-const HOLDINGS_WIDTHS_WIDE = Object.assign({}, HOLDINGS_WIDTHS, { 3: 100, 4: 130, 6: 96, 7: 104, 8: 92, 11: 130, 12: 76, 13: 110, 14: 76,
-  16: 110, 17: 16, 24: 170, 25: 110, 26: 110, 27: 120, 28: 170, 29: 160, 30: 14 });
+// v1.1.126 (reported: AC cut at 2560, a crypto's avg cost cut in F): at most 2,360 px (tests/v226), F wider
+const HOLDINGS_WIDTHS_WIDE = Object.assign({}, HOLDINGS_WIDTHS, { 3: 100, 4: 110, 6: 112, 7: 104, 8: 92, 11: 120, 12: 76, 13: 110, 14: 76,
+  15: 120, 16: 110, 17: 16, 24: 150, 25: 105, 26: 100, 27: 110, 28: 150, 29: 140, 30: 14 });
 function holdingsLayout(size) {
   if (size === 'WIDE') {
     // no merge may cross the hidden helpers R:W (the value-over-time data runs down U:V from row 1); Other accounts shares

@@ -65,7 +65,7 @@ test('wide: fixed vs. variable and income & deductions are cards; the income lin
 test('wide: no merge crosses the hidden helpers M:R; the panel past Z is not needed (S:X), widths set', () => {
   const { sheet } = book('WIDE');
   sheet.merges.forEach(m => assert.ok(m.c2 < 13 || m.c1 > 18, 'merge ' + JSON.stringify(m)));
-  assert.equal(sheet.widths[19], 165);
+  assert.equal(sheet.widths[19], 145);   // v1.1.126: narrower, to fit 2560 (on purpose)
   assert.deepEqual(sheet.hidden.filter(c => c >= 13 && c <= 18).sort((a, b) => a - b), [13, 14, 15, 16, 17, 18]);
 });
 

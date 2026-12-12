@@ -2,6 +2,15 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.126 (Dec 12, 2026) — the wide sheets fit 2560
+- **Reported (screenshots at 2560, 100 %):** the Dashboard's column X ran past the window (December's bar of the month
+  chart cut) and so did Holdings' AC (its US$ and "Return · annual." cut, "statements Nov 30" too); SHIBUSD's avg cost
+  (a crypto price with eight decimals) was cut in F. In the screenshots Sheets leaves the columns about 2,390 px, not the ~2,490 assumed.
+- Narrower columns: the Dashboard's C, D, K and the third panel (S:X 165 → 145); Holdings' weight, market value, 30 days
+  and the right panel; Holdings' F wider. The visible columns add up to at most 2,360 px (the Dashboard with B at its
+  widest), checked by a test.
+- Tests: `tests/v226.test.js`; v224 and v225 follow the new widths on purpose.
+
 ### v1.1.125 (Dec 12, 2026) — the Dashboard for 2K / 4K
 - **Requested** (the mock approved): with 🖥️ Display size on 2K / 4K, the Dashboard has three panels. The categories
   (B:F), and your cards, by bank and not spending (H:K) keep their columns and the hidden helpers stay in M:R, so the
