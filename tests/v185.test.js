@@ -47,8 +47,10 @@ test('all or nothing: a row misread, a total, the summary or the balance that di
     [STMT().replace('Pagos/Créditos: 5,457.50', 'Pagos/Créditos: 5,547.50'), /the summary says 6111\.00 and 5547\.50/],
     [STMT().replace('Balance al corte: 5,653.50', 'Balance al corte: 5,635.50'), /the rows go from 5000\.00 to 5653\.50, the statement says 5635\.50/],
     [STMT().replace('Gasolinera Ejemplo Norte RD$2,000.00', 'Gasolinera Ejemplo Norte US$2,000.00'), /another currency/],
-    [STMT().replace('Comisiones: 0.00', 'Comisiones: 150.00'), /fees or interest/],
-    [STMT().replace('Intereses del corte: 0.00', 'Intereses del corte: 85.10'), /fees or interest/],
+    // v1.1.120: interest and charges are rows of the list (seen in two real statements): a summary amount that no
+    // row carries is what stops the statement now
+    [STMT().replace('Comisiones: 0.00', 'Comisiones: 150.00'), /charge rows add up to 0\.00, less than the summary's fees/],
+    [STMT().replace('Intereses del corte: 0.00', 'Intereses del corte: 85.10'), /interest rows add up to 0\.00, the summary says 85\.10/],
     [STMT().replace(/^Total transacciones[^\n]+\n/m, ''), /Total transacciones/],
     [STMT().replace(/Fecha de Corte: [^\n]+/, ''), /cut date/]];
   bad.forEach(([text, why], i) => {

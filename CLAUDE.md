@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.119** (11 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.120** (12 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas— y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.119)
+## 2. Estado actual (v1.1.120)
 
-- **611 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **614 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -297,8 +297,8 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
 - **BANESCO:** transferencia **recibida** con la plantilla nueva de `canalesdigitales@` (v1.1.80; hoy la lee el lector
   viejo y el asunto la marca como ingreso), una enviada entre cuentas propias o en dólares; comisiones o cargos en el
   estado de ahorros (agregarlos a `TRANSFER_FEE_RE`); estado de ahorros en dólares con el formato de sept. 2026
-  (`US$` en cada monto se supone, v1.1.68); estado de la tarjeta con una fila en US$, comisiones o intereses (hoy van a
-  Unrecognized, v1.1.85); el formato de la tarjeta anterior a oct. 2026 no se lee (v1.1.98); si Banesco avisa el cashback por correo.
+  (`US$` en cada monto se supone, v1.1.68); estado de la tarjeta con una fila en US$ (hoy va a
+  Unrecognized, v1.1.85; los intereses y cargos ya se leen, v1.1.120); si Banesco avisa el cashback por correo.
 - **LAFISE:** estado de la tarjeta Visa Gold y un pago a la tarjeta en pesos (v1.1.79; con otro estado, revisar si el
   balance anterior "0.00" era un saldo a favor); un voucher que no sea "Compra" (devolución, reverso; hoy va a
   Unrecognized con el tipo, v1.1.83); "¡Nuevo depósito!" entre cuentas propias (si llega junto con "¡Transferencia

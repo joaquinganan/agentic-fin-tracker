@@ -346,9 +346,10 @@ summary at the top of the statement.
 BANESCO credit card (v1.1.85; the layout before October 2026 too, v1.1.110): the "Estado de Cuenta Tarjeta Banesco" statement (the *Tus Finanzas* PDF) works like
 QIK's. "Abono A Su Cuenta" is the card payment, not saved again when it is already saved from its notice or as a debit
 ("Pago Tdc") of the savings statement; the "Cashback …" rows are *Cashback*. The rows must add up to the "Total
-transacciones" line, to the summary (Consumos/Débitos and Pagos/Créditos) and to the previous and closing balances. Only
-the pesos statement without fees or interest has been seen: one in dollars, or with fees or interest, shows in
-Unrecognized and nothing is taken.
+transacciones" line, to the summary (Consumos/Débitos and Pagos/Créditos) and to the previous and closing balances.
+Interest ("Interes Mes Corriente", "Interes Mes Anterior") and charges ("Cargo Por Emision…", "Cargo De Seguro…") are
+rows like the rest and are saved in *Bank fees & taxes* (v1.1.120); they must match the summary's "Intereses del corte"
+and cover its "Comisiones". A statement with rows in dollars shows in Unrecognized and nothing is taken.
 
 **Promotions** (v1.1.101): in **📊 Tracker › 🏷️ Promotions**, one promotion per row: bank, card (empty = any of that
 bank's), category or merchant, % back, days ("Tue", "Fri-Sun"), validity and cap. The daily summary lists today's and

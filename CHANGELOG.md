@@ -2,6 +2,17 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.120 (Dec 12, 2026) — BANESCO card statements with interest or charges
+- **Reported (screenshot of Unrecognized):** two older BANESCO card statements, read again by date range, went to
+  Unrecognized: "fees or interest in the summary (not seen yet: how they are listed is not known)".
+- The two real statements, read in memory, show how: interest ("Interes Mes Corriente", "Interes Mes Anterior") and
+  charges ("Cargo Por Emision Tc Principal", "Cargo De Seguro De Robo Y Fraude") are ordinary debit rows, already in
+  "Consumos/Débitos" and the total line. "Intereses del corte" is the sum of the interest rows; "Comisiones" counted only
+  the insurance, not the card's issue charge.
+- They are read now and saved in **Bank fees & taxes** (a Custom Rule still wins). The statement is still all or
+  nothing: the interest rows must equal "Intereses del corte" and the charge rows must reach "Comisiones".
+- Tests: `tests/v220.test.js`; v185's two fee cases follow the new check on purpose.
+
 ### v1.1.119 (Dec 11, 2026) — Holdings, from the first screenshot of the new layout
 - **Reported (screenshot):**
   - the cards cut ("US$12,345.6…"): whole dollars, 18 pt;

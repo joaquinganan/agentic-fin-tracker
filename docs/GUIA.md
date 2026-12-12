@@ -187,8 +187,9 @@ moneda debe cuadrar con su total y con el resumen de arriba del estado.
 funciona igual que el de QIK. "Abono A Su Cuenta" es el pago a la tarjeta y no se repite si ya está guardado por su aviso
 o como débito ("Pago Tdc") del estado de cuenta de ahorros; las filas "Cashback …" son *Cashback*. Las filas deben cuadrar
 con la línea "Total transacciones", con el resumen (Consumos/Débitos y Pagos/Créditos) y con el balance anterior y el
-balance al corte. Por ahora solo se conoce el estado en pesos sin comisiones ni intereses: uno en dólares, o con
-comisiones o intereses, aparece en Unrecognized sin tomar nada.
+balance al corte. Los intereses ("Interes Mes Corriente", "Interes Mes Anterior") y los cargos ("Cargo Por Emision…",
+"Cargo De Seguro…") son filas como las demás y se guardan en *Bank fees & taxes* (v1.1.120); deben coincidir con
+"Intereses del corte" y cubrir "Comisiones" del resumen. Un estado con filas en dólares aparece en Unrecognized sin tomar nada.
 
 **Promociones** (desde v1.1.101): en **📊 Tracker › 🏷️ Promotions** escribes una promoción por fila: banco, tarjeta
 (vacía = cualquiera de ese banco), categoría o comercio, % de devolución, días ("martes", "viernes a domingo"), vigencia y

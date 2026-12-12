@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.119 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.120 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.119"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.120"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -4123,14 +4123,16 @@ function cardStatementEntries(cut, rows, cashbackName, keepNames) {
   return rows.map(r => {
     const type = r.kind === 'payment' ? 'Card Payment' : r.kind === 'cashback' ? 'Cashback' : 'Transaction';
     // v1.1.85: keepNames — a statement without the region and country after the merchant (BANESCO): nothing to cut
-    const merchant = r.kind === 'payment' ? r.description : r.kind === 'cashback' ? cashbackName :
+    const merchant = r.kind === 'payment' || r.kind === 'fee' ? r.description : r.kind === 'cashback' ? cashbackName :
       keepNames ? r.description : cleanCardStatementMerchant(r.description);
     const sign = r.kind === 'refund' ? -1 : 1;
-    const key = r.day + ':' + { purchase: 'P', payment: 'Y', cashback: 'C', refund: 'R' }[r.kind] + (r.currency === 'DOP' ? '' : r.currency) +
+    const key = r.day + ':' + { purchase: 'P', payment: 'Y', cashback: 'C', refund: 'R', fee: 'F' }[r.kind] + (r.currency === 'DOP' ? '' : r.currency) +
       ':' + Math.round(r.amount * 100);
     seen[key] = (seen[key] || 0) + 1;   // two equal rows on one day (two metro rides) are two rows
-    return { day: r.day, amount: sign * r.amount, currency: r.currency, merchant: merchant || r.description, type: type,
+    const entry = { day: r.day, amount: sign * r.amount, currency: r.currency, merchant: merchant || r.description, type: type,
       refund: r.kind === 'refund', ref: cut.replace(/-/g, '') + ':' + key + ':' + seen[key] };
+    if (r.kind === 'fee') entry.category = 'Bank fees & taxes';   // v1.1.120: the card's interest and charges
+    return entry;
   });
 }
 
@@ -4207,15 +4209,20 @@ function parseLAFISECardStatement(text) {
  * can go on to the next line ("Cashback Supermercado Y" / "Licor"). The section ends with "Total transacciones en RD$ …
  * RD$<débitos> RD$<créditos>". The rows must add up to that line, to the summary ("Consumos/Débitos", "Pagos/Créditos")
  * and to the balance chain (anterior + débitos − créditos = al corte), or nothing is taken. Credits: "Abono A Su Cuenta"
- * (or "Pago …") is the card payment, "Cashback …" the cashback, any other a refund. Only one sample (pesos, no fees or
- * interest): a row in dollars, or fees or interest in the summary, sends the statement to Unrecognized. Pure.
+ * (or "Pago …") is the card payment, "Cashback …" the cashback, any other a refund. A row in dollars sends the statement
+ * to Unrecognized. v1.1.120: interest and charges are debit rows ("Interes Mes Corriente", "Cargo De Seguro …"), saved in
+ * Bank fees & taxes; they must match the summary's "Intereses del corte" and reach its "Comisiones". Pure.
  */
 const BANESCO_CARD_ROW_RE = /^(\d{2})\/(\d{2})\/(\d{4}) \d{2}\/\d{2}\/\d{4} (?:\d{3,} )?(.+?) (RD|US)\$\s?(\()?([\d,]+\.\d{2})\)?$/;
 // v1.1.110: the layout before October 2026 (January–September seen): the description on the line BEFORE its row, the
 // amount without "RD$" ("29/08/2026 31/08/2026 109401 2,085.00", a credit "(14,462.80)"), and the total line's amounts
 // without "RD$" either
 const BANESCO_CARD_OLD_ROW_RE = /^(\d{2})\/(\d{2})\/(\d{4}) \d{2}\/\d{2}\/\d{4} \d{3,} (\()?([\d,]+\.\d{2})\)?$/;
-const BANESCO_CARD_TOTAL_RE = /^Total transacciones en\b.*?(?:(?:RD|US)\$\s?)?\(?([\d,]+\.\d{2})\)?\s+(?:(?:RD|US)\$\s?)?\(?([\d,]+\.\d{2})\)?$/i;
+// v1.1.120: interest ("Interes Mes Corriente", "Interes Mes Anterior") and charges ("Cargo Por Emision Tc Principal",
+// "Cargo De Seguro De Robo Y Fraude") are rows of the list → Bank fees & taxes
+const BANESCO_CARD_INTEREST_RE = /^Inter[eé]s(es)?\b/i;
+const BANESCO_CARD_CHARGE_RE = /^(Cargos?|Comisi[oó]n(es)?)\b/i;
+const BANESCO_CARD_TOTAL_RE =/^Total transacciones en\b.*?(?:(?:RD|US)\$\s?)?\(?([\d,]+\.\d{2})\)?\s+(?:(?:RD|US)\$\s?)?\(?([\d,]+\.\d{2})\)?$/i;
 // a line that goes on with the description before it: a few words, no amount, not a heading or footer
 const BANESCO_CARD_CONTINUATION_RE = /^(?!Total\b|Banesco\b|www\.|Fecha\b|Moneda\b|Detalle\b|Tus\b|Estado\b|P[áa]gina\b)[^\d$*:]{1,30}$/i;
 function parseBanescoCardStatement(text) {
@@ -4252,8 +4259,8 @@ function parseBanescoCardStatement(text) {
     last = null;   // only the line right after a row goes on with it
   });
   out.rows.forEach(r => {
-    r.kind = r.direction === 'debit' ? 'purchase' : /^Abono A Su Cuenta\b|^Pago\b/i.test(r.description) ? 'payment' :
-      /^Cashback\b/i.test(r.description) ? 'cashback' : 'refund';
+    r.kind = r.direction === 'debit' ? (BANESCO_CARD_INTEREST_RE.test(r.description) || BANESCO_CARD_CHARGE_RE.test(r.description) ? 'fee' : 'purchase') :
+      /^Abono A Su Cuenta\b|^Pago\b/i.test(r.description) ? 'payment' : /^Cashback\b/i.test(r.description) ? 'cashback' : 'refund';
   });
   // v1.1.98: either balance can be negative (in the card holder's favor)
   // v1.1.110: the older layout puts the card's number between "Balance al corte:" and its amount
@@ -4265,7 +4272,17 @@ function parseBanescoCardStatement(text) {
   if (!total) out.problems.push('the "Total transacciones" line was not found');
   if (!out.rows.length) out.problems.push('no transactions found');
   if (out.rows.some(r => r.currency !== 'DOP')) out.problems.push('a row in another currency (only RD$ statements are known)');
-  if (fees || interest) out.problems.push('fees or interest in the summary (not seen yet: how they are listed is not known)');
+  // v1.1.120: interest and charges are debit rows like any other (already in "Consumos/Débitos"). "Intereses del corte" is
+  // the sum of the interest rows; "Comisiones" counts only some charges (the insurance, not the card's issue charge), so the
+  // charge rows must reach it. Either missing from the rows → the layout is not the one seen: nothing taken.
+  const sumOf = re => +out.rows.filter(r => r.direction === 'debit' && re.test(r.description)).reduce((s, r) => s + r.amount, 0).toFixed(2);
+  const interestRows = sumOf(BANESCO_CARD_INTEREST_RE), chargeRows = sumOf(BANESCO_CARD_CHARGE_RE);
+  if (interest !== null && Math.abs(interestRows - interest) >= 0.01) {
+    out.problems.push('interest rows add up to ' + interestRows.toFixed(2) + ', the summary says ' + interest.toFixed(2));
+  }
+  if (fees && chargeRows < fees - 0.005) {
+    out.problems.push('charge rows add up to ' + chargeRows.toFixed(2) + ', less than the summary\'s fees (' + fees.toFixed(2) + ')');
+  }
   if (out.problems.length) return out;
   const near = (a, b) => Math.abs(a - b) < 0.01;
   const debits = +out.rows.filter(r => r.direction === 'debit').reduce((s, r) => s + r.amount, 0).toFixed(2);
@@ -4484,6 +4501,7 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
   if (parsed.entries) {   // v1.1.72: a card statement — the rows already saved from their alerts are left out when saved
     const items = parsed.entries.map(x => {
       let category = findCustomRuleOverride(x.merchant, rawCustomRules);
+      if (!category) category = x.category || '';   // v1.1.120: a card's interest or charge
       if (!category && x.type === 'Transaction') category = categorizeTransaction(x.merchant);   // a refund too: it nets
       if (x.type === 'Card Payment') category = EXCLUDE_CATEGORY;
       const p = x.day.split('-').map(Number);
