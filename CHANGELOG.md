@@ -2,6 +2,21 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.124 (Dec 12, 2026) — 🖥️ Display size, and Holdings for 2K / 4K
+- **Requested** (a layout for 1440p screens; the mock approved): 📊 Tracker › 🖥️ Display size — FHD (1920 wide, the
+  default, unchanged) or 2K / 4K (2560 wide; 4K at 150 % Windows scaling is the same width). Kept in the script
+  properties: the Setup Wizard rewrites Configuration. The layout is in the sheet, so it is the spreadsheet's.
+- **Holdings, wide** (`holdingsLayout()`): the positions keep their columns (B:P, every reader of Holdings unchanged)
+  with avg cost, cost basis and dividends open; the right panel goes in X:AC, past the hidden helpers R:W, so on screen it
+  sits beside them: Other accounts at its top, Performance, the value over time (10 rows). Three more cards: CASH, TODAY'S
+  MOVERS (the best and worst changepct of the day) and WHERE IT IS (the two largest accounts, the rest under them).
+- Found by rendering the wide sheet from the mock before shipping: the band, the warnings and the notes merged across
+  R:W, over the value-over-time data that runs down U:V from row 1; and Other accounts, on the positions' rows, wrote
+  its hidden date into R, the price source the live-price wait reads. No merge crosses R:W now (the band's accounts go
+  over the panel, the warnings are painted on), and the wide layout keeps that date in W.
+- `columnLetter()` (past Z) and `ensureColumnCapacity()`; the mock appends columns. The Dashboard's wide layout is next.
+- Tests: `tests/v224.test.js`.
+
 ### v1.1.123 (Dec 12, 2026) — the month chart lost its RD$
 - **Reported (screenshot, right after v1.1.122):** column H showed its text again, but the month chart's labels and axis
   read "12345.678" and "100000". v1.1.122 wrote '0.###############' on every cell of a rebuilt sheet: that is what

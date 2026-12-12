@@ -151,6 +151,11 @@ and the email filters.
   longer adds up. **Each part has its own date** (the row's unless you change it, at most a year either way): a
   November part of an October payment counts in November, while the row keeps the date its statement row is matched on.
 - **🔗 Connect IBKR** — the Query ID and token of your Interactive Brokers Flex Query (see Investments).
+- **🖥️ Display size** — (v1.1.124) **FHD** (1920 wide, the default) or **2K / 4K** (2560 wide; a 4K screen at 150 %
+  Windows scaling is the same width, or use Sheets' zoom at 150 %). The wide Holdings shows every column of the positions
+  (avg cost, cost basis and dividends are not folded) and, at their right, Other accounts, Performance and the value over
+  time, with three more cards: cash, the day's movers and where it is. The choice is the spreadsheet's (the layout is in
+  the sheet). The Dashboard's wide layout comes next.
 - **⚙️ View Config** · **🗑️ Reset System**
 
 Only one run can happen at a time; a second one is refused with a message.

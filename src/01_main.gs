@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.123"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.124"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -49,6 +49,9 @@ function onOpen() {
     .addItem("📋 Paste Broker Positions", "openPortfolioPasteDialog")   // v1.1.48
     .addItem("🔗 Connect IBKR", "openIbkrDialog")   // v1.1.80
     .addItem("🙈 Show / Hide Settings Tabs", "toggleSettingsTabs")
+    .addSubMenu(ui.createMenu("🖥️ Display size")   // v1.1.124
+      .addItem("FHD — 1920 wide", "setDisplaySizeFHD")
+      .addItem("2K / 4K — 2560 wide", "setDisplaySizeWide"))
     .addItem("⚙️ View Config", "viewConfig")
     .addSeparator()
     .addItem("🗑️ Reset System", "resetSystem")
@@ -770,6 +773,34 @@ function computeDrPayroll(grossMonthly, year) {
   const isr = r2(Math.max(0, isrAnnual) / 12);
   return { gross: gross, sfs: sfs, afp: afp, isr: isr, net: r2(gross - sfs - afp - isr),
            year: p.year, stale: p.stale, sources: p.sources };
+}
+
+/**
+ * v1.1.124: the layout of Holdings (and, next, the Dashboard): FHD (1920 wide, the default) or WIDE (2K, and 4K at 150 %
+ * scaling: 2560 wide). In the script properties, not in Configuration: the Setup Wizard rewrites that sheet. The layout
+ * is in the sheet itself, so it is one for the spreadsheet, whoever opens it.
+ */
+const DISPLAY_SIZE_PROPERTY = 'DISPLAY_SIZE';
+function displaySize() {
+  try { return PropertiesService.getScriptProperties().getProperty(DISPLAY_SIZE_PROPERTY) === 'WIDE' ? 'WIDE' : 'FHD'; }
+  catch (error) { return 'FHD'; }
+}
+function setDisplaySizeFHD() { setDisplaySize('FHD'); }
+function setDisplaySizeWide() { setDisplaySize('WIDE'); }
+function setDisplaySize(size) {
+  const config = requireConfig();
+  if (!config) return;
+  PropertiesService.getScriptProperties().setProperty(DISPLAY_SIZE_PROPERTY, size);
+  const label = size === 'WIDE' ? '2K / 4K (2560 wide)' : 'FHD (1920 wide)';
+  withRunLock(() => {
+    safeToast('Rebuilding Holdings for ' + label + '...', '🖥️ Display size', -1);
+    refreshHoldings();
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOLDINGS_SHEET);
+    if (sheet) SpreadsheetApp.setActiveSheet(sheet);
+    safeToast('Done.', '🖥️ Display size', 3);
+    safeAlert('🖥️ Display size: ' + label + '\n\nHoldings was rebuilt for it. The Dashboard keeps its layout for now.' +
+      '\n\nWith 4K, the wide layout matches Windows scaling at 150 % (or Sheets zoom at 150 % without it).');
+  });
 }
 
 /** Called by the Setup Wizard for its live preview. */

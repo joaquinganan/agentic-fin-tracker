@@ -325,6 +325,11 @@ Otras opciones del menú:
   probarlos.
 - **📊 Tracker › 🙈 Show / Hide Settings Tabs** oculta o muestra las hojas de configuración (Investment Accounts,
   Configuration, Categories).
+- **📊 Tracker › 🖥️ Display size** (v1.1.124): **FHD** (1920 de ancho, el de siempre) o **2K / 4K** (2560 de ancho; una
+  pantalla 4K con la escala de Windows al 150 % tiene el mismo ancho, o usa el zoom de Sheets al 150 %). Holdings ancho
+  muestra todas las columnas de las posiciones (costo promedio, costo y dividendos sin plegar) y, a su derecha, Other
+  accounts, Performance y el valor en el tiempo, con tres tarjetas más: efectivo, los movimientos del día y dónde está.
+  La elección es de la hoja (el diseño está en ella). El Dashboard ancho viene después.
 - **📊 Tracker › ⚙️ View Config** muestra tu configuración actual.
 - **📊 Tracker › 🗑️ Reset System** borra **todo lo que el tracker creó**: la configuración, Transactions, Bank Transfers,
   el Dashboard, las hojas Raw_, Custom Rules, Unrecognized y las corridas programadas. **No se puede deshacer.** Solo

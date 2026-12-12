@@ -223,6 +223,7 @@ class FakeSheet {
   getName() { return this.name; }
   getMaxRows() { return this.maxRows; }
   getMaxColumns() { return this.maxCols; }
+  insertColumnsAfter(after, n) { if (after !== this.maxCols) throw new Error('Mock only supports appending columns at the end'); this.maxCols += n; return this; }
   insertRowsAfter(after, n) { if (after !== this.maxRows) throw new Error('Mock only supports appending rows at the end'); this.maxRows += n; return this; }
   // v1.1.80: like Sheets, the rows below move up one
   deleteRow(r) {

@@ -414,6 +414,19 @@ function ensureRowCapacity(sheet, rows) {
   if (rows > max) sheet.insertRowsAfter(max, rows - max);
 }
 
+/** v1.1.124: the same for columns (the wide Holdings goes to AD; a new sheet has 26). */
+function ensureColumnCapacity(sheet, cols) {
+  const max = sheet.getMaxColumns();
+  if (cols > max) sheet.insertColumnsAfter(max, cols - max);
+}
+
+/** v1.1.124: a column's letters — past Z too (27 → AA). String.fromCharCode(64 + c) stops at Z. */
+function columnLetter(c) {
+  let s = '';
+  for (let n = c; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + (n - 1) % 26) + s;
+  return s;
+}
+
 /**
  * Keeps an auto-filter over the data (v1.1.5).
  * v1.1.19: filters were created once over 2,000 rows and never grew, so rows

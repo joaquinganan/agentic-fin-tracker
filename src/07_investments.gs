@@ -583,6 +583,22 @@ const HC = {
 // v1.1.119 (reported): shares, a crypto price and an account's name were cut — wider I, J, K
 const HOLDINGS_WIDTHS = { 1: 14, 2: 92, 3: 110, 4: 120, 5: 52, 6: 90, 7: 100, 8: 90, 9: 104, 10: 112, 11: 140, 12: 74, 13: 104, 14: 74, 15: 130, 16: 120, 17: 14 };
 const HOLDINGS_TEAL = '#0F5257';
+// v1.1.124: the wide layout (2K / 4K, 2560 wide; the mock approved): every column open, and the right panel in X:AC — past
+// the hidden helpers R:W, so on screen it sits right beside the positions. Other accounts (at the panel's top),
+// Performance and the value over time; "where it is" becomes a card.
+const HOLDINGS_WIDTHS_WIDE = Object.assign({}, HOLDINGS_WIDTHS, { 3: 100, 4: 130, 6: 96, 7: 104, 8: 92, 11: 130, 12: 76, 13: 110, 14: 76,
+  16: 110, 17: 16, 24: 170, 25: 110, 26: 110, 27: 120, 28: 170, 29: 160, 30: 14 });
+function holdingsLayout(size) {
+  if (size === 'WIDE') {
+    // no merge may cross the hidden helpers R:W (the value-over-time data runs down U:V from row 1); Other accounts shares
+    // its rows with the positions, so its hidden date goes to W, not R (the price's source text)
+    return { wide: true, last: 29, margin: 30, widths: HOLDINGS_WIDTHS_WIDE, perf: { c1: 24, c2: 29 }, chartRows: 10,
+      other: { c1: 24, c2: 29, acct: 24, acctN: 1, value: 25, units: 26, unitsN: 3, usd: 29, date: HC.returnNum } };
+  }
+  return { wide: false, last: HC.source, margin: HC.margin, widths: HOLDINGS_WIDTHS, perf: { c1: HC.value, c2: HC.source }, chartRows: 7,
+    other: { c1: HC.ticker, c2: HC.price, acct: HC.ticker, acctN: 2, value: HC.weightBar, units: HC.weight, unitsN: 5, usd: HC.price, date: HC.sourceRaw } };
+}
+let holdingsBannerTail = null;   // v1.1.124: wide — the warnings band goes on over X:AC (painted, not merged across R:W)
 
 /** The rows of the positions table, in h.positions' order, and each stock's Day change formula. */
 function writeHoldingPositions(sheet, h, prices, R) {
@@ -641,6 +657,7 @@ function positionOrderByValue(marketValues) {
 function buildHoldingsSheet(h, prices) {
   prices = prices || {};
   const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const HL = holdingsLayout(displaySize()), O = HL.other;   // v1.1.124
   let sheet = ss.getSheetByName(HOLDINGS_SHEET);
   if (sheet) {
     sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).breakApart();
@@ -654,16 +671,19 @@ function buildHoldingsSheet(h, prices) {
     sheet.getCharts().forEach(c => sheet.removeChart(c));   // sheet.clear() keeps embedded charts
     if (sheet.showColumns) sheet.showColumns(1, sheet.getMaxColumns());   // v1.1.117: the hidden helpers moved
   } else sheet = ss.insertSheet(HOLDINGS_SHEET);
+  ensureColumnCapacity(sheet, HL.margin);
   const T = DASH_THEME, border = SpreadsheetApp.BorderStyle, usd = '"US$"#,##0.00', usd0 = '"US$"#,##0', year = new Date().getFullYear();
-  const L = c => String.fromCharCode(64 + c);
+  const L = columnLetter;
   const nPos = Math.max(h.positions.length, 1), nCash = h.cash.length, nVal = Math.max(h.valuations.length, 1);
   const R = { kpiLabel: 4, kpiValue: 5, kpiNote: 6, posHead: 8, posCols: 9, posFirst: 10 };
   R.posLast = R.posFirst + nPos - 1; R.cashFirst = R.posLast + 1; R.posTotal = R.cashFirst + nCash;
   R.lower = R.posTotal + 2;                                            // the two columns below the positions
-  R.valHead = R.lower; R.valCols = R.valHead + 1; R.valFirst = R.valCols + 1; R.valLast = R.valFirst + nVal - 1;
-  R.grand = R.valLast + 1; R.whereHead = R.grand + 2;
-  ensureRowCapacity(sheet, R.whereHead + 60);
-  const right = { c1: HC.value, c2: HC.source }, left = { c1: HC.ticker, c2: HC.price };   // K:P and B:J
+  R.valHead = HL.wide ? R.posHead : R.lower;                           // v1.1.124: wide — at the top of the right panel
+  R.valCols = R.valHead + 1; R.valFirst = R.valCols + 1; R.valLast = R.valFirst + nVal - 1;
+  R.grand = R.valLast + 1;
+  if (HL.wide) { R.lower = R.grand + 2; R.whereHead = null; R.bottom = Math.max(R.posTotal, R.grand); }   // Performance under it
+  else { R.whereHead = R.grand + 2; R.bottom = R.grand; }
+  ensureRowCapacity(sheet, Math.max(R.lower, R.whereHead || 0) + 60);
 
   // v1.1.121: noteCols — a long note gets more columns (the Positions one was cut on the left)
   const section = (row, c1, c2, text, note, noteCols) => {
@@ -685,8 +705,8 @@ function buildHoldingsSheet(h, prices) {
     .setBorder(true, null, null, null, null, null, HOLDINGS_TEAL, border.SOLID);
 
   // ---- the page: grey; every block paints itself white (as the Dashboard, v1.1.113)
-  sheet.getRange(1, 1, R.whereHead + 40, HC.margin).setFontFamily('Roboto').setFontSize(10).setVerticalAlignment('middle').setBackground(T.page);
-  Object.keys(HOLDINGS_WIDTHS).forEach(c => sheet.setColumnWidth(Number(c), HOLDINGS_WIDTHS[c]));
+  sheet.getRange(1, 1, Math.max(R.lower, R.whereHead || 0) + 40, HL.margin).setFontFamily('Roboto').setFontSize(10).setVerticalAlignment('middle').setBackground(T.page);
+  Object.keys(HL.widths).forEach(c => sheet.setColumnWidth(Number(c), HL.widths[c]));
 
   // ---- 1-2 the band: what is in it, and when
   const accounts = [];
@@ -695,9 +715,10 @@ function buildHoldingsSheet(h, prices) {
   const shortDay = k => { const p = String(k).split('-').map(Number); return ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][p[1] - 1] + ' ' + p[2]; };
   sheet.setRowHeight(1, 44);
   sheet.setRowHeight(2, 22);
-  sheet.getRange(1, 1, 2, HC.margin).setBackground(HOLDINGS_TEAL);
+  sheet.getRange(1, 1, 2, HL.margin).setBackground(HOLDINGS_TEAL);
   sheet.getRange(1, 2, 1, 6).merge().setValue('📈  Holdings').setFontSize(20).setFontWeight('bold').setFontColor('#FFFFFF');
-  sheet.getRange(1, HC.price, 1, HC.source - HC.price + 1).merge()
+  const accountsAt = HL.wide ? HL.perf.c1 : HC.price;   // v1.1.124: wide — over the right panel, not across R:W
+  sheet.getRange(1, accountsAt, 1, HL.last - accountsAt + 1).merge()
     .setValue(accounts.join(' · ') + (lastStatement ? '  —  statements ' + shortDay(lastStatement) : ''))
     .setFontSize(9).setFontWeight('bold').setFontColor('#FFFFFF').setHorizontalAlignment('right');
   sheet.getRange(2, 2, 1, HC.source - 1).merge().setValue('All accounts  ·  US$' + (Number(h.usdRate) > 0 ? ' (RD$ at ' + Number(h.usdRate).toFixed(2) + ')' : '') +
@@ -711,9 +732,12 @@ function buildHoldingsSheet(h, prices) {
   const col = c => L(c) + R.posFirst + ':' + L(c) + R.posLast;
   const dayUsd = 'SUMPRODUCT(' + col(HC.value) + ',IFERROR(' + col(DAY_CHANGE_COL) + '/(1+' + col(DAY_CHANGE_COL) + '),0))';
   const at = (c, r) => L(c) + r;
+  // v1.1.124: where each card is — FHD B:C · D:E · I:J · K:L · M:N · O:P; wide B:C · D:E · F:G · H:I · J:K · L:N, and cash,
+  // the day's movers and where it is
+  const kc = HL.wide ? [[2, 2], [4, 2], [6, 2], [8, 2], [10, 2], [12, 3]] : [[2, 2], [4, 2], [HC.qty, 2], [HC.value, 2], [HC.pl, 2], [HC.spark, 2]];
   const kpis = [
-    { c: 2, w: 2, label: 'PORTFOLIO VALUE', value: '=' + at(HC.price, R.grand) + '', fmt: usd0,
-      note: '=IFERROR("RD$"&TEXT(' + at(HC.price, R.grand) + '*' + RATE + ',"#,##0")&" · DOP-equivalent","")' },
+    { c: 2, w: 2, label: 'PORTFOLIO VALUE', value: '=' + at(O.usd, R.grand) + '', fmt: usd0,
+      note: '=IFERROR("RD$"&TEXT(' + at(O.usd, R.grand) + '*' + RATE + ',"#,##0")&" · DOP-equivalent","")' },
     { c: 4, w: 2, label: 'TODAY', value: h.positions.length ? '=IFERROR(' + dayUsd + ',"")' : '—', fmt: '"▲ US$"#,##0;"▼ US$"#,##0;"US$"0',
       note: h.positions.length ? '=IFERROR(TEXT(' + dayUsd + '/(' + at(HC.value, R.posTotal) + '-' + dayUsd + '),"+0.00%;-0.00%")&" on positions","")' : 'No positions' },
     { c: HC.qty, w: 2, label: 'INVESTED (COST)', value: '=' + at(HC.cost, R.posTotal), fmt: usd0, note: 'positions + cash, from the ledger' },
@@ -725,6 +749,17 @@ function buildHoldingsSheet(h, prices) {
       note: 'fees US$' + h.totals.feesYtd.toFixed(2) + ' · deposits RD$' + Math.round(h.totals.contributionsYtd.DOP).toLocaleString('en-US') +
         (h.totals.contributionsYtd.USD ? ' + US$' + Math.round(h.totals.contributionsYtd.USD).toLocaleString('en-US') : '') }
   ];
+  kpis.forEach((k, i) => { k.c = kc[i][0]; k.w = kc[i][1]; });
+  if (HL.wide) {
+    const tick = col(HC.ticker), move = col(DAY_CHANGE_COL), sign = '"▲ 0.0%;▼ 0.0%;0.0%"';
+    const pick = fn => 'INDEX(' + tick + ',MATCH(' + fn + '(' + move + '),' + move + ',0))&"  "&TEXT(' + fn + '(' + move + '),' + sign + ')';
+    kpis.push({ c: 15, w: 2, label: 'CASH', value: nCash ? '=SUM(' + at(HC.value, R.cashFirst) + ':' + at(HC.value, R.posTotal - 1) + ')' : 0, fmt: usd0,
+      note: nCash ? h.cash.map(c => c.account + ' US$' + Math.round(c.amount).toLocaleString('en-US')).join(' · ') : 'no cash in the ledger' });
+    kpis.push({ c: 24, w: 2, label: 'TODAY\'S MOVERS', value: h.positions.length ? '=IFERROR(' + pick('MAX') + ',"—")' : '—', fmt: '@',
+      note: h.positions.length ? '=IFERROR("worst: "&' + pick('MIN') + ',"")' : '' });
+    kpis.push({ c: 26, w: 4, label: 'WHERE IT IS', value: '—', fmt: '@', note: 'by account, after the refresh' });
+    R.whereCard = { row: R.kpiValue, col: 26 };
+  }
   sheet.setRowHeight(R.kpiLabel, 22); sheet.setRowHeight(R.kpiValue, 38); sheet.setRowHeight(R.kpiNote, 22);
   kpis.forEach(k => {
     const block = sheet.getRange(R.kpiLabel, k.c, 3, k.w);
@@ -736,11 +771,13 @@ function buildHoldingsSheet(h, prices) {
     sheet.getRange(R.kpiValue, k.c).setValue(k.value).setFontSize(18).setFontWeight('bold').setFontColor('#202124').setNumberFormat(k.fmt);
     sheet.getRange(R.kpiNote, k.c).setValue(k.note).setFontSize(8).setFontColor(T.muted);
   });
-  R.kpiReturnCol = HC.pl;
+  R.kpiReturnCol = kpis[4].c;
+  if (HL.wide) sheet.getRange(R.kpiValue, 24).setFontSize(14);   // the day's movers: a ticker and a change, as "where it is"
   sheet.setRowHeight(7, 10);
 
   // ---- positions
-  section(R.posHead, HC.ticker, HC.source, '📊  Positions', 'avg cost · cost basis · dividends: + above the columns', 4);
+  section(R.posHead, HC.ticker, HC.source, '📊  Positions', HL.wide ? 'every column open  ·  30 days: the close of each day' :
+    'avg cost · cost basis · dividends: + above the columns', 4);
   tableHead(R.posCols, [[HC.ticker, 'Ticker'], [HC.account, 'Account'], [HC.weightBar, 'Weight', 2], [HC.avg, 'Avg cost', 1, 'right'],
     [HC.cost, 'Cost basis', 1, 'right'], [HC.div, 'Dividends', 1, 'right'], [HC.qty, 'Shares', 1, 'right'], [HC.price, 'Price', 1, 'right'],
     [HC.value, 'Market value', 1, 'right'], [HC.day, 'Day', 1, 'right'], [HC.pl, 'Unrealized P/L', 1, 'right'], [HC.plPct, 'P/L %', 1, 'right'],
@@ -787,35 +824,38 @@ function buildHoldingsSheet(h, prices) {
   if (h.positions.length) sheet.hideColumns(DAY_CHANGE_COL);
 
   // ---- left, below: other accounts (kept by their balance), TOTAL INVESTED
-  section(R.valHead, left.c1, left.c2, '🏦  Other accounts', 'from their statements');
+  // v1.1.124: its columns from the layout (O) — FHD under the positions, B:J; wide at the top of the right panel, X:AC
+  section(R.valHead, O.c1, O.c2, '🏦  Other accounts', 'from their statements');
   // v1.1.119 (reported: "Units × uni…" cut — E is narrow while F:H are folded): no currency column (the value says RD$
   // or US$; the currency itself hidden in S), units × unit price · as of across E:I
-  tableHead(R.valCols, [[HC.ticker, 'Account', 2], [HC.weightBar, 'Value', 1, 'right'], [HC.weight, 'Units × unit price  ·  as of', 5], [HC.price, 'US$', 1, 'right']]);
+  tableHead(R.valCols, [[O.acct, 'Account', O.acctN], [O.value, 'Value', 1, 'right'], [O.units, 'Units × unit price  ·  as of', O.unitsN], [O.usd, 'US$', 1, 'right']]);
   const dayDate = k => { const p = String(k).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2], 12); };
   if (h.valuations.length) {
     h.valuations.forEach((v, i) => {
       const r = R.valFirst + i;
-      sheet.getRange(r, HC.ticker, 1, 2).merge().setValue(v.account).setFontWeight('bold');
-      sheet.getRange(r, HC.weightBar).setValue(v.value)
+      const name = sheet.getRange(r, O.acct, 1, O.acctN);
+      (O.acctN > 1 ? name.merge() : name).setValue(v.account).setFontWeight('bold');
+      sheet.getRange(r, O.value).setValue(v.value)
         .setNumberFormat((v.currency === 'DOP' ? '"RD$"' : '"US$"') + '#,##0');
-      sheet.getRange(r, HC.weight, 1, 5).merge().setValue(v.units && v.unitPrice ? (+Number(v.units).toFixed(4)).toLocaleString('en-US') + ' × ' +
+      sheet.getRange(r, O.units, 1, O.unitsN).merge().setValue(v.units && v.unitPrice ? (+Number(v.units).toFixed(4)).toLocaleString('en-US') + ' × ' +
         Number(v.unitPrice).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '  ·  ' + shortDay(v.day) : '—  ·  ' + shortDay(v.day))
         .setFontSize(9).setFontColor(T.muted);
       sheet.getRange(r, HC.currency).setValue(v.currency);
-      sheet.getRange(r, HC.price).setFormula('=IF(' + at(HC.currency, r) + '="DOP",IFERROR(' + at(HC.weightBar, r) + '/' + RATE + ',""),' + at(HC.weightBar, r) + ')')
+      sheet.getRange(r, O.usd).setFormula('=IF(' + at(HC.currency, r) + '="DOP",IFERROR(' + at(O.value, r) + '/' + RATE + ',""),' + at(O.value, r) + ')')
         .setNumberFormat('"US$"#,##0');
-      sheet.getRange(r, HC.sourceRaw).setValue(dayDate(v.day)).setNumberFormat('yyyy-mm-dd');   // v1.1.34: the date as a date (hidden)
+      sheet.getRange(r, O.date).setValue(dayDate(v.day)).setNumberFormat('yyyy-mm-dd');   // v1.1.34: the date as a date (hidden)
     });
   } else {
-    sheet.getRange(R.valFirst, HC.ticker, 1, HC.price - 1).merge().setValue('Add a balance: 📊 Tracker › ➕ Add Balance or Deposit').setFontColor(T.muted);
+    sheet.getRange(R.valFirst, O.c1, 1, O.c2 - O.c1 + 1).merge().setValue('Add a balance: 📊 Tracker › ➕ Add Balance or Deposit').setFontColor(T.muted);
   }
-  stripe(R.valFirst, HC.ticker, nVal, HC.price - 1);
+  stripe(R.valFirst, O.c1, nVal, O.c2 - O.c1 + 1);
   // TOTAL INVESTED: the positions and these accounts, in US$ and RD$
-  sheet.getRange(R.grand, HC.ticker, 1, 2).merge().setValue('TOTAL INVESTED');
-  sheet.getRange(R.grand, HC.weightBar).setFormula('=IFERROR(' + at(HC.price, R.grand) + '*' + RATE + ',"")').setNumberFormat('"RD$"#,##0');
-  sheet.getRange(R.grand, HC.price).setFormula('=' + at(HC.value, R.posTotal) + '+SUM(' + at(HC.price, R.valFirst) + ':' + at(HC.price, R.valLast) + ')')
+  const grandName = sheet.getRange(R.grand, O.acct, 1, O.acctN);
+  (O.acctN > 1 ? grandName.merge() : grandName).setValue('TOTAL INVESTED');
+  sheet.getRange(R.grand, O.value).setFormula('=IFERROR(' + at(O.usd, R.grand) + '*' + RATE + ',"")').setNumberFormat('"RD$"#,##0');
+  sheet.getRange(R.grand, O.usd).setFormula('=' + at(HC.value, R.posTotal) + '+SUM(' + at(O.usd, R.valFirst) + ':' + at(O.usd, R.valLast) + ')')
     .setNumberFormat('"US$"#,##0');
-  totalRow(R.grand, HC.ticker, HC.price - 1);
+  totalRow(R.grand, O.c1, O.c2 - O.c1 + 1);
 
   // ---- the conditional looks: P/L and day colours, the price's sign
   const rule = () => SpreadsheetApp.newConditionalFormatRule();
@@ -824,20 +864,25 @@ function buildHoldingsSheet(h, prices) {
     rule().whenNumberLessThan(0).setFontColor(T.bad).setRanges([rows(HC.pl), rows(HC.plPct), rows(HC.day)]).build(),
     rule().whenTextStartsWith('✓').setFontColor('#2E7D32').setRanges([rows(HC.source)]).build(),
     rule().whenTextStartsWith('⚠').setFontColor('#B45309').setRanges([rows(HC.source)]).build()
-  ]);
+  ].concat(HL.wide ? [   // v1.1.124: the day's movers card
+    rule().whenTextContains('▲').setFontColor(T.good).setRanges([sheet.getRange(R.kpiValue, 24)]).build(),
+    rule().whenTextContains('▼').setFontColor(T.bad).setRanges([sheet.getRange(R.kpiValue, 24)]).build()] : []));
 
-  // ---- folded: avg cost, cost basis and dividends (F:H)
-  sheet.setColumnGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
-  sheet.getRange(1, HC.avg, 1, 3).shiftColumnGroupDepth(1);
-  const g = sheet.getColumnGroup(HC.avg, 1);
-  if (g) g.collapse();
+  // ---- folded: avg cost, cost basis and dividends (F:H) — v1.1.124: open in the wide layout
+  if (!HL.wide) {
+    sheet.setColumnGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
+    sheet.getRange(1, HC.avg, 1, 3).shiftColumnGroupDepth(1);
+    const g = sheet.getColumnGroup(HC.avg, 1);
+    if (g) g.collapse();
+  }
+  holdingsBannerTail = HL.wide ? { c1: HL.perf.c1, n: HL.perf.c2 - HL.perf.c1 + 1 } : null;
   // the warnings in the band at the top (row 3); the notes go under the tables, once Performance is written
   setHoldingsBanner(sheet, h.warnings);
   sheet.setFrozenRows(2);
   sheet.setHiddenGridlines(true);
   sheet.setTabColor(TAB_COLORS[HOLDINGS_SHEET]);
   R.notesEnd = R.whereHead;   // where the lower blocks start (Performance at the right, "Where it is" at the left)
-  return { sheet: sheet, rows: R };
+  return { sheet: sheet, rows: R, layout: HL };
 }
 
 /** v1.1.117: the notes and every warning, folded under the tables (the band at the top shows the first). */
@@ -875,8 +920,13 @@ function setHoldingsBanner(sheet, warnings) {
   holdingsBannerShown = (warnings || []).slice();
   const band = sheet.getRange(HOLDINGS_BANNER_ROW, 2, 1, 15);   // v1.1.117: B:P
   band.merge();
+  const tail = holdingsBannerTail ? sheet.getRange(HOLDINGS_BANNER_ROW, holdingsBannerTail.c1, 1, holdingsBannerTail.n) : null;
   sheet.getRange(HOLDINGS_BANNER_ROW, 2).setNote('');
-  if (!(warnings || []).length) { band.setValue('').setBackground(null); sheet.setRowHeight(HOLDINGS_BANNER_ROW, 10); return; }
+  if (!(warnings || []).length) {
+    band.setValue('').setBackground(null); if (tail) tail.setBackground(null);
+    sheet.setRowHeight(HOLDINGS_BANNER_ROW, 10); return;
+  }
+  if (tail) tail.setBackground('#FFF4E0');   // v1.1.124: wide — the band goes on over the right panel
   band.setValue('⚠️  ' + warnings[0] + (warnings.length > 1 ? '   (+' + (warnings.length - 1) + ' more under the tables)' : ''))
     .setBackground('#FFF4E0').setFontColor('#7A4F00').setFontSize(9).setWrap(true);
   sheet.getRange(HOLDINGS_BANNER_ROW, 2).setNote(warnings.join('\n\n'));
@@ -1063,8 +1113,9 @@ function refreshHoldings(timeLap) {
   // v1.1.117: Performance and the value over time at the right of Other accounts, "Where it is" under them; then the notes
   const end = writePerformanceBlock(built.sheet, built.rows.lower, h.returns, readHistory(),
     Object.keys(byAccount).map(a => ({ account: a, value: byAccount[a] })),
-    { row: built.rows.kpiValue, col: built.rows.kpiReturnCol, whereRow: built.rows.whereHead, warnings: h.warnings });
-  writeHoldingsNotes(built.sheet, h.warnings, Math.max(end, built.rows.grand) + 2);
+    { row: built.rows.kpiValue, col: built.rows.kpiReturnCol, whereRow: built.rows.whereHead, warnings: h.warnings,
+      perf: built.layout.perf, chartRows: built.layout.chartRows, whereCard: built.rows.whereCard });   // v1.1.124: the layout's
+  writeHoldingsNotes(built.sheet, h.warnings, Math.max(end, built.rows.bottom) + 2);
   timeLap('performance');
   // v1.1.42: every deposit notice without a recorded deposit goes to Unrecognized; recorded ones drop off it
   const notices = checkDepositNotices(ledger.getDataRange().getValues());
@@ -1652,8 +1703,9 @@ function investmentsMonthlyBrief(historyValues, ledgerValues, opts) {
  */
 function writePerformanceBlock(sheet, startRow, returns, historyValues, allocation, kpi) {
   const T = DASH_THEME, border = SpreadsheetApp.BorderStyle;
-  const L = c => String.fromCharCode(64 + c);
-  const c1 = HC.value, c2 = HC.source, width = c2 - c1 + 1;
+  const L = columnLetter;
+  // v1.1.124: its columns from the layout — FHD K:P, wide X:AC
+  const c1 = kpi && kpi.perf ? kpi.perf.c1 : HC.value, c2 = kpi && kpi.perf ? kpi.perf.c2 : HC.source, width = c2 - c1 + 1;
   const head = (row, a, b, text, note) => {
     sheet.getRange(row, a, 1, b - a + 1).setBackground(T.panel).setBorder(null, null, true, null, null, null, T.line, border.SOLID);
     sheet.getRange(row, a, 1, b - a + 1 - (note ? 2 : 0)).merge().setValue(text).setFontWeight('bold').setFontSize(11).setFontColor(HOLDINGS_TEAL);
@@ -1709,7 +1761,7 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
   if (kpi && kpi.warnings) gaps.forEach(g => kpi.warnings.push(g));   // v1.1.117: and in the notes, with the others
 
   // ---- right: the value over time, a line chart (its data in hidden U:V)
-  const chartHead = totalRow + 2, chartRows = 7;
+  const chartHead = totalRow + 2, chartRows = kpi && kpi.chartRows || 7;
   head(chartHead, c1, c2, 'Value over time', 'US$ · every recorded day');
   sheet.getRange(chartHead + 1, c1, chartRows, width).setBackground(T.panel);
   const totals = historyValues.slice(1).filter(r => r[0] && r[1] === HISTORY_TOTAL)
@@ -1738,6 +1790,12 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
   // ---- left: where it is — ranked bars (v1.1.110), one hue, largest first, with US$ and share
   const alloc = (allocation || []).filter(a => a.value > 0).sort((a, b) => b.value - a.value);
   const whereRow = kpi && kpi.whereRow ? kpi.whereRow : null;
+  // v1.1.124: wide — a card: the two largest, the rest under them
+  if (kpi && kpi.whereCard && alloc.length) {
+    const total = alloc.reduce((s, a) => s + a.value, 0), share = a => a.account + ' ' + Math.round(total > 0 ? 100 * a.value / total : 0) + '%';
+    sheet.getRange(kpi.whereCard.row, kpi.whereCard.col).setValue(alloc.slice(0, 2).map(share).join(' · ')).setFontSize(14);
+    sheet.getRange(kpi.whereCard.row + 1, kpi.whereCard.col).setValue(alloc.slice(2).map(share).join(' · ') || 'all of it');
+  }
   if (whereRow && alloc.length) {
     const lc1 = HC.ticker, lc2 = HC.price, total = alloc.reduce((s, a) => s + a.value, 0);
     head(whereRow, lc1, lc2, 'Where it is', 'share of the total');
