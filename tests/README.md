@@ -95,6 +95,7 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v217.test.js` | v1.1.117: Holdings of the mock — the band, the price's sign over its hidden text, the blocks side by side, the notes last with every warning. `holdings_rows.js` reads Holdings' columns by name. |
 | `v218.test.js` | v1.1.118: the Dashboard builds over a Year tab left by a stopped run; no freeze cuts a merged cell (the mock refuses it, as Sheets does). |
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
+| `v222.test.js` | v1.1.122: a rebuilt Dashboard, Cards tab and Holdings set every cell back to the automatic number format (an old ';;;' hid column H). |
 | `v221.test.js` | v1.1.121: Holdings texts that ran past their cells: the Positions note across four columns, the dividends note in whole numbers, a return not yet annualized alone (the 180 days in a note). |
 | `v220.test.js` | v1.1.120: BANESCO card statements with interest and charges: read as rows in Bank fees & taxes, checked against the summary. |
 | `v188.test.js` | Tab colors (the 6 AM run of Nov 17 spent 6 s in sheet order): a color already right is not written again (other case included); a color changed by hand, a tab without one and a new Raw_ sheet are written; one that can't be read is written as before; tabs of yours untouched; the order still applied with hidden sheets kept hidden; the log times the order and the colors with how many were written. |

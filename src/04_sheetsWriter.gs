@@ -1510,6 +1510,16 @@ function dashboardYearOptions(chosen, thisYear) {
 const DASH_YEAR_FORMULA = '=IFERROR(IF(AND(--$K$2>=2000,--$K$2<=2100),--$K$2,YEAR(TODAY())),YEAR(TODAY()))';
 
 /** Removes everything a previous build left behind (content alone isn't enough). */
+/**
+ * v1.1.122 (diagnosed in the real sheet): a sheet's number formats can outlive clear() and clearFormats(). The Dashboard's
+ * column H kept the ';;;' of the old hidden helper (v1.1.113–115) and showed none of the right panel's text. A rebuilt
+ * sheet sets every cell back to the automatic format before writing; each block sets its own after.
+ */
+const AUTOMATIC_NUMBER_FORMAT = '0.###############';
+function resetNumberFormats(sheet) {
+  sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).setNumberFormat(AUTOMATIC_NUMBER_FORMAT);
+}
+
 function resetDashboardSheet(sheet) {
   sheet.getCharts().forEach(c => sheet.removeChart(c));
   sheet.clearConditionalFormatRules();
@@ -1519,6 +1529,7 @@ function resetDashboardSheet(sheet) {
   all.clearDataValidations();
   sheet.clear();
   sheet.clearFormats();
+  resetNumberFormats(sheet);   // v1.1.122
   sheet.showRows(1, sheet.getMaxRows());
   if (sheet.showColumns) sheet.showColumns(1, sheet.getMaxColumns());   // v1.1.116: the helpers' columns move
   sheet.setRowHeights(1, sheet.getMaxRows(), 21);
@@ -1586,6 +1597,7 @@ function buildYearSheet(ss, lines, netRef) {
     sheet.setFrozenRows(0); sheet.setFrozenColumns(0);
     sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).breakApart();
     sheet.clear(); sheet.clearFormats();
+    resetNumberFormats(sheet);   // v1.1.122
   }
   const n = lines.length, colL = c => String.fromCharCode(64 + c), MONTHS12 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
   const Y = { head: 4, first: 5 };

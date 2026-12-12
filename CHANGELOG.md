@@ -2,6 +2,17 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.122 (Dec 12, 2026) — the Dashboard's column H showed no text
+- **Reported (screenshots), diagnosed in the real sheet** with a temporary script that logged each cell of H: the
+  values and formulas were there, the displayed text was empty, and the number format was `;;;`. Up to v1.1.115, H was a
+  hidden helper formatted `;;;` ("read by formulas, not shown"); from v1.1.116 it is the right panel's first column (card
+  names, "By bank", bank names, "Not spending", "Fixed RD$…"). The rebuild's `clear()` and `clearFormats()` left that
+  format in place: only the two titles outside the old range showed.
+- Every rebuilt sheet (Dashboard, Cards, Year, Holdings) sets all its cells back to the automatic number format before
+  writing (`resetNumberFormats`).
+- The test mock already kept number formats through `clear()`; the tests never started from an old sheet. Tests:
+  `tests/v222.test.js`.
+
 ### v1.1.121 (Dec 12, 2026) — Holdings texts that ran past their cells
 - **Reported (second screenshot of Holdings):**
   - the Positions title's note ("avg cost · cost basis · dividends: + above the columns") was cut on the left: it spans

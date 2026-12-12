@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.121 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.122 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.121"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.122"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -6614,6 +6614,16 @@ function dashboardYearOptions(chosen, thisYear) {
 const DASH_YEAR_FORMULA = '=IFERROR(IF(AND(--$K$2>=2000,--$K$2<=2100),--$K$2,YEAR(TODAY())),YEAR(TODAY()))';
 
 /** Removes everything a previous build left behind (content alone isn't enough). */
+/**
+ * v1.1.122 (diagnosed in the real sheet): a sheet's number formats can outlive clear() and clearFormats(). The Dashboard's
+ * column H kept the ';;;' of the old hidden helper (v1.1.113–115) and showed none of the right panel's text. A rebuilt
+ * sheet sets every cell back to the automatic format before writing; each block sets its own after.
+ */
+const AUTOMATIC_NUMBER_FORMAT = '0.###############';
+function resetNumberFormats(sheet) {
+  sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).setNumberFormat(AUTOMATIC_NUMBER_FORMAT);
+}
+
 function resetDashboardSheet(sheet) {
   sheet.getCharts().forEach(c => sheet.removeChart(c));
   sheet.clearConditionalFormatRules();
@@ -6623,6 +6633,7 @@ function resetDashboardSheet(sheet) {
   all.clearDataValidations();
   sheet.clear();
   sheet.clearFormats();
+  resetNumberFormats(sheet);   // v1.1.122
   sheet.showRows(1, sheet.getMaxRows());
   if (sheet.showColumns) sheet.showColumns(1, sheet.getMaxColumns());   // v1.1.116: the helpers' columns move
   sheet.setRowHeights(1, sheet.getMaxRows(), 21);
@@ -6690,6 +6701,7 @@ function buildYearSheet(ss, lines, netRef) {
     sheet.setFrozenRows(0); sheet.setFrozenColumns(0);
     sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).breakApart();
     sheet.clear(); sheet.clearFormats();
+    resetNumberFormats(sheet);   // v1.1.122
   }
   const n = lines.length, colL = c => String.fromCharCode(64 + c), MONTHS12 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
   const Y = { head: 4, first: 5 };
@@ -9821,6 +9833,7 @@ function buildHoldingsSheet(h, prices) {
     // gone — the notes of the last build were where "Where it is" is now
     sheet.showRows(1, sheet.getMaxRows());
     sheet.clear();
+    resetNumberFormats(sheet);   // v1.1.122: an old build's ';;;' can outlive clear()
     sheet.setConditionalFormatRules([]);
     sheet.getCharts().forEach(c => sheet.removeChart(c));   // sheet.clear() keeps embedded charts
     if (sheet.showColumns) sheet.showColumns(1, sheet.getMaxColumns());   // v1.1.117: the hidden helpers moved

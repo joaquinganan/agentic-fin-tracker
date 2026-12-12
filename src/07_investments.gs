@@ -649,6 +649,7 @@ function buildHoldingsSheet(h, prices) {
     // gone — the notes of the last build were where "Where it is" is now
     sheet.showRows(1, sheet.getMaxRows());
     sheet.clear();
+    resetNumberFormats(sheet);   // v1.1.122: an old build's ';;;' can outlive clear()
     sheet.setConditionalFormatRules([]);
     sheet.getCharts().forEach(c => sheet.removeChart(c));   // sheet.clear() keeps embedded charts
     if (sheet.showColumns) sheet.showColumns(1, sheet.getMaxColumns());   // v1.1.117: the hidden helpers moved
