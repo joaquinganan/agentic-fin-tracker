@@ -2,6 +2,17 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.125 (Dec 12, 2026) — the Dashboard for 2K / 4K
+- **Requested** (the mock approved): with 🖥️ Display size on 2K / 4K, the Dashboard has three panels. The categories
+  (B:F), and your cards, by bank and not spending (H:K) keep their columns and the hidden helpers stay in M:R, so the
+  daily card refresh, the named ranges and every formula are unchanged; the third panel goes in S:X, past the helpers:
+  the month chart and its table, open — the table shares its rows with the categories, so it can't be a folded group.
+- Two more cards over it: FIXED VS. VARIABLE (the two-part bar, both amounts and shares, the usual variable month) and
+  INCOME & DEDUCTIONS (gross → net, every line in the note); the income lines stay folded, under the three panels.
+- The month table's columns are one map (`MT`): its formulas, the chart's series and ranges and its highlight follow it.
+  Changing the size rebuilds the Dashboard and Holdings. FHD is as it was.
+- Tests: `tests/v225.test.js`.
+
 ### v1.1.124 (Dec 12, 2026) — 🖥️ Display size, and Holdings for 2K / 4K
 - **Requested** (a layout for 1440p screens; the mock approved): 📊 Tracker › 🖥️ Display size — FHD (1920 wide, the
   default, unchanged) or 2K / 4K (2560 wide; 4K at 150 % Windows scaling is the same width). Kept in the script

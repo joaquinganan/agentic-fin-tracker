@@ -329,7 +329,9 @@ Otras opciones del menú:
   pantalla 4K con la escala de Windows al 150 % tiene el mismo ancho, o usa el zoom de Sheets al 150 %). Holdings ancho
   muestra todas las columnas de las posiciones (costo promedio, costo y dividendos sin plegar) y, a su derecha, Other
   accounts, Performance y el valor en el tiempo, con tres tarjetas más: efectivo, los movimientos del día y dónde está.
-  La elección es de la hoja (el diseño está en ella). El Dashboard ancho viene después.
+  El Dashboard ancho (v1.1.125) agrega un tercer panel: el gráfico de meses y su tabla, abierta, junto a las categorías
+  y tus tarjetas; fijo vs. variable e ingresos y deducciones pasan a tarjetas (las líneas de ingresos siguen plegadas,
+  debajo de los paneles). La elección es de la hoja (el diseño está en ella); al cambiarla se reconstruyen ambas.
 - **📊 Tracker › ⚙️ View Config** muestra tu configuración actual.
 - **📊 Tracker › 🗑️ Reset System** borra **todo lo que el tracker creó**: la configuración, Transactions, Bank Transfers,
   el Dashboard, las hojas Raw_, Custom Rules, Unrecognized y las corridas programadas. **No se puede deshacer.** Solo

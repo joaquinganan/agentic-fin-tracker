@@ -154,8 +154,10 @@ and the email filters.
 - **🖥️ Display size** — (v1.1.124) **FHD** (1920 wide, the default) or **2K / 4K** (2560 wide; a 4K screen at 150 %
   Windows scaling is the same width, or use Sheets' zoom at 150 %). The wide Holdings shows every column of the positions
   (avg cost, cost basis and dividends are not folded) and, at their right, Other accounts, Performance and the value over
-  time, with three more cards: cash, the day's movers and where it is. The choice is the spreadsheet's (the layout is in
-  the sheet). The Dashboard's wide layout comes next.
+  time, with three more cards: cash, the day's movers and where it is. The wide Dashboard (v1.1.125) adds a third panel:
+  the month chart and its table, open, beside the categories and your cards; fixed vs. variable and income & deductions
+  become cards (the income lines stay folded, under the panels). The choice is the spreadsheet's (the layout is in the
+  sheet); both are rebuilt when you change it.
 - **⚙️ View Config** · **🗑️ Reset System**
 
 Only one run can happen at a time; a second one is refused with a message.

@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.124** (12 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.125** (12 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas— y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.124)
+## 2. Estado actual (v1.1.125)
 
-- **626 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **632 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -151,7 +151,9 @@ git push
   el Setup Wizard reescribe Configuration). Holdings arma ambos desde `holdingsLayout()`; el ancho pone su panel derecho
   en X:AC, después de los auxiliares ocultos R:W. **Ninguna celda unida puede cruzar R:W** (los datos del gráfico van en
   U:V desde la fila 1 hacia abajo) y Other accounts comparte filas con las posiciones (su fecha oculta va en W, no en R).
-  Pasada la Z, las letras salen de `columnLetter()`. Falta el Dashboard ancho (la maqueta está aprobada).
+  Pasada la Z, las letras salen de `columnLetter()`. El Dashboard ancho (v1.1.125) deja izquierda B:F, centro H:K y los
+  auxiliares M:R donde estaban, y pone el tercer panel (gráfico y tabla de meses, `MT`) en S:X; ahí la tabla de meses
+  comparte filas con las categorías, así que no se pliega. Un cambio de diseño se hace en los dos tamaños.
 - **Dashboard (v1.1.116, la maqueta aprobada):** izquierda B:F, derecha H:K, auxiliares ocultos en M:R; el mapa anual
   vive en la pestaña **Year**, de la que el Dashboard lee sus números (`Year!$C$n:$N$n`), y Year lee año, mes y tasas
   por sus nombres (se construye justo después de los controles). Ingresos y deducciones y la tabla de meses son grupos
