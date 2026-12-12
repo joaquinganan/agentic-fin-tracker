@@ -2,6 +2,13 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.127 (Dec 12, 2026) — "Your cards": a line that fits beside the bar
+- **Reported (screenshot):** a card's progress showed the daily summary's whole sentence ("Gyms: RD$… of RD$… this
+  cycle. RD$… more by Dec 1…"), cut by the cycle's bar beside it. The card shows a short line now — "Gyms: RD$… of
+  RD$… · RD$… more by Jan 14", or "cap reached (RD$… back) · until …" — and the whole sentence is the cell's note.
+  The summaries keep the sentence.
+- `dashboardCardSummary` gives a fifth value, the whole sentence. Tests: `tests/v227.test.js`; v209 follows it on purpose.
+
 ### v1.1.126 (Dec 12, 2026) — the wide sheets fit 2560
 - **Reported (screenshots at 2560, 100 %):** the Dashboard's column X ran past the window (December's bar of the month
   chart cut) and so did Holdings' AC (its US$ and "Return · annual." cut, "statements Nov 30" too); SHIBUSD's avg cost

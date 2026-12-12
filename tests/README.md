@@ -95,6 +95,7 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v217.test.js` | v1.1.117: Holdings of the mock — the band, the price's sign over its hidden text, the blocks side by side, the notes last with every warning. `holdings_rows.js` reads Holdings' columns by name. |
 | `v218.test.js` | v1.1.118: the Dashboard builds over a Year tab left by a stopped run; no freeze cuts a merged cell (the mock refuses it, as Sheets does). |
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
+| `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
 | `v226.test.js` | v1.1.126: both wide sheets fit 2560 at 100 % (visible columns ≤ 2,360 px); room for a crypto's avg cost. |
 | `v225.test.js` | v1.1.125: the wide Dashboard: the month chart and its open table in S:X past the hidden helpers, fixed vs. variable and income as cards, the income lines folded under the panels. |
 | `v224.test.js` | v1.1.124: 🖥️ Display size (FHD / 2K–4K) and the wide Holdings: every column open, the right panel in X:AC, cash, movers and where-it-is cards, no merge across the hidden helpers. |

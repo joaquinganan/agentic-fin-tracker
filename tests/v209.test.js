@@ -59,10 +59,11 @@ test('"Your cards": per card its name, its days, what it needs now, and the cycl
   assert.deepEqual(out.map(r => r[1]), ['closes 9 · due 25', 'closes 20 · due 12', '']);
   assert.match(out[0][2], /^⚠ Payment due in 2 days \(Dec 25\): RD\$1,980/);
   assert.equal(out[0][3], '', 'a payment due: no progress bar');
-  assert.match(out[1][2], /^Gas stations: RD\$3,200 of RD\$5,000 this cycle/);
+  // v1.1.127: the card's line is short; the whole sentence is the fifth value (the cell's note) — on purpose
+  assert.match(out[1][4], /^Gas stations: RD\$3,200 of RD\$5,000 this cycle/);
   assert.equal(out[1][3], 0.64, 'RD$3,200 of RD$5,000');
-  assert.deepEqual(out[2].slice(2), ['—', '']);
-  assert.deepEqual(plain(ctx.dashboardCardSummary([], [], {}, [], [], '2026-12-23')), [['No card set up', '', 'Add your cards in 📊 Tracker › Setup Wizard.', '']]);
+  assert.deepEqual(out[2].slice(2), ['—', '', '—']);
+  assert.deepEqual(plain(ctx.dashboardCardSummary([], [], {}, [], [], '2026-12-23')), [['No card set up', '', 'Add your cards in 📊 Tracker › Setup Wizard.', '', '']]);
 });
 
 test('"Your cards" is written by the build and by the daily run, under its named range — two rows a card', () => {

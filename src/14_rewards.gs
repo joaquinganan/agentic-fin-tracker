@@ -153,16 +153,20 @@ function cycleProgress(rows, cards, dayKey) {
       const until = promoShortDay(cycle.end);
       if (rule.min && spent < rule.min) {
         const gap = rule.min - spent, back = Math.min(rule.min * rule.rate, rule.cap || Infinity);
-        out.push({ gap: gap / rule.min, tone: 'info', card: card, share: spent / rule.min, text: name + ': ' + summaryMoney(spent) + ' of ' + summaryMoney(rule.min) +
+        out.push({ gap: gap / rule.min, tone: 'info', card: card, share: spent / rule.min,
+          // v1.1.127: the Dashboard card's line (the whole sentence beside the bar was cut)
+          short: rule.label + ': ' + summaryMoney(spent) + ' of ' + summaryMoney(rule.min) + ' · ' + summaryMoney(gap) + ' more by ' + until,
+          text: name + ': ' + summaryMoney(spent) + ' of ' + summaryMoney(rule.min) +
           ' this cycle. ' + summaryMoney(gap) + ' more by ' + until + ' and it all earns ' + summaryPct(rule.rate) +
           ' (at least ' + summaryMoney(back) + ' back); below it, nothing.' + (rule.note ? ' (' + rule.note + ')' : '') });
       } else if (rule.cap && spent * rule.rate >= rule.cap) {
-        out.push({ gap: 2, tone: 'warn', card: card, share: 1, text: name + ': cap reached (' + summaryMoney(rule.cap) + ' back, ' + summaryMoney(spent) +
+        out.push({ gap: 2, tone: 'warn', card: card, share: 1, short: rule.label + ': cap reached (' + summaryMoney(rule.cap) + ' back) · until ' + until,
+          text: name + ': cap reached (' + summaryMoney(rule.cap) + ' back, ' + summaryMoney(spent) +
           ' spent). Until ' + until + ' another card earns more there.' });
       }
     });
   });
-  return out.sort((a, b) => a.gap - b.gap).slice(0, REWARDS_PROGRESS_MAX).map(x => ({ tone: x.tone, text: x.text, card: x.card, share: x.share }));
+  return out.sort((a, b) => a.gap - b.gap).slice(0, REWARDS_PROGRESS_MAX).map(x => ({ tone: x.tone, text: x.text, short: x.short, card: x.card, share: x.share }));
 }
 
 /** The statements' due dates and balances ({bank: {cut, due, closing, minimum}}), kept when a statement is read. */
@@ -482,7 +486,7 @@ const DASH_CARDSUM_ROWS = 6;
  * day), how far this cycle is from a minimum or a cap, or its best promotion running today. Pure.
  */
 function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey) {
-  if (!(cards || []).length) return [['No card set up', '', 'Add your cards in 📊 Tracker › Setup Wizard.', '']];
+  if (!(cards || []).length) return [['No card set up', '', 'Add your cards in 📊 Tracker › Setup Wizard.', '', '']];
   const seen = {};
   return cards.filter(c => (seen[c.bank + '|' + c.name] ? false : (seen[c.bank + '|' + c.name] = true))).slice(0, DASH_CARDSUM_ROWS).map(c => {
     const days = [c.closeDay ? 'closes ' + c.closeDay : '', c.dueDay ? 'due ' + c.dueDay : ''].filter(Boolean).join(' · ');
@@ -491,8 +495,10 @@ function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey)
     const promo = activePromotions(promotions || [], todayKey, [c])[0];
     const now = due ? '⚠ ' + due.text.replace(/^\S+ card payment /, 'Payment ') : progress ? progress.text.replace(/^.*? · /, '')
       : promo ? 'Today: ' + summaryPct(promo.rate) + ' back · ' + describePromotion(promo) : '—';
-    // v1.1.116: [name, its days, what it needs now, the cycle's progress toward a minimum (0–1) or '']
-    return [c.bank + (c.name ? ' ' + c.name : ''), days, now, !due && progress && progress.share >= 0 ? Math.min(1, progress.share) : ''];
+    // v1.1.116: [name, its days, what it needs now, the cycle's progress toward a minimum (0–1) or '']; v1.1.127: the
+    // progress as a short line, and the whole sentence (the cell's note) last
+    const line = !due && progress && progress.short ? progress.short : now;
+    return [c.bank + (c.name ? ' ' + c.name : ''), days, line, !due && progress && progress.share >= 0 ? Math.min(1, progress.share) : '', now];
   });
 }
 
@@ -527,7 +533,8 @@ function refreshDashboardCards() {
     const row = first + 2 * k;
     sheet.getRange(row, col).setValue(r[0]);
     sheet.getRange(row, col + 2).setValue(r[1]);
-    sheet.getRange(row + 1, col).setValue(r[2]).setNote(String(r[2]).length > 55 ? r[2] : '');   // v1.1.111: the whole text
+    // v1.1.111: the whole text in the note; v1.1.127: whenever the line is shorter than it
+    sheet.getRange(row + 1, col).setValue(r[2]).setNote(String(r[2]).length > 55 || (r[4] && r[4] !== r[2]) ? (r[4] || r[2]) : '');
     if (r[3] !== '') sheet.getRange(row + 1, col + 2).setFormula('=SPARKLINE({' + (+r[3]).toFixed(3) + ',' + (1 - r[3]).toFixed(3) +
       '},{"charttype","bar";"max",1;"color1","#4472C4";"color2","#DCE3EE"})');
   });
