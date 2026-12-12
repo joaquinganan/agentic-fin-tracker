@@ -2,6 +2,15 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.121 (Dec 12, 2026) — Holdings texts that ran past their cells
+- **Reported (second screenshot of Holdings):**
+  - the Positions title's note ("avg cost · cost basis · dividends: + above the columns") was cut on the left: it spans
+    the last four columns now, not two;
+  - the dividends card's note ran past the card's edge: the deposits in whole numbers ("deposits RD$… + US$2,346");
+  - Performance's "▼ 9.9%  ·  after 180 d" ran over "Now · gain" beside it: a return not yet annualized shows alone, and
+    the cell's note says it is annualized after 180 days.
+- Tests: `tests/v221.test.js`; v210's dividends note follows the new wording on purpose.
+
 ### v1.1.120 (Dec 12, 2026) — BANESCO card statements with interest or charges
 - **Reported (screenshot of Unrecognized):** two older BANESCO card statements, read again by date range, went to
   Unrecognized: "fees or interest in the summary (not seen yet: how they are listed is not known)".

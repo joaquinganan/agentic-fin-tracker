@@ -664,10 +664,12 @@ function buildHoldingsSheet(h, prices) {
   ensureRowCapacity(sheet, R.whereHead + 60);
   const right = { c1: HC.value, c2: HC.source }, left = { c1: HC.ticker, c2: HC.price };   // K:P and B:J
 
-  const section = (row, c1, c2, text, note) => {
+  // v1.1.121: noteCols — a long note gets more columns (the Positions one was cut on the left)
+  const section = (row, c1, c2, text, note, noteCols) => {
+    const nc = note ? (noteCols || 2) : 0;
     sheet.getRange(row, c1, 1, c2 - c1 + 1).setBackground(T.panel).setBorder(null, null, true, null, null, null, T.line, border.SOLID);
-    sheet.getRange(row, c1, 1, c2 - c1 + 1 - (note ? 2 : 0)).merge().setValue(text).setFontWeight('bold').setFontSize(11).setFontColor(HOLDINGS_TEAL);
-    if (note) sheet.getRange(row, c2 - 1, 1, 2).merge().setValue(note).setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('right');
+    sheet.getRange(row, c1, 1, c2 - c1 + 1 - nc).merge().setValue(text).setFontWeight('bold').setFontSize(11).setFontColor(HOLDINGS_TEAL);
+    if (note) sheet.getRange(row, c2 - nc + 1, 1, nc).merge().setValue(note).setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('right');
     sheet.setRowHeight(row, 28);
   };
   const tableHead = (row, cells) => cells.forEach(([c, text, n, align]) => {
@@ -718,8 +720,9 @@ function buildHoldingsSheet(h, prices) {
       note: '=IFERROR(TEXT(' + at(HC.plPct, R.posTotal) + ',"+0.0%;-0.0%")&" on cost","")' },
     { c: HC.pl, w: 2, label: 'RETURN SINCE START', value: '—', fmt: '"▲ "0.0%;"▼ "0.0%;0.0%', note: 'deposits left out · Modified Dietz' },
     { c: HC.spark, w: 2, label: year + ' · DIVIDENDS', value: h.totals.dividendsYtd, fmt: usd,
-      note: 'fees US$' + h.totals.feesYtd.toFixed(2) + ' · deposited RD$' + Math.round(h.totals.contributionsYtd.DOP).toLocaleString('en-US') +
-        (h.totals.contributionsYtd.USD ? ' + US$' + h.totals.contributionsYtd.USD.toFixed(2) : '') }
+      // v1.1.121: whole numbers — the cents ran past the card
+      note: 'fees US$' + h.totals.feesYtd.toFixed(2) + ' · deposits RD$' + Math.round(h.totals.contributionsYtd.DOP).toLocaleString('en-US') +
+        (h.totals.contributionsYtd.USD ? ' + US$' + Math.round(h.totals.contributionsYtd.USD).toLocaleString('en-US') : '') }
   ];
   sheet.setRowHeight(R.kpiLabel, 22); sheet.setRowHeight(R.kpiValue, 38); sheet.setRowHeight(R.kpiNote, 22);
   kpis.forEach(k => {
@@ -736,7 +739,7 @@ function buildHoldingsSheet(h, prices) {
   sheet.setRowHeight(7, 10);
 
   // ---- positions
-  section(R.posHead, HC.ticker, HC.source, '📊  Positions', 'avg cost · cost basis · dividends: + above the columns');
+  section(R.posHead, HC.ticker, HC.source, '📊  Positions', 'avg cost · cost basis · dividends: + above the columns', 4);
   tableHead(R.posCols, [[HC.ticker, 'Ticker'], [HC.account, 'Account'], [HC.weightBar, 'Weight', 2], [HC.avg, 'Avg cost', 1, 'right'],
     [HC.cost, 'Cost basis', 1, 'right'], [HC.div, 'Dividends', 1, 'right'], [HC.qty, 'Shares', 1, 'right'], [HC.price, 'Price', 1, 'right'],
     [HC.value, 'Market value', 1, 'right'], [HC.day, 'Day', 1, 'right'], [HC.pl, 'Unrealized P/L', 1, 'right'], [HC.plPct, 'P/L %', 1, 'right'],
@@ -1666,7 +1669,8 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
   const pct = v => (v >= 0 ? '▲ ' : '▼ ') + Math.abs(v * 100).toFixed(1) + '%';
   const line = x => [x.account, dayDate(x.start), x.startValue, x.netDeposits,
     n0(x.value) + '  ·  ' + (x.gain >= 0 ? '+' : '−') + n0(Math.abs(x.gain)),
-    (x.periodReturn === null ? '—' : pct(x.periodReturn)) + '  ·  ' + (x.annualized === null ? 'after ' + ANNUALIZE_MIN_DAYS + ' d' : pct(x.annualized).replace(/^[▲▼] /, ''))];
+    // v1.1.121: not yet annualized → the return alone ("· after 180 d" ran over the cell beside it; it goes in a note)
+    (x.periodReturn === null ? '—' : pct(x.periodReturn)) + (x.annualized === null ? '' : '  ·  ' + pct(x.annualized).replace(/^[▲▼] /, ''))];
   const body = returns.accounts.map(line);
   if (returns.total) body.push(line(Object.assign({ account: 'All accounts' }, returns.total)));
   if (!body.length) body.push(['Performance appears after the first refresh', '', '', '', '', '']);
@@ -1674,6 +1678,9 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
   sheet.getRange(first, c1, body.length, width).setValues(body)
     .setBackgrounds(body.map((_, i) => new Array(width).fill(i % 2 ? T.stripe : '#FFFFFF')));
   sheet.getRange(first, c1, body.length, 1).setFontWeight('bold');
+  const pending = returns.accounts.concat(returns.total ? [returns.total] : []);
+  sheet.getRange(first, c2, body.length, 1).setNotes(body.map((_, i) => [pending[i] && pending[i].annualized === null && pending[i].periodReturn !== null ?
+    'Return since the start; annualized after ' + ANNUALIZE_MIN_DAYS + ' days.' : '']));
   sheet.getRange(first, c1 + 1, body.length, 1).setNumberFormat('yyyy-mm-dd').setFontSize(9).setFontColor(T.muted);
   sheet.getRange(first, c1 + 2, body.length, 2).setNumberFormat('#,##0');
   sheet.getRange(first, c1 + 2, body.length, width - 2).setHorizontalAlignment('right');
