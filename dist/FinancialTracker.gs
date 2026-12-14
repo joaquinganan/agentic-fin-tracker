@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.136 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.137 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.136"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.137"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -14587,13 +14587,18 @@ function dashboardPromotionRows(promotions, todayKey, cards, banks) {
   // day of the week; the card and the rate only on the first row of their group
   const cardOrder = found.map(w => w.card).filter((c, i, a) => a.indexOf(c) === i);
   const firstDay = p => Math.min.apply(null, (p.days && p.days.length ? p.days : [1]).map(d => (d + 6) % 7));
-  const list = found.slice().sort((a, b) => cardOrder.indexOf(a.card) - cardOrder.indexOf(b.card) || b.promo.rate - a.promo.rate ||
-    firstDay(a.promo) - firstDay(b.promo)).slice(0, DASH_PROMOS_ROWS);
+  // v1.1.137: within a rate, the first date it runs (Dec 14 before Dec 18), then the weekday
+  const sorted = found.slice().sort((a, b) => cardOrder.indexOf(a.card) - cardOrder.indexOf(b.card) || b.promo.rate - a.promo.rate ||
+    (a.first < b.first ? -1 : a.first > b.first ? 1 : 0) || firstDay(a.promo) - firstDay(b.promo));
+  // v1.1.137: more than the block holds — the last row says how many more, and where they are (they were dropped silently)
+  const more = sorted.length > DASH_PROMOS_ROWS ? sorted.length - (DASH_PROMOS_ROWS - 1) : 0;
+  const list = more ? sorted.slice(0, DASH_PROMOS_ROWS - 1) : sorted;
   return list.map((w, i) => [i && list[i - 1].card === w.card ? '' : w.card, w.promo.title || w.promo.merchants.concat(w.promo.categories).join(', '),
     i && list[i - 1].card === w.card && list[i - 1].promo.rate === w.promo.rate ? '' : w.promo.rate,
     promoWhen(w.promo, w.first.slice(0, 7) === todayKey.slice(0, 7) ? todayKey : w.first.slice(0, 7) + '-01', promoMonthEnd(w.first)),
     [w.promo.min ? 'min ' + summaryMoney(w.promo.min) + (w.promo.minPer === 'purchase' ? ' a purchase' : '') : '',
-      w.promo.cap ? 'cap ' + summaryMoney(w.promo.cap) : ''].filter(Boolean).join(' · ')]);
+      w.promo.cap ? 'cap ' + summaryMoney(w.promo.cap) : ''].filter(Boolean).join(' · ')])
+    .concat(more ? [['', '+' + more + ' more — every one in 🏷️ Promotions', '', '', '']] : []);
 }
 
 /** Writes the block's rows (the daily run and the Dashboard build). Nothing when the Dashboard has no block yet. */
@@ -14612,6 +14617,9 @@ function refreshDashboardPromotions(promotions, banks) {
     sheet.getRange(first, col, rows.length, 1).setValues(rows.map(r => [r[i]]));
   });
   sheet.getRange(first, 7, DASH_PROMOS_ROWS, 1).setNumberFormat('0%');
+  // v1.1.137 (reported: empty striped rows under the list): the rows without a promotion are hidden, shown again when needed
+  sheet.showRows(first, DASH_PROMOS_ROWS);
+  if (rows.length < DASH_PROMOS_ROWS) sheet.hideRows(first + rows.length, DASH_PROMOS_ROWS - rows.length);
   return rows.length;
 }
 

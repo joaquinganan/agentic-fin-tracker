@@ -2,6 +2,14 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.137 (Dec 14, 2026) — the Cards tab's promotions without empty rows
+- **Reported (screenshot of the Cards tab):** "Promotions of your cards this month" showed five empty striped rows under
+  15 promotions (the block holds 20). The rows without a promotion are hidden on every refresh (the build and the daily
+  run) and shown again when there are more.
+- More promotions than the block holds were dropped silently: the last row now says "+N more — every one in 🏷️
+  Promotions". Within a rate, the first date a promotion runs comes first (Dec 14 before Dec 18), then the weekday.
+- Tests: `tests/v237.test.js`.
+
 ### v1.1.136 (Dec 14, 2026) — fix: a card tip that contradicted the month's progress
 - **Reported (screenshot of the daily email):** "Card rewards this month" said how much LAFISE restaurants still needed
   for 10%, and a tip right under it said a coffee paid with LAFISE "earns 5% with your BHD Mi País". v1.1.129's tips
