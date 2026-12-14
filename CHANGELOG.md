@@ -2,6 +2,15 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.144 (Dec 14, 2026) — a category typed with other capitals is that category
+- **Reported (screenshot of the monthly email):** "Loan Payments" and "Payments to People" — typed with other capitals
+  — were categories of their own in the summaries: the loan counted as variable spending and could show next to
+  "Loan payments" as a second row. The Dashboard was right (SUMIFS ignores case). Now a name that is one of the
+  categories but for case and spaces is that category (`canonicalCategory`): in the daily and monthly summaries, the
+  card rewards, `isFixedCategory` / `categoryGroup`, and Custom Rules — read as the category, and the sheet gets the
+  category's name on the next update (with the old one-to-one names). A category of your own stays as you typed it.
+- Tests: `tests/v244.test.js`.
+
 ### v1.1.143 (Dec 14, 2026) — the monthly email's recommendations and recurring charges
 - **Requested (screenshot of the monthly email's end):**
   - **Recurring charges:** a fast-food meal and a tank of fuel, once a month at a similar amount, came out as a "new"

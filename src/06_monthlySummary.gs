@@ -52,7 +52,7 @@ function computeMonthlySummary(values, opts) {
     const key = normalizeDateForCompare(r[TX_COL.DATE]);
     const mk = key.slice(0, 7);
     const type = r[TX_COL.TYPE] || 'Transaction';
-    const cat = String(r[TX_COL.CATEGORY] || '');
+    const cat = canonicalCategory(r[TX_COL.CATEGORY]);   // v1.1.144: case and spaces as the Dashboard's SUMIFS
     const amt = toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]);
     const merchant = String(r[TX_COL.MERCHANT] || '');
     const bank = String(r[TX_COL.BANK] || '');

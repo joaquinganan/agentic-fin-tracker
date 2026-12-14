@@ -656,7 +656,7 @@ function refreshDashboardCards() {
     if (!r[TX_COL.DATE]) return;
     const key = normalizeDateForCompare(r[TX_COL.DATE]);
     if (key < from || key > todayKey) return;
-    rows.push({ day: key, bank: String(r[TX_COL.BANK] || ''), merchant: String(r[TX_COL.MERCHANT] || ''), category: String(r[TX_COL.CATEGORY] || ''),
+    rows.push({ day: key, bank: String(r[TX_COL.BANK] || ''), merchant: String(r[TX_COL.MERCHANT] || ''), category: canonicalCategory(r[TX_COL.CATEGORY]),
       amount: toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]), type: r[TX_COL.TYPE] || 'Transaction' });
   });
   const payments = rows.filter(r => r.type === 'Card Payment').map(r => ({ day: r.day, bank: r.bank, amount: Math.abs(r.amount) }));

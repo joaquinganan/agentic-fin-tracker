@@ -406,9 +406,25 @@ function getCategories() {
   return Object.keys(DEFAULT_CATEGORIES);
 }
 
+/**
+ * v1.1.144 (reported, the monthly email: "Loan Payments" and "Payments to People" — typed with other capitals — were
+ * categories of their own, so a loan counted as variable spending; the Dashboard's SUMIFS ignores case and counted them
+ * right): a name that is one of the categories but for case and spaces → that category's name; any other as typed. Pure.
+ */
+let CANONICAL_CATEGORY_INDEX = null;
+function canonicalCategory(name) {
+  const raw = String(name === null || name === undefined ? '' : name).trim();
+  if (!raw || DEFAULT_CATEGORIES[raw]) return raw;
+  if (!CANONICAL_CATEGORY_INDEX) {
+    CANONICAL_CATEGORY_INDEX = {};
+    getCategories().forEach(c => { CANONICAL_CATEGORY_INDEX[c.toUpperCase().replace(/\s+/g, ' ')] = c; });
+  }
+  return CANONICAL_CATEGORY_INDEX[raw.toUpperCase().replace(/\s+/g, ' ')] || raw;
+}
+
 /** v1.1.70: the group a category is shown under — a category of your own goes under 'Other'. */
 function categoryGroup(category) {
-  const c = DEFAULT_CATEGORIES[category];
+  const c = DEFAULT_CATEGORIES[canonicalCategory(category)];
   return c ? c.group : 'Other';
 }
 
@@ -417,7 +433,8 @@ function fixedCategoryNames() {
   return getCategories().filter(c => DEFAULT_CATEGORIES[c].fixed);
 }
 function isFixedCategory(category) {
-  return !!(DEFAULT_CATEGORIES[category] && DEFAULT_CATEGORIES[category].fixed);
+  const c = DEFAULT_CATEGORIES[canonicalCategory(category)];   // v1.1.144: "Loan Payments" is Loan payments
+  return !!(c && c.fixed);
 }
 
 /** v1.1.70: categories that are never spending: Exclude and Investments & savings (case and spaces ignored).
@@ -506,6 +523,7 @@ function getUserCustomRules(userEmail) {
         // also renames it in the sheet; an old name that merged several categories is kept until you choose.
         const renamed = LEGACY_CATEGORIES[category] && !LEGACY_CATEGORIES[category].within ? LEGACY_CATEGORIES[category].to : '';
         if (renamed) category = renamed;
+        category = canonicalCategory(category);   // v1.1.144: "Loan Payments" → Loan payments
 
         if (!customRules[category]) {
           customRules[category] = [];
@@ -533,13 +551,17 @@ function renameLegacyCustomRules() {
   let changed = 0;
   const values = range.getValues().map(r => {
     const old = LEGACY_CATEGORIES[String(r[0] === null || r[0] === undefined ? '' : r[0]).trim()];
-    if (!old || old.within) return [r[0]];
+    if (!old || old.within) {
+      const canonical = canonicalCategory(r[0]);   // v1.1.144: and the capitals of a category's name
+      if (canonical && canonical !== r[0]) { changed++; return [canonical]; }
+      return [r[0]];
+    }
     changed++;
     return [old.to];
   });
   if (changed) {
     range.setValues(values);
-    Logger.log('🏷️ Custom Rules moved to the v1.1.70 category names: ' + changed);
+    Logger.log('🏷️ Custom Rules moved to the category names: ' + changed);
   }
   return changed;
 }

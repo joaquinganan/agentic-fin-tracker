@@ -139,7 +139,7 @@ function computeDailySummary(values, opts) {
     if (!r[TX_COL.DATE]) continue;
     const key = normalizeDateForCompare(r[TX_COL.DATE]);
     const type = r[TX_COL.TYPE] || 'Transaction';
-    const cat = String(r[TX_COL.CATEGORY] || '');
+    const cat = canonicalCategory(r[TX_COL.CATEGORY]);   // v1.1.144: case and spaces as the Dashboard's SUMIFS
     const amt = toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]);
     // v1.1.51: money received with a category reduces that category (its amount is negative)
     const spend = (type === 'Transaction' || type === 'Transfer' || type === 'Incoming') && isSpendingCategory(cat);   // v1.1.70
