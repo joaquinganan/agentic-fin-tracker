@@ -121,8 +121,10 @@ test('crypto is priced from Coinbase (GOOGLEFINANCE errors on crypto pairs); fai
     [h.date(2026, 9, 26), 'HAPI', 'Snapshot', 'SHIBUSD', 50000.5, 0.0000061234, 0.4, '', 'USD', 'manual', '', ''],
     [h.date(2026, 9, 26), 'HAPI', 'Snapshot', 'GOOGL', 2, 300, 500, '', 'USD', 'manual', '', '']]);
   h.ctx.refreshHoldings();
-  assert.deepEqual(mock.http.requests.slice().sort(), ['https://api.coinbase.com/v2/prices/ETH-USD/spot', 'https://api.coinbase.com/v2/prices/SHIB-USD/spot'],
+  // v1.1.134 (deliberate): Coinbase's candles too (crypto's day and 30 days) — still crypto only, stocks on GOOGLEFINANCE
+  assert.deepEqual(mock.http.requests.filter(u => /\/spot$/.test(u)).sort(), ['https://api.coinbase.com/v2/prices/ETH-USD/spot', 'https://api.coinbase.com/v2/prices/SHIB-USD/spot'],
     'one batch, crypto only — stocks stay on GOOGLEFINANCE');
+  assert.ok(mock.http.requests.every(u => /coinbase\.com\/(v2\/prices|products)\/(ETH|SHIB)-USD\//.test(u)), mock.http.requests.join('\n'));
   const hold = mock.ss.getSheetByName('Holdings');
   const eth = holdingRow(h, hold, 'ETHUSD'), shib = holdingRow(h, hold, 'SHIBUSD');
   assert.equal(eth.price, 2750.12);

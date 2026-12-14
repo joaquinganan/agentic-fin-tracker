@@ -57,14 +57,14 @@ test('a category\'s bar comes first: this month up to its usual month, then grey
 
 test('the look: a grey page, white panels; the month, year and rates inside the navy band', () => {
   const { mock, dash } = book(CARDS);
-  assert.equal(bg(dash, 2, 9), '#FFF2CC', 'the month, yellow, in the band');
+  assert.equal(bg(dash, 2, 5), '#FFF2CC', 'the month, yellow, in the band');   // v1.1.130: month and year in the middle (FHD)
   assert.equal(bg(dash, 4, 3), '#1F3864');
-  assert.equal(bg(dash, 4, 4), '#FFF2CC', 'USD');
+  assert.equal(bg(dash, 2, 9), '#FFF2CC', 'USD');   // v1.1.130, on purpose: the rates at the far right (I:K, row 2)
   assert.equal(bg(dash, 11, 5), '#EEF2F7', 'the page between blocks');
   assert.equal(bg(dash, 8, 3), '#FFFFFF', 'a white card');
   const named = n => { const x = mock.ss.getRangeByName(n); return [x.getRow(), x.getColumn()]; };
   assert.deepEqual([named('DASH_MONTH'), named('DASH_YEAR'), named('RATE_USD'), named('RATE_EUR'), named('RATE_COP')],
-    [[2, 9], [2, 11], [4, 4], [4, 6], [4, 9]]);
+    [[2, 5], [4, 5], [2, 9], [2, 10], [2, 11]]);
 });
 
 test('KPIs in the mock\'s order; SPENT against the same days of the month before, with its pace; to review with emails', () => {

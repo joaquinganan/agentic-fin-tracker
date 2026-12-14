@@ -90,7 +90,7 @@ rebuilt from it on every run (your **Notes** in `Raw_<BANK>` column G are preser
 
 | Sheet | What it holds |
 |---|---|
-| Dashboard | v1.1.116, the approved mock: a navy band with the month and year (**Current month** / **Current year** follow today; a year picked from the list stays — v1.1.95) and the three rates with Google's under each; five cards — net income, **spent** (against the same days of the month before, and its pace), **% of income** against how much of the month has gone, remaining, **to review** (transfers without a category and emails not read); the categories by group with a bar against each one's usual month, the amount, its share and ▲▼ (a category with nothing this month is grey); **Income & deductions** (its title has every figure; the lines folded); at the right **Your cards** (two rows a card: its days, what it needs now, the cycle's progress), **By bank** largest first, **Not spending** and **Fixed vs. variable** as bars; **Month by month** as a chart, its table folded. The year as a heat map is the **Year** tab; the card table, "Which card for what" and the promotions, the **Cards** tab (v1.1.109). Yellow cells are yours; they live in named ranges (`DASH_MONTH`, `DASH_YEAR`, `RATE_USD/EUR/COP`, `RATE_UPDATED`, `DASH_CARDS`) and survive every rebuild. |
+| Dashboard | v1.1.116, the approved mock: a navy band with the month and year (**Current month** / **Current year** follow today; a year picked from the list stays — v1.1.95) the month and year in the middle and the three rates at the far right with Google's under each (v1.1.130; v1.1.129: while you haven't edited one, the daily run copies Google's; edit one and they stay yours, delete the "rates edited" date to give them back); five cards — net income, **spent** (against the same days of the month before, and its pace), **% of income** against how much of the month has gone, remaining, **to review** (transfers without a category and emails not read); the categories by group with a bar against each one's usual month, the amount, its share and ▲▼ (a category with nothing this month is grey); **Income & deductions** (its title has every figure; the lines folded); at the right **Your cards** (two rows a card: its days, what it needs now, the month's progress), **By bank** largest first, **Not spending** and **Fixed vs. variable** as bars; **Month by month** as a chart, its table folded. The year as a heat map is the **Year** tab; the card table, "Which card for what" and the promotions, the **Cards** tab (v1.1.109). Yellow cells are yours; they live in named ranges (`DASH_MONTH`, `DASH_YEAR`, `RATE_USD/EUR/COP`, `RATE_UPDATED`, `DASH_CARDS`) and survive every rebuild. |
 | Transactions | `Date · Bank · Merchant · Amount · Currency · Category · Description · Email Subject · Timestamp (hidden) · IsCredit · IsCashback (hidden) · Type · MessageId (hidden) · TxRef (hidden — the bank's own transaction id)` |
 | Bank Transfers | Every Type = Transfer row |
 | Raw_<BANK> | Every Type = Transaction row for that bank, plus your Notes |
@@ -215,7 +215,7 @@ suite against another copy of the code.
 - A real **LAFISE transfer** .eml (current extractor is a stopgap).
 - A real **cashback** email (IsCashback has never been YES on real data).
 - A real **multi-row BHD email with a declined row** (M1 is covered by a synthetic fixture only).
-- Exchange rates are manual; EUR/COP defaults are approximations.
+- Exchange rates follow Google until you edit one (v1.1.129); a bank's rate differs a little from Google's.
 - A shared setup for a friend's banks (multi-user).
 
 ---
@@ -368,8 +368,8 @@ email of the 1st lists the month that starts, the daily email says once when a b
 Dashboard shows them to the end of the month, or of the next one once published.
 
 **Your cards in the summaries** (v1.1.104): the daily email lists **card payments** due within 3 days (the amount from
-BDI's and BANESCO's statements; for others, the day in the Setup Wizard), how far each category is from its cycle
-**minimum** (LAFISE pays nothing below it) or which **cap** is reached, and on Mondays the week's promotions. The monthly
+BDI's and BANESCO's statements; for others, the day in the Setup Wizard), how far each category is from its
+**minimum** of the calendar month (v1.1.128) (LAFISE pays nothing below it) or which **cap** is reached, the **card tips** — a purchase another of your cards pays more for, by its program (v1.1.129) — and on Mondays the week's promotions. The monthly
 email works out the **cashback left on the table** purchase by purchase and lists **recurring charges**, new ones and
 price rises marked. The Dashboard shows the week's promotions under "Which card for what".
 

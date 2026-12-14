@@ -2,6 +2,95 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.134 (Dec 14, 2026) — Holdings: a fast rebuild, even rows, a readable value chart, crypto's day and 30 days
+- **Reported (execution log):** "investments › holdings table: 195 s", and "⏱ Holdings › old borders and notes: 1 s" —
+  so v1.1.133's guess (the whole-sheet `setBorder`) was wrong: 159 s went before the clean-up, in removing the last
+  build's folded groups, which asked every row's depth up to row 600 and every column's up to 30 (~630 calls to
+  Sheets, about a quarter of a second each there). Each build now records where it puts its groups (script property
+  `SHEET_GROUPS`, per sheet) and the next removes those (a few calls); with no record, or a group not where it was
+  recorded, it scans only up to the last used row and column. Holdings and the Dashboard share it; the log says
+  "⏱ <sheet> › groups (N calls)" and "⏱ Holdings › reset". To confirm in the next runs.
+- **Reported (screenshot):** Positions' rows of uneven height. At 2K / 4K the Performance and "Value over time" titles
+  set 28 px on rows they share with positions (as the Dashboard's right column did, v1.1.112): only FHD, where the block
+  is under the positions, sets it now. And Holdings' rebuild never reset row heights, so another layout's survived:
+  every row starts at 21 px.
+- **"Value over time"** was a flat line on an axis from 0 to 30000: the axis now runs from a little under the lowest
+  day to a little over the highest, in round steps (`chartAxisWindow`), formatted US$ (the axis and its data column).
+- **Crypto's "Day" and "30 days"** (empty: GOOGLEFINANCE has no crypto history) come from Coinbase: the day against
+  12:00 AM (the hourly candle the daily summary already uses), the 30 days from its daily candles (one request per pair,
+  all at once), drawn from the closes written in the SPARKLINE. The day counts in TODAY and the movers; Portfolio History
+  still keeps no session change for crypto (the daily summary values crypto at midnight by itself).
+- Tests: `tests/v234.test.js`; v129 follows on purpose (Coinbase's candles are requested too).
+
+### v1.1.133 (Dec 14, 2026) — fix: clearNote(), and a clean-up that can't stop a build
+- **Reported (execution log):** "❌ Error during investments: TypeError: all.clearNotes is not a function". v1.1.131
+  called `Range.clearNotes()`, which Apps Script doesn't have — it is `clearNote()` — and the test mock had been given
+  the same wrong name, so every test passed. The investments step stopped with Holdings half reset (its merges broken,
+  not rebuilt); opening the Dashboard would have failed the same way. That run also spent 3 minutes before the error,
+  where the only new call was v1.1.132's `setBorder` over the whole sheet (the likely cause; to confirm with the new
+  "⏱ <sheet> › old borders and notes" line).
+- `clearSheetLeftovers` calls `clearNote()`, covers the rows a build uses (the last build's last row, at least 200)
+  instead of every row, logs its time, and only logs a failure: tidying never stops a build. The mock has only
+  `clearNote()`, and a test fails if the code calls `clearNotes`. Tests: `tests/v233.test.js`; v231 follows.
+
+### v1.1.132 (Dec 14, 2026) — no old borders through the cards; Holdings with today's rate
+- **Reported (screenshot of Holdings at 2K / 4K):** grey vertical lines through the cards in rows 4-6 — at H|I, L|M
+  ("2026 · DIVIDENDS") and AA|AB ("Where it is"). They were the cards' left and right borders of another layout (FHD's
+  K:L and M:N, or an older build's), left under the cards merged over them now: borders outlived the rebuild, as
+  number formats (v1.1.122) and notes (v1.1.131) did. Reproduced in the mock by switching FHD → 2K / 4K (and back); the
+  Dashboard had one too (FHD's month box, D2|E2, inside the wide subtitle). `clearSheetLeftovers` removes every border
+  and note before each rebuild — Dashboard and Cards, Year, Holdings (which now also calls `clearFormats()`).
+- **Seen in the same screenshot:** Holdings said "RD$ at 59.50" while the Dashboard had Google's 61.93 — the daily
+  run updated the rates after the investments step. The "rates" step now runs before it.
+- Tests: `tests/v232.test.js`; v229 and v231 follow on purpose.
+
+### v1.1.131 (Dec 14, 2026) — no notes left on empty cells
+- **Reported (screenshot):** the Dashboard showed note marks on empty cells (I5, J5, J32, L12, L15). Sheets' `clear()`
+  and `clearFormats()` leave notes, so every rebuild kept the notes of each earlier layout — the rates' note, the cards'
+  lines and "Not spending" where they used to be; switching the display size added the other size's. The Dashboard
+  and Cards (`resetDashboardSheet`), Year and Holdings now clear their notes before rebuilding; the notes of the
+  current layout are written again.
+- The test mock keeps notes through `clear()` like Sheets (and `clearNotes()` removes them), so a rebuild that forgets
+  them fails. Tests: `tests/v231.test.js`.
+
+### v1.1.130 (Dec 14, 2026) — the band: month and year in the middle, the rates at the far right
+- **Requested:** after v1.1.129 put the rates under the month and year, the month and year filters go in the middle
+  of the band and the exchange rates at its far right. FHD (band B:K, its middle D:F only ~220 px): the month (row 2)
+  and the year (row 4) stacked, each input merged over E:F, the subtitle over B:C; the rates in H:K. 2K / 4K (band
+  B:X): the month and year side by side in H:K, the middle, and the rates in U:X, past the hidden helpers M:R. The
+  rates' inputs are on row 2 and Google's under them on row 4 ("rates follow Google" / "rates edited …" under the label).
+- Every position is in one map, `dashBand(wide)`; the month and year helpers (C3, E3) and the currency conversions
+  read the cells from it, and the named ranges move with the size, so switching the size keeps what you chose.
+- Tests: `tests/v230.test.js`; v195, v200, v211 and v229 follow on purpose.
+
+### v1.1.129 (Dec 14, 2026) — the band's controls together, rates that follow Google, daily tips from the programs
+- **Requested (screenshot):** the Dashboard's band had the month and year in H:K and the three rates spread over C:K,
+  COP under the month. The rates now sit under the month and year, in the same four columns as "Your cards" below:
+  H "💱 DOP per 1", I:K USD · EUR · COP (the currency inside the cell's format), Google's rate under each, and
+  "rates edited Dec 14" / "rates follow Google" under the label. Both sizes; the named ranges move (RATE_USD/EUR/COP,
+  RATE_UPDATED), so Holdings, the Year tab and the summaries are unchanged, and a Dashboard of v1.1.128 keeps its rates.
+- **Reported:** the rates still had the September default (59.50 per US$ against Google's ~61.9). While no rate is
+  edited (no date), the daily run's new "rates" step copies GOOGLEFINANCE's (kept in the hidden row 3, `RATE_GOOGLE`)
+  into the yellow cells. Edit one and the date is stamped and the three stay yours; delete the date to give them back
+  to Google. A rate still loading, or less than half / more than double the one in the cell, is skipped.
+- **Requested:** the daily summary's card tips used a fixed list (pharmacies → BHD, supermarkets and utilities →
+  BANESCO). They now follow each card's program — the monthly's rules (`CARD_PROGRAMS`): a purchase on another bank's
+  card that one of yours pays more for, the promotion of that day counted for the card used, at least RD$10 back. A
+  card whose minimum the month hasn't reached is named only when the card used earned nothing ("once the month
+  reaches RD$5,000 there (RD$1,500 so far)").
+- Tests: `tests/v229.test.js`; integration, v127 and v211 follow on purpose.
+
+### v1.1.128 (Dec 14, 2026) — card rewards count the calendar month
+- **Reported (screenshot):** "Card rewards this cycle" said "RD$… more by Dec 14" for a LAFISE card that closes on the
+  14th. The banks compute the base cashback — its minimums and caps — on the whole previous calendar month, not on the
+  billing cycle that ends on the statement day. The progress toward a minimum or a cap now counts from the 1st of the
+  month and runs to its last day ("RD$… more by Dec 31"); a purchase of Nov 20 no longer adds to December's minimum,
+  and one of Dec 16 still does. It no longer needs the card's statement day.
+- The daily summary's section is "Card rewards this month"; "Your cards" on the Dashboard follows. The program notes
+  say "calendar month" (BANESCO SuperCashBack's "closes the day before the cut" is gone), and the card notes of the
+  Dashboard still at their v1.1.127 default are upgraded. `billingCycle` is replaced by `rewardsMonth`.
+- Tests: `tests/v228.test.js`; v178, v204, v205, v209 and v227 follow the month on purpose.
+
 ### v1.1.127 (Dec 12, 2026) — "Your cards": a line that fits beside the bar
 - **Reported (screenshot):** a card's progress showed the daily summary's whole sentence ("Gyms: RD$… of RD$… this
   cycle. RD$… more by Dec 1…"), cut by the cycle's bar beside it. The card shows a short line now — "Gyms: RD$… of

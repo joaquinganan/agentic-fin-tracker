@@ -146,7 +146,7 @@ function computeDailySummary(values, opts) {
     const open = type === 'Transfer' && cat === '';
     const month = key.slice(0, 7);
     const item = { merchant: String(r[TX_COL.MERCHANT] || ''), bank: String(r[TX_COL.BANK] || ''), category: cat, amount: amt, type: type };
-    // v1.1.104: the last ~2 months, for the billing cycle's progress and the card payments
+    // v1.1.104: the last ~2 months, for the month's progress (v1.1.128: calendar month) and the card payments
     if (key >= rewardsFrom && key <= dayKey) rewardRows.push(Object.assign({ day: key }, item));
 
     if (spend && (s.firstKey === null || key < s.firstKey)) s.firstKey = key;
@@ -232,12 +232,12 @@ function computeDailySummary(values, opts) {
   s.ibkrToken = opts.ibkrToken || null;       // v1.1.89: IBKR's token about to expire, or expired
   s.notSent = opts.notSent || null;           // v1.1.90: the previous summary wasn't sent
   s.recommendations = summaryRecommendations(s);
-  s.tips = summaryCardTips(s.items, opts.cards || []);
+  s.tips = summaryCardTips(s.items, opts.cards || [], rewardRows.filter(r => r.day.slice(0, 7) === dayKey.slice(0, 7)), opts.promotions || [], dayKey);
   // v1.1.101: the Promotions sheet — today's, and a promotion yesterday's purchase missed (one tip per merchant)
   const promo = promotionSummary(opts.promotions || [], normalizeDateForCompare(today), dayKey, s.items, opts.cards || []);
   s.promotionsToday = promo.today;
   promo.tips.forEach(t => { if (!s.tips.some(x => x.text.indexOf(t.text.split(' (')[0] + ' (') === 0)) s.tips.push(t); });
-  // v1.1.104: the billing cycle's minimums and caps, the card payments coming up, and on Mondays the week's promotions
+  // v1.1.104: the minimums and caps (v1.1.128: of the calendar month), the card payments coming up, and on Mondays the week's promotions
   const todayKey = normalizeDateForCompare(today);
   s.progress = cycleProgress(rewardRows, opts.cards || [], dayKey);
   s.dues = dueNotices(opts.cards || [], opts.cardDues || {}, rewardRows.filter(r => r.type === 'Card Payment').map(r => ({ day: r.day, bank: r.bank,
@@ -337,24 +337,13 @@ function summaryTypicalView(s) {
     subject: ' (' + summarySignedPct(s.vsTypical) + ' vs. typical day)' };
 }
 
-/** Card tips for yesterday's purchases, only for banks with a cashback rate in the card table. */
-function summaryCardTips(items, cards) {
-  const rateByBank = {}, nameByBank = {};
-  // v1.1.78: with several cards from one bank, the one with the best rate
-  cards.forEach(c => { if (c.rate > (rateByBank[c.bank] || 0)) { rateByBank[c.bank] = c.rate; nameByBank[c.bank] = c.name || ''; } });
-  const tips = [];
-  const seen = {};
-  items.forEach(it => {
-    if (it.type !== 'Transaction' || !(it.amount > 0) || seen[it.merchant]) return;
-    const text = normalizeKeyword(it.merchant);
-    const rule = CARD_TIP_RULES.find(r => r.test.test(text));
-    if (!rule || !rateByBank[rule.bank] || it.bank === rule.bank) return;
-    seen[it.merchant] = true;
-    const rate = rateByBank[rule.bank];
-    tips.push({ text: it.merchant + ' (' + summaryMoney(it.amount) + ' on ' + it.bank + '): ' + rule.label.toLowerCase() +
-      ' earn ' + summaryPct(rate) + ' with your ' + rule.bank + (nameByBank[rule.bank] ? ' ' + nameByBank[rule.bank] : '') + ' card — about ' + summaryMoney(it.amount * rate) + ' back.' });
-  });
-  return tips;
+/**
+ * Card tips for yesterday's purchases. v1.1.129: from each card's program (CARD_PROGRAMS, the same rules as the monthly
+ * "cashback left on the table"), no longer only pharmacies, supermarkets and utilities (CARD_TIP_RULES, still the rules
+ * of a card with no product). `monthRows`: this month's purchases so far, for the programs' minimums. Pure.
+ */
+function summaryCardTips(items, cards, monthRows, promotions, dayKey) {
+  return dailyCardTips(items, cards || [], monthRows || items, promotions || [], dayKey || '');
 }
 
 /**
@@ -701,9 +690,9 @@ function buildDailySummaryEmail(s, opts) {
       T.push('', 'Promotions today:');
       s.promotionsToday.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
     }
-    if ((s.progress || []).length) {   // v1.1.104: this billing cycle's minimums and caps
-      rows.push(ekSection('Card rewards this cycle', ekNotes(s.progress)));
-      T.push('', 'Card rewards this cycle:', ...s.progress.map(x => '  • ' + x.text));
+    if ((s.progress || []).length) {   // v1.1.104: this month's minimums and caps (v1.1.128: calendar month, not cycle)
+      rows.push(ekSection('Card rewards this month', ekNotes(s.progress)));
+      T.push('', 'Card rewards this month:', ...s.progress.map(x => '  • ' + x.text));
     }
     if (s.tips.length) {   // v1.1.104: no tips, no section
       rows.push(ekSection('Card & cashback tips', ekNotes(s.tips.map(t => ({ tone: 'info', text: t.text })))));

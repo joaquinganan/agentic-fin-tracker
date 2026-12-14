@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.127"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.134"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -79,7 +79,7 @@ function onEdit(e) {
       r.getColumn() <= range.getLastColumn() && range.getColumn() <= r.getLastColumn();
     if (!["RATE_USD", "RATE_EUR", "RATE_COP"].some(name => overlaps(ss.getRangeByName(name)))) return;
     const stamp = ss.getRangeByName("RATE_UPDATED");
-    if (stamp) stamp.setValue(new Date()).setNumberFormat("yyyy-MM-dd");
+    if (stamp) stamp.setValue(new Date()).setNumberFormat(DASH_RATES_EDITED_FMT);   // v1.1.129
   } catch (err) {
     // never let a convenience trigger surface an error to the user
   }
@@ -1157,6 +1157,9 @@ function runGmailMonitorCore(search, config, opts) {
       ["uber receipts", () => { rides = reconcileRideReceipts(new Date(), search.range ? search.range.start : null); }],
       // v1.1.29: broker emails → Investment Ledger, bank deposits → ledger, Holdings rebuilt.
       // Isolated like every step here: an investments problem never affects the bank side.
+      // v1.1.129; v1.1.132 (reported: Holdings said "RD$ at 59.50" with the Dashboard at 61.93): before investments, which
+      // converts with the Dashboard's rate — after it, Holdings always had the rate of the day before
+      ["rates", () => { Logger.log('Dashboard rates: ' + refreshDashboardRates()); }],
       // v1.1.76: before recategorize — the day's Portfolio History snapshot can only be taken that day, while
       // recategorize redoes everything on the next run. Reported: the 6 AM run hit the 6-minute limit inside
       // recategorize, the snapshot was never taken, and the next email had no daily change.

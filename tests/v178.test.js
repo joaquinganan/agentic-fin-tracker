@@ -91,7 +91,7 @@ test('"Which card for what" follows your LAFISE card (v1.1.105: a column per car
   const both = mx([CLASICA, GOLD, { bank: 'BANESCO', product: 'BANESCO_SUPERCASHBACK' }]);
   assert.deepEqual(both.columns.map(c => c.label), ['LAFISE Clásica Mastercard', 'LAFISE Visa Gold', 'BANESCO'], 'two of one bank: named by the card');
   assert.deepEqual(row(both, 'Supermarkets').cells, ['—', '10% if ≥ RD$10,000 · cap RD$4,000', '7% · cap RD$5,000 (shared with liquor)']);
-  assert.equal(row(both, 'Supermarkets').best, 'LAFISE Visa Gold once the cycle reaches RD$10,000; otherwise BANESCO');
+  assert.equal(row(both, 'Supermarkets').best, 'LAFISE Visa Gold once the month reaches RD$10,000; otherwise BANESCO');
   assert.match(row(both, 'Taxi apps (Uber, DiDi)').best, /^LAFISE Clásica Mastercard/);
   assert.equal(both.notes.length, 4, 'each program\'s note and the MCC note');
 

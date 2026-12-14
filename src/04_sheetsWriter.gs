@@ -1312,19 +1312,46 @@ const DASH_CURRENT_MONTH = 'Current month';
 const DASH_CURRENT_YEAR = 'Current year';
 const DASH_NAMES = {
   month: 'DASH_MONTH', year: 'DASH_YEAR', yearNum: 'DASH_YEAR_NUM', monthNum: 'DASH_MONTH_NUM', periodStart: 'DASH_PERIOD_START',
-  usd: 'RATE_USD', eur: 'RATE_EUR', cop: 'RATE_COP', ratesUpdated: 'RATE_UPDATED', cards: 'DASH_CARDS'
+  usd: 'RATE_USD', eur: 'RATE_EUR', cop: 'RATE_COP', ratesUpdated: 'RATE_UPDATED', cards: 'DASH_CARDS',
+  googleRates: 'RATE_GOOGLE'   // v1.1.129: GOOGLEFINANCE's three rates (hidden row 3), for the rates that follow Google
 };
 // Where v1.1.19/v1.1.20 kept the same inputs — read once, on the first build of this layout.
+// v1.1.129: "rates edited Dec 14" (the date you edited a rate), or "rates follow Google" (no date: the daily run updates them)
+const DASH_RATES_EDITED_FMT = '"rates edited "mmm d;;;"rates follow Google"';
+/**
+ * v1.1.129 (reported: the rates still had the September default, RD$59.50 per US$ against Google's ~61.9): while no rate
+ * was edited ("rates edited" has no date), every daily run copies GOOGLEFINANCE's three rates (RATE_GOOGLE, hidden row 3)
+ * into the yellow cells. A rate you edit stamps the date (onEdit) and the three stay yours; deleting the date gives them
+ * back to Google. A Google rate still loading, or less than half / more than double the one in the cell, is skipped.
+ * → a line for the log.
+ */
+function refreshDashboardRates() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const google = ss.getRangeByName(DASH_NAMES.googleRates), stamp = ss.getRangeByName(DASH_NAMES.ratesUpdated);
+  if (!google || !stamp) return 'no Dashboard rates yet';
+  if (Object.prototype.toString.call(stamp.getValue()) === '[object Date]') return 'edited by you — kept';
+  const values = google.getValues()[0], done = [];
+  ['usd', 'eur', 'cop'].forEach((key, i) => {
+    const cell = ss.getRangeByName(DASH_NAMES[key]), g = Number(values[i]);
+    if (!cell || !(g > 0)) return;
+    const now = Number(cell.getValue());
+    if (now > 0 && (g < now / 2 || g > now * 2)) return;
+    const next = Math.round(g * 10000) / 10000;
+    if (next !== now) { cell.setValue(next); done.push(key.toUpperCase() + ' ' + next); }
+  });
+  return done.length ? 'from Google: ' + done.join(', ') : 'already Google\'s';
+}
+
 const DASH_LEGACY = { year: 'G4', usd: 'G5', eur: 'I5', cop: 'K5', ratesUpdated: 'M5', cards: 'I8:L10' };
 const DASH_DEFAULT_RATES = { usd: 59.50, eur: 64.00, cop: 0.0150 }; // seeded 23-Sep-2026; EUR/COP approximate
 // Card notes (v1.1.22, from each program's terms). A note still equal to one
 // of the OLD defaults is upgraded on the next build; anything you typed is kept.
 const CARD_NOTES = {
-  LAFISE: '10/10: 10% in 10 categories, each only from a minimum spend per billing cycle, ' +
+  LAFISE: '10/10: 10% in 10 categories, each only from a minimum spend per calendar month, ' +
     'with caps per category and RD$7,000/month in total. See "Which card for what" below.',
   // v1.1.78: the same 10/10 program on the Visa Gold, with its own categories, minimums and caps (its terms)
   LAFISE_GOLD: '10/10: 10% in 10 categories (supermarkets, gas, Amazon, restaurants & fast food, telecom, insurance, ' +
-    'tickets, salons, laundries, streaming), each only from a minimum spend per billing cycle, with caps per category ' +
+    'tickets, salons, laundries, streaming), each only from a minimum spend per calendar month, with caps per category ' +
     'and RD$10,000/month in total. See "Which card for what" below.',
   BANESCO: 'SuperCashBack: 7% in supermarkets & liquor stores (cap RD$5,000), fast food (cap RD$500), ' +
     'electricity, water & public services (cap RD$2,000), salons, barbershops & spa (cap RD$1,000). No minimum spend.',
@@ -1336,7 +1363,13 @@ const OLD_DEFAULT_CARD_NOTES = [
   '10/10 program: 10% only in the categories listed below, each with a minimum spend and a cap per billing cycle. ' +
     'Groceries, pharmacy and utilities earn nothing.',                                  // v1.1.21
   '10/10: 10% in 10 categories, each only from a minimum spend per cycle (15th → 14th), ' +
-    'with caps per category and RD$7,000/month in total. See "Which card for what" below.'  // v1.1.22-23
+    'with caps per category and RD$7,000/month in total. See "Which card for what" below.', // v1.1.22-23
+  // v1.1.128: the minimums count over the calendar month, not the billing cycle
+  '10/10: 10% in 10 categories, each only from a minimum spend per billing cycle, ' +
+    'with caps per category and RD$7,000/month in total. See "Which card for what" below.',
+  '10/10: 10% in 10 categories (supermarkets, gas, Amazon, restaurants & fast food, telecom, insurance, ' +
+    'tickets, salons, laundries, streaming), each only from a minimum spend per billing cycle, with caps per category ' +
+    'and RD$10,000/month in total. See "Which card for what" below.'
 ];
 /**
  * v1.1.27: card PRODUCTS — public facts about each cashback program (name,
@@ -1522,8 +1555,22 @@ function dashboardYearOptions(chosen, thisYear) {
 }
 
 /** v1.1.95: the year every formula uses (hidden helper E3): the Year cell's, or today's when it says "Current year". */
-// v1.1.116: the Year cell is K2 (it was F4)
-const DASH_YEAR_FORMULA = '=IFERROR(IF(AND(--$K$2>=2000,--$K$2<=2100),--$K$2,YEAR(TODAY())),YEAR(TODAY()))';
+// v1.1.116: the Year cell is K2 (it was F4); v1.1.130: where the layout puts it (dashBand), as "$E$4"
+const dashYearFormula = y => `=IFERROR(IF(AND(--${y}>=2000,--${y}<=2100),--${y},YEAR(TODAY())),YEAR(TODAY()))`;
+
+/**
+ * v1.1.130 (requested): the band's controls — the month and year in the middle, the rates at the far right, Google's
+ * under each. FHD: the band is B:K, its middle D:F is narrow, so the month (row 2) and the year (row 4) are stacked,
+ * each input over E:F, and the rates take H:K. Wide: the month and year stay side by side in H:K (the middle of B:X),
+ * the rates go to U:X (past the hidden helpers M:R, in the third panel's columns). The rates' inputs are on row 2,
+ * Google's on row 4 (its numbers in the hidden row 3). → cells as [row, col], inputs as [row, firstCol, lastCol].
+ */
+function dashBand(wide) {
+  return wide
+    ? { subtitleCols: 5, monthLabel: [2, 8], month: [2, 9, 9], yearLabel: [2, 10], year: [2, 11, 11], rateLabel: [2, 21], rateCols: [22, 23, 24], edited: [4, 21] }
+    : { subtitleCols: 2, monthLabel: [2, 4], month: [2, 5, 6], yearLabel: [4, 4], year: [4, 5, 6], rateLabel: [2, 8], rateCols: [9, 10, 11], edited: [4, 8] };
+}
+const dashA1 = (row, col) => '$' + columnLetter(col) + '$' + row;
 
 /** Removes everything a previous build left behind (content alone isn't enough). */
 /**
@@ -1533,6 +1580,70 @@ const DASH_YEAR_FORMULA = '=IFERROR(IF(AND(--$K$2>=2000,--$K$2<=2100),--$K$2,YEA
  * (what Sheets reports for automatic) is a fixed format, not automatic — the month chart's labels lost their RD$.
  */
 const AUTOMATIC_NUMBER_FORMAT = '0.###############';
+/**
+ * v1.1.132 (reported, screenshot): grey lines through Holdings' cards (H|I, L|M, AA|AB) — the cards' borders of an
+ * earlier layout (FHD's, after switching to 2K / 4K; an older build's) stayed under the cards merged over them now, as
+ * number formats (v1.1.122) and notes (v1.1.131) outlived clear(). A rebuilt sheet removes every border and every note
+ * first; the build writes its own again.
+ */
+// v1.1.133 (reported: "TypeError: all.clearNotes is not a function" stopped the investments step and left Holdings half
+// reset; that run also spent 3 minutes before it): the method is Range.clearNote(), and the clean-up covers the rows a
+// build uses (the last build's last row, at least SHEET_LEFTOVER_ROWS), not the whole sheet. It only tidies: a failure
+// is logged and the build goes on.
+const SHEET_LEFTOVER_ROWS = 200;
+/**
+ * v1.1.134 (reported, log: "investments › holdings table: 195 s", 159 s of it before the clean-up): removing the last
+ * build's folded groups asked every row's depth up to row 600 and every column's up to 30 — ~630 calls to Sheets, a
+ * quarter of a second each on that sheet (to confirm with "⏱ Holdings › reset" and "⏱ <sheet> › groups"). Each build
+ * now records where it puts its groups (script properties, per sheet) and the next one removes those; with no record
+ * (the first run after updating) it asks only up to the sheet's last used row and column.
+ */
+const SHEET_GROUPS_PROPERTY = 'SHEET_GROUPS';
+function readSheetGroups() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(SHEET_GROUPS_PROPERTY) || '{}') || {}; } catch (error) { return {}; }
+}
+function rememberSheetGroup(sheet, kind, first, last) {
+  try {
+    const all = readSheetGroups(), name = sheet.getName();
+    all[name] = (all[name] || []).concat([{ kind: kind, first: first, last: last }]);
+    PropertiesService.getScriptProperties().setProperty(SHEET_GROUPS_PROPERTY, JSON.stringify(all));
+  } catch (error) { Logger.log('Groups of ' + sheet.getName() + ' not recorded: ' + error); }
+}
+function removeSheetGroups(sheet) {
+  const started = Date.now(), name = sheet.getName(), all = readSheetGroups();
+  let calls = 0, missed = !all[name];
+  if (all[name]) {
+    // a group not where it was recorded (rows inserted by hand, say): the scan below finds it
+    all[name].forEach(g => {
+      try {
+        if (g.kind === 'rows') { calls++; if (sheet.getRowGroupDepth(g.first) > 0) { calls++; sheet.getRange(g.first, 1, g.last - g.first + 1, 1).shiftRowGroupDepth(-1); } else missed = true; }
+        else { calls++; if (sheet.getColumnGroupDepth(g.first) > 0) { calls++; sheet.getRange(1, g.first, 1, g.last - g.first + 1).shiftColumnGroupDepth(-1); } else missed = true; }
+      } catch (error) { missed = true; Logger.log('Group of ' + name + ' not removed: ' + error); }
+    });
+    delete all[name];
+    try { PropertiesService.getScriptProperties().setProperty(SHEET_GROUPS_PROPERTY, JSON.stringify(all)); } catch (error) { /* kept: removed again next time */ }
+  }
+  if (missed) {
+    const rows = Math.min(sheet.getMaxRows(), 600, sheet.getLastRow() + 2), cols = Math.min(sheet.getMaxColumns(), 30, sheet.getLastColumn() + 1);
+    for (let r = 1; r <= rows; r++) { calls++; const d = sheet.getRowGroupDepth(r); if (d > 0) { calls++; sheet.getRange(r, 1).shiftRowGroupDepth(-d); } }
+    for (let c = 1; c <= cols; c++) { calls++; const d = sheet.getColumnGroupDepth(c); if (d > 0) { calls++; sheet.getRange(1, c).shiftColumnGroupDepth(-d); } }
+  }
+  Logger.log('⏱ ' + name + ' › groups (' + calls + ' calls): ' + Math.round((Date.now() - started) / 1000) + ' s');
+  return calls;
+}
+
+function clearSheetLeftovers(sheet) {
+  const started = Date.now();
+  try {
+    const rows = Math.min(sheet.getMaxRows(), Math.max(sheet.getLastRow(), SHEET_LEFTOVER_ROWS));
+    const area = sheet.getRange(1, 1, rows, sheet.getMaxColumns());
+    area.setBorder(false, false, false, false, false, false);
+    area.clearNote();   // v1.1.131
+  } catch (error) {
+    Logger.log('⚠️ ' + sheet.getName() + ': old borders and notes not cleared — ' + error);
+  }
+  Logger.log('⏱ ' + sheet.getName() + ' › old borders and notes: ' + Math.round((Date.now() - started) / 1000) + ' s');
+}
 function resetNumberFormats(sheet) {
   const rows = sheet.getMaxRows(), cols = sheet.getMaxColumns();
   const formats = sheet.getRange(1, 1, rows, cols).getNumberFormats();
@@ -1553,18 +1664,16 @@ function resetDashboardSheet(sheet) {
   const all = sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns());
   all.breakApart();
   all.clearDataValidations();
+  removeSheetGroups(sheet);   // v1.1.109; v1.1.134: before clear() (its fallback reads the last used row), where they were put
+  // v1.1.131 (reported: note marks on empty cells): clear() and clearFormats() leave notes — each rebuild kept the notes
+  // of every earlier layout (the rates, the cards, "Not spending" where they used to be); v1.1.132: and borders
+  clearSheetLeftovers(sheet);
   sheet.clear();
   sheet.clearFormats();
   resetNumberFormats(sheet);   // v1.1.122
   sheet.showRows(1, sheet.getMaxRows());
   if (sheet.showColumns) sheet.showColumns(1, sheet.getMaxColumns());   // v1.1.116: the helpers' columns move
   sheet.setRowHeights(1, sheet.getMaxRows(), 21);
-  // v1.1.109: the row groups of the last build (a rebuild places them elsewhere)
-  const last = Math.min(sheet.getMaxRows(), 600);
-  for (let r = 1; r <= last; r++) {
-    const depth = sheet.getRowGroupDepth(r);
-    if (depth > 0) sheet.getRange(r, 1).shiftRowGroupDepth(-depth);
-  }
 }
 
 /**
@@ -1622,7 +1731,7 @@ function buildYearSheet(ss, lines, netRef) {
     sheet.clearConditionalFormatRules();
     sheet.setFrozenRows(0); sheet.setFrozenColumns(0);
     sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).breakApart();
-    sheet.clear(); sheet.clearFormats();
+    sheet.clear(); sheet.clearFormats(); clearSheetLeftovers(sheet);   // v1.1.131–132: notes and borders of an earlier build
     resetNumberFormats(sheet);   // v1.1.122
   }
   const n = lines.length, colL = c => String.fromCharCode(64 + c), MONTHS12 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
@@ -1780,7 +1889,8 @@ function buildOrRefreshDashboard() {
 
   // the cells the formulas read: month, period, year (hidden row 3), the rates (row 4, inside the band)
   const MONTH_NUM = '$C$3', PERIOD = '$D$3', ELAPSED = '$H$3', NET_DOP = `$D$${R.netDop}`;
-  const USD = '$D$4', EUR = '$F$4', COP = '$I$4';
+  const BAND = dashBand(wide);   // v1.1.130: the month and year in the middle, the rates at the far right
+  const [USD, EUR, COP] = BAND.rateCols.map(c => dashA1(2, c));
   const fxSum = criteria => [['DOP', null], ['USD', USD], ['EUR', EUR], ['COP', COP]]
     .map(([cur, r]) => `SUMIFS(Transactions!$D:$D,${criteria},Transactions!$E:$E,"${cur}")` + (r ? `*${r}` : ''))
     .join('+');
@@ -1821,26 +1931,28 @@ function buildOrRefreshDashboard() {
   sheet.setRowHeight(5, 18);
   sheet.getRange(1, 1, 5, lastCol).setBackground(T.navy);
   sheet.getRange(1, 2, 1, 5).merge().setValue('💰  Financial Tracker').setFontSize(20).setFontWeight('bold').setFontColor('#FFFFFF');
-  sheet.getRange(2, 2, 1, 5).merge()   // v1.1.116: which month, and on what day of it
+  sheet.getRange(2, 2, 1, BAND.subtitleCols).merge()   // v1.1.116: which month, and on what day of it (v1.1.130: FHD, B:C)
     .setFormula(`=TEXT(${PERIOD},"mmmm yyyy") & IF(TEXT(${PERIOD},"yyyymm")=TEXT(TODAY(),"yyyymm"),"  ·  day " & DAY(TODAY()) & " of " & DAY(EOMONTH(TODAY(),0)),"") & "  ·  amounts in DOP-equivalent"`)
     .setFontColor(T.band);
   const label = (row, col, text) => sheet.getRange(row, col).setValue(text).setFontWeight('bold').setHorizontalAlignment('right').setFontColor('#FFFFFF');
   const input = range => range.setBackground(T.input).setFontColor(T.navy).setFontWeight('bold').setHorizontalAlignment('center')
     .setBorder(true, true, true, true, null, null, T.inputBorder, border.SOLID);
-  // the month and the year side by side on row 2, a row as low as a dropdown (row 1 is the title's)
-  label(2, 8, '📅  Month');
-  input(sheet.getRange('I2').setValue(inputs.month).setDataValidation(SpreadsheetApp.newDataValidation()
+  // the month and the year (v1.1.130: where dashBand puts them; an input over two columns is merged), rows as low as a dropdown
+  const box = ([r, c1, c2]) => (c2 > c1 ? sheet.getRange(r, c1, 1, c2 - c1 + 1).merge() : sheet.getRange(r, c1));
+  label(BAND.monthLabel[0], BAND.monthLabel[1], '📅  Month');
+  input(box(BAND.month).setValue(inputs.month).setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInList([DASH_CURRENT_MONTH].concat(DASH_MONTHS), true).setAllowInvalid(false).build()));
-  label(2, 10, 'Year');
-  input(sheet.getRange('K2').setValue(year)   // v1.1.100: wide enough for "Current year" (K is 110 px)
+  label(BAND.yearLabel[0], BAND.yearLabel[1], 'Year');
+  input(box(BAND.year).setValue(year)   // v1.1.100: wide enough for "Current year" (≥ 110 px)
     .setNumberFormat('0').setDataValidation(SpreadsheetApp.newDataValidation()
       .requireValueInList(dashboardYearOptions(year, now.getFullYear()), true).setAllowInvalid(false).build()));
+  const MONTH_CELL = dashA1(BAND.month[0], BAND.month[1]), YEAR_CELL = dashA1(BAND.year[0], BAND.year[1]);
 
   // 3: hidden helpers — month, period, year; this month so far and the same days of the month before; the month gone
   const monthList = DASH_MONTHS.map(m => `"${m}"`).join(',');
   sheet.getRange('B3').setValue('helpers (hidden row)');
-  sheet.getRange('C3').setFormula(`=IF($I$2="${DASH_CURRENT_MONTH}",MONTH(TODAY()),MATCH($I$2,{${monthList}},0))`);
-  sheet.getRange('E3').setFormula(DASH_YEAR_FORMULA);
+  sheet.getRange('C3').setFormula(`=IF(${MONTH_CELL}="${DASH_CURRENT_MONTH}",MONTH(TODAY()),MATCH(${MONTH_CELL},{${monthList}},0))`);
+  sheet.getRange('E3').setFormula(dashYearFormula(YEAR_CELL));
   sheet.getRange('D3').setFormula('=DATE($E$3,$C$3,1)');
   // v1.1.116: spending so far — what the TOTAL counts: no payment, cashback, Exclude, investment or split row; money
   // received only when it has a category (it lowers that category)
@@ -1852,25 +1964,32 @@ function buildOrRefreshDashboard() {
   sheet.getRange('H3').setFormula(`=MAX(0,MIN(1,(TODAY()-${PERIOD}+1)/DAY(EOMONTH(${PERIOD},0))))`);
   sheet.hideRows(3);
 
-  // 4-5: the rates and Google's, and when you edited them
-  sheet.getRange('B4').setValue('DOP per 1 unit').setFontColor(T.band).setFontSize(9);
-  [[4, 'USD', 3, 'usd', 'USDDOP'], [6, 'EUR', 5, 'eur', 'EURDOP'], [9, 'COP', 8, 'cop', 'COPDOP']].forEach(([cell, text, lab, key, pair]) => {
-    label(4, lab, text);
-    input(sheet.getRange(4, cell).setValue(rate(key)).setNumberFormat('0.0000').setDataValidation(SpreadsheetApp.newDataValidation()
-      .requireNumberGreaterThan(0).setAllowInvalid(false).build()));
-    sheet.getRange(5, cell).setFormula(`=IFERROR("Google "&TEXT(GOOGLEFINANCE("CURRENCY:${pair}"),"0.00##"),"")`)
-      .setFontSize(8).setFontColor(T.band).setHorizontalAlignment('center');
-  });
-  sheet.getRange('J4').setValue('rates edited').setFontSize(8).setFontColor(T.band).setHorizontalAlignment('right');
-  sheet.getRange('K4').setValue(inputs.ratesUpdated !== null ? inputs.ratesUpdated : '—').setNumberFormat('mmm d')
-    .setFontSize(9).setFontColor('#FFFFFF').setHorizontalAlignment('left')
-    .setNote('Stamped automatically when you edit a rate (onEdit, 01_main.gs).');
-  sheet.getRange('B5').setValue('Yellow cells are yours to edit — everything else updates by itself.')
+  // the rates (v1.1.129: together, each with its currency in the cell and Google's under it; v1.1.130: at the far right,
+  // on row 2, Google's on row 4); GOOGLEFINANCE's numbers in the hidden row 3 (RATE_GOOGLE)
+  label(2, BAND.rateLabel[1], '💱  DOP per 1');
+  [['usd', 'USDDOP', '"USD "0.00##'], ['eur', 'EURDOP', '"EUR "0.00##'], ['cop', 'COPDOP', '"COP "0.0000']]
+    .forEach(([key, pair, fmt], i) => {
+      const col = BAND.rateCols[i];
+      input(sheet.getRange(2, col).setValue(rate(key)).setNumberFormat(fmt).setDataValidation(SpreadsheetApp.newDataValidation()
+        .requireNumberGreaterThan(0).setAllowInvalid(false).build()));
+      sheet.getRange(3, col).setFormula(`=IFERROR(GOOGLEFINANCE("CURRENCY:${pair}"),"")`);
+      sheet.getRange(4, col).setFormula(`=IFERROR("Google "&TEXT(${columnLetter(col)}3,"0.00##"),"")`)
+        .setFontSize(8).setFontColor(T.band).setHorizontalAlignment('center');
+    });
+  sheet.getRange(BAND.edited[0], BAND.edited[1]).setValue(inputs.ratesUpdated !== null ? inputs.ratesUpdated : '—').setNumberFormat(DASH_RATES_EDITED_FMT)
+    .setFontSize(8).setFontColor(T.band).setHorizontalAlignment('right')
+    .setNote('While no rate is edited, the daily run copies Google\'s rates into the yellow cells. Edit one and they stay ' +
+      'yours (the date is stamped here); delete the date to let them follow Google again.');
+  sheet.getRange('B4').setValue('Yellow cells are yours to edit — everything else updates by itself.')
     .setFontSize(8).setFontStyle('italic').setFontColor(T.band);
 
   const nameRange = (key, a1) => setNamedRangeSafe(ss, DASH_NAMES[key], sheet.getRange(a1));
-  nameRange('month', 'I2'); nameRange('year', 'K2'); nameRange('monthNum', 'C3'); nameRange('periodStart', 'D3'); nameRange('yearNum', 'E3');
-  nameRange('usd', 'D4'); nameRange('eur', 'F4'); nameRange('cop', 'I4'); nameRange('ratesUpdated', 'K4');
+  const a1 = (r, c) => columnLetter(c) + r;
+  nameRange('month', a1(BAND.month[0], BAND.month[1])); nameRange('year', a1(BAND.year[0], BAND.year[1]));
+  nameRange('monthNum', 'C3'); nameRange('periodStart', 'D3'); nameRange('yearNum', 'E3');
+  ['usd', 'eur', 'cop'].forEach((key, i) => nameRange(key, a1(2, BAND.rateCols[i])));
+  nameRange('ratesUpdated', a1(BAND.edited[0], BAND.edited[1]));
+  nameRange('googleRates', a1(3, BAND.rateCols[0]) + ':' + a1(3, BAND.rateCols[2]));
   sheet.setRowHeight(6, 10);
 
   // ---- the Year tab: every number below reads from it (built now: its formulas read the names just set)
@@ -2128,6 +2247,7 @@ function buildOrRefreshDashboard() {
   // v1.1.125: wide — the month table shares its rows with the categories: never folded
   [[R.income, R.netDop]].concat(wide ? [] : [[R.monthsCols, R.monthsLast]]).forEach(([first, last]) => {
     sheet.getRange(first, 1, last - first + 1, 1).shiftRowGroupDepth(1);
+    rememberSheetGroup(sheet, 'rows', first, last);   // v1.1.134
     const group = sheet.getRowGroup(first, 1);
     if (group) group.collapse();
   });

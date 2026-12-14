@@ -96,7 +96,8 @@ test('card tips name your card; they come from the wizard\'s cards', () => {
   const cards = h.plain(h.ctx.readDashboardCards(mock.ss));
   // v1.1.104: with the product and the statement and payment days, for the card rewards in the summaries
   assert.deepEqual(cards.find(c => c.bank === 'BHD'), { bank: 'BHD', rate: 0.05, name: 'Mi País', product: 'BHD_MIPAIS', closeDay: 1, dueDay: 22 });
-  const tips = h.plain(h.ctx.summaryCardTips([{ merchant: 'FARMA VALUE FD05', bank: 'POPULAR', amount: 2000, type: 'Transaction' }], cards));
+  // v1.1.129, on purpose: the tips follow the card's program, which pays by category (every saved purchase has one)
+  const tips = h.plain(h.ctx.summaryCardTips([{ merchant: 'FARMA VALUE FD05', bank: 'POPULAR', amount: 2000, category: 'Health & pharmacy', type: 'Transaction' }], cards));
   assert.match(tips[0].text, /pharmacies earn 5% with your BHD Mi País card — about RD\$100 back/);
 });
 

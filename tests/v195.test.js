@@ -51,7 +51,7 @@ test('a new Dashboard starts on "Current year"; every formula reads the year fro
   assert.equal(named('DASH_YEAR').getValue(), 'Current year');   // v1.1.116: the Year cell is I2 (was F4)
   assert.deepEqual([named('DASH_YEAR_NUM').getRow(), named('DASH_YEAR_NUM').getColumn()], [3, 5], 'E3');
   assert.equal(dash.getRange('D3').getValue(), '=DATE($E$3,$C$3,1)');
-  const others = [...dash.cells.entries()].filter(([k, v]) => typeof v === 'string' && v.startsWith('=') && v.includes('$K$2') && k !== '3,5');
+  const others = [...dash.cells.entries()].filter(([k, v]) => typeof v === 'string' && v.startsWith('=') && v.includes('$E$4') && k !== '3,5');   // v1.1.130: the Year cell is E4 (FHD)
   assert.deepEqual(others, [], 'only E3 reads the Year cell');
 });
 

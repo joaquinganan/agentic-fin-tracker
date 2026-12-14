@@ -203,8 +203,9 @@ muestra hasta fin de mes, o hasta el mes siguiente si ya está publicado.
 
 **Tus tarjetas en los resúmenes** (desde v1.1.104): el diario avisa los **pagos de tarjeta** que vencen en 3 días (con
 el monto del estado de cuenta de BDI y Banesco; de los demás, el día del Setup Wizard), cuánto te falta para el
-**mínimo** de cada categoría en el ciclo (LAFISE no paga nada por debajo) o qué **tope** ya alcanzaste, y los lunes las
-promociones de la semana. El mensual calcula el **cashback que dejaste de ganar** compra por compra y lista los **cobros
+**mínimo** de cada categoría en el mes calendario (LAFISE no paga nada por debajo) o qué **tope** ya alcanzaste, los **consejos de tarjeta** (una compra que otra de tus tarjetas paga mejor según su programa, v1.1.129) y los lunes las
+promociones de la semana. Las **tasas de cambio** del Dashboard siguen a Google mientras no edites una; si la editas,
+quedan tuyas (borra la fecha de "rates edited" para que vuelvan a seguir a Google). El mensual calcula el **cashback que dejaste de ganar** compra por compra y lista los **cobros
 recurrentes**, con los nuevos y los que subieron de precio. El Dashboard muestra las promociones de la semana debajo de
 "Which card for what".
 

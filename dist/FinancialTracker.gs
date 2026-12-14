@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.127 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.134 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.127"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.134"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -92,7 +92,7 @@ function onEdit(e) {
       r.getColumn() <= range.getLastColumn() && range.getColumn() <= r.getLastColumn();
     if (!["RATE_USD", "RATE_EUR", "RATE_COP"].some(name => overlaps(ss.getRangeByName(name)))) return;
     const stamp = ss.getRangeByName("RATE_UPDATED");
-    if (stamp) stamp.setValue(new Date()).setNumberFormat("yyyy-MM-dd");
+    if (stamp) stamp.setValue(new Date()).setNumberFormat(DASH_RATES_EDITED_FMT);   // v1.1.129
   } catch (err) {
     // never let a convenience trigger surface an error to the user
   }
@@ -1170,6 +1170,9 @@ function runGmailMonitorCore(search, config, opts) {
       ["uber receipts", () => { rides = reconcileRideReceipts(new Date(), search.range ? search.range.start : null); }],
       // v1.1.29: broker emails → Investment Ledger, bank deposits → ledger, Holdings rebuilt.
       // Isolated like every step here: an investments problem never affects the bank side.
+      // v1.1.129; v1.1.132 (reported: Holdings said "RD$ at 59.50" with the Dashboard at 61.93): before investments, which
+      // converts with the Dashboard's rate — after it, Holdings always had the rate of the day before
+      ["rates", () => { Logger.log('Dashboard rates: ' + refreshDashboardRates()); }],
       // v1.1.76: before recategorize — the day's Portfolio History snapshot can only be taken that day, while
       // recategorize redoes everything on the next run. Reported: the 6 AM run hit the 6-minute limit inside
       // recategorize, the snapshot was never taken, and the next email had no daily change.
@@ -6447,19 +6450,46 @@ const DASH_CURRENT_MONTH = 'Current month';
 const DASH_CURRENT_YEAR = 'Current year';
 const DASH_NAMES = {
   month: 'DASH_MONTH', year: 'DASH_YEAR', yearNum: 'DASH_YEAR_NUM', monthNum: 'DASH_MONTH_NUM', periodStart: 'DASH_PERIOD_START',
-  usd: 'RATE_USD', eur: 'RATE_EUR', cop: 'RATE_COP', ratesUpdated: 'RATE_UPDATED', cards: 'DASH_CARDS'
+  usd: 'RATE_USD', eur: 'RATE_EUR', cop: 'RATE_COP', ratesUpdated: 'RATE_UPDATED', cards: 'DASH_CARDS',
+  googleRates: 'RATE_GOOGLE'   // v1.1.129: GOOGLEFINANCE's three rates (hidden row 3), for the rates that follow Google
 };
 // Where v1.1.19/v1.1.20 kept the same inputs — read once, on the first build of this layout.
+// v1.1.129: "rates edited Dec 14" (the date you edited a rate), or "rates follow Google" (no date: the daily run updates them)
+const DASH_RATES_EDITED_FMT = '"rates edited "mmm d;;;"rates follow Google"';
+/**
+ * v1.1.129 (reported: the rates still had the September default, RD$59.50 per US$ against Google's ~61.9): while no rate
+ * was edited ("rates edited" has no date), every daily run copies GOOGLEFINANCE's three rates (RATE_GOOGLE, hidden row 3)
+ * into the yellow cells. A rate you edit stamps the date (onEdit) and the three stay yours; deleting the date gives them
+ * back to Google. A Google rate still loading, or less than half / more than double the one in the cell, is skipped.
+ * → a line for the log.
+ */
+function refreshDashboardRates() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const google = ss.getRangeByName(DASH_NAMES.googleRates), stamp = ss.getRangeByName(DASH_NAMES.ratesUpdated);
+  if (!google || !stamp) return 'no Dashboard rates yet';
+  if (Object.prototype.toString.call(stamp.getValue()) === '[object Date]') return 'edited by you — kept';
+  const values = google.getValues()[0], done = [];
+  ['usd', 'eur', 'cop'].forEach((key, i) => {
+    const cell = ss.getRangeByName(DASH_NAMES[key]), g = Number(values[i]);
+    if (!cell || !(g > 0)) return;
+    const now = Number(cell.getValue());
+    if (now > 0 && (g < now / 2 || g > now * 2)) return;
+    const next = Math.round(g * 10000) / 10000;
+    if (next !== now) { cell.setValue(next); done.push(key.toUpperCase() + ' ' + next); }
+  });
+  return done.length ? 'from Google: ' + done.join(', ') : 'already Google\'s';
+}
+
 const DASH_LEGACY = { year: 'G4', usd: 'G5', eur: 'I5', cop: 'K5', ratesUpdated: 'M5', cards: 'I8:L10' };
 const DASH_DEFAULT_RATES = { usd: 59.50, eur: 64.00, cop: 0.0150 }; // seeded 23-Sep-2026; EUR/COP approximate
 // Card notes (v1.1.22, from each program's terms). A note still equal to one
 // of the OLD defaults is upgraded on the next build; anything you typed is kept.
 const CARD_NOTES = {
-  LAFISE: '10/10: 10% in 10 categories, each only from a minimum spend per billing cycle, ' +
+  LAFISE: '10/10: 10% in 10 categories, each only from a minimum spend per calendar month, ' +
     'with caps per category and RD$7,000/month in total. See "Which card for what" below.',
   // v1.1.78: the same 10/10 program on the Visa Gold, with its own categories, minimums and caps (its terms)
   LAFISE_GOLD: '10/10: 10% in 10 categories (supermarkets, gas, Amazon, restaurants & fast food, telecom, insurance, ' +
-    'tickets, salons, laundries, streaming), each only from a minimum spend per billing cycle, with caps per category ' +
+    'tickets, salons, laundries, streaming), each only from a minimum spend per calendar month, with caps per category ' +
     'and RD$10,000/month in total. See "Which card for what" below.',
   BANESCO: 'SuperCashBack: 7% in supermarkets & liquor stores (cap RD$5,000), fast food (cap RD$500), ' +
     'electricity, water & public services (cap RD$2,000), salons, barbershops & spa (cap RD$1,000). No minimum spend.',
@@ -6471,7 +6501,13 @@ const OLD_DEFAULT_CARD_NOTES = [
   '10/10 program: 10% only in the categories listed below, each with a minimum spend and a cap per billing cycle. ' +
     'Groceries, pharmacy and utilities earn nothing.',                                  // v1.1.21
   '10/10: 10% in 10 categories, each only from a minimum spend per cycle (15th → 14th), ' +
-    'with caps per category and RD$7,000/month in total. See "Which card for what" below.'  // v1.1.22-23
+    'with caps per category and RD$7,000/month in total. See "Which card for what" below.', // v1.1.22-23
+  // v1.1.128: the minimums count over the calendar month, not the billing cycle
+  '10/10: 10% in 10 categories, each only from a minimum spend per billing cycle, ' +
+    'with caps per category and RD$7,000/month in total. See "Which card for what" below.',
+  '10/10: 10% in 10 categories (supermarkets, gas, Amazon, restaurants & fast food, telecom, insurance, ' +
+    'tickets, salons, laundries, streaming), each only from a minimum spend per billing cycle, with caps per category ' +
+    'and RD$10,000/month in total. See "Which card for what" below.'
 ];
 /**
  * v1.1.27: card PRODUCTS — public facts about each cashback program (name,
@@ -6657,8 +6693,22 @@ function dashboardYearOptions(chosen, thisYear) {
 }
 
 /** v1.1.95: the year every formula uses (hidden helper E3): the Year cell's, or today's when it says "Current year". */
-// v1.1.116: the Year cell is K2 (it was F4)
-const DASH_YEAR_FORMULA = '=IFERROR(IF(AND(--$K$2>=2000,--$K$2<=2100),--$K$2,YEAR(TODAY())),YEAR(TODAY()))';
+// v1.1.116: the Year cell is K2 (it was F4); v1.1.130: where the layout puts it (dashBand), as "$E$4"
+const dashYearFormula = y => `=IFERROR(IF(AND(--${y}>=2000,--${y}<=2100),--${y},YEAR(TODAY())),YEAR(TODAY()))`;
+
+/**
+ * v1.1.130 (requested): the band's controls — the month and year in the middle, the rates at the far right, Google's
+ * under each. FHD: the band is B:K, its middle D:F is narrow, so the month (row 2) and the year (row 4) are stacked,
+ * each input over E:F, and the rates take H:K. Wide: the month and year stay side by side in H:K (the middle of B:X),
+ * the rates go to U:X (past the hidden helpers M:R, in the third panel's columns). The rates' inputs are on row 2,
+ * Google's on row 4 (its numbers in the hidden row 3). → cells as [row, col], inputs as [row, firstCol, lastCol].
+ */
+function dashBand(wide) {
+  return wide
+    ? { subtitleCols: 5, monthLabel: [2, 8], month: [2, 9, 9], yearLabel: [2, 10], year: [2, 11, 11], rateLabel: [2, 21], rateCols: [22, 23, 24], edited: [4, 21] }
+    : { subtitleCols: 2, monthLabel: [2, 4], month: [2, 5, 6], yearLabel: [4, 4], year: [4, 5, 6], rateLabel: [2, 8], rateCols: [9, 10, 11], edited: [4, 8] };
+}
+const dashA1 = (row, col) => '$' + columnLetter(col) + '$' + row;
 
 /** Removes everything a previous build left behind (content alone isn't enough). */
 /**
@@ -6668,6 +6718,70 @@ const DASH_YEAR_FORMULA = '=IFERROR(IF(AND(--$K$2>=2000,--$K$2<=2100),--$K$2,YEA
  * (what Sheets reports for automatic) is a fixed format, not automatic — the month chart's labels lost their RD$.
  */
 const AUTOMATIC_NUMBER_FORMAT = '0.###############';
+/**
+ * v1.1.132 (reported, screenshot): grey lines through Holdings' cards (H|I, L|M, AA|AB) — the cards' borders of an
+ * earlier layout (FHD's, after switching to 2K / 4K; an older build's) stayed under the cards merged over them now, as
+ * number formats (v1.1.122) and notes (v1.1.131) outlived clear(). A rebuilt sheet removes every border and every note
+ * first; the build writes its own again.
+ */
+// v1.1.133 (reported: "TypeError: all.clearNotes is not a function" stopped the investments step and left Holdings half
+// reset; that run also spent 3 minutes before it): the method is Range.clearNote(), and the clean-up covers the rows a
+// build uses (the last build's last row, at least SHEET_LEFTOVER_ROWS), not the whole sheet. It only tidies: a failure
+// is logged and the build goes on.
+const SHEET_LEFTOVER_ROWS = 200;
+/**
+ * v1.1.134 (reported, log: "investments › holdings table: 195 s", 159 s of it before the clean-up): removing the last
+ * build's folded groups asked every row's depth up to row 600 and every column's up to 30 — ~630 calls to Sheets, a
+ * quarter of a second each on that sheet (to confirm with "⏱ Holdings › reset" and "⏱ <sheet> › groups"). Each build
+ * now records where it puts its groups (script properties, per sheet) and the next one removes those; with no record
+ * (the first run after updating) it asks only up to the sheet's last used row and column.
+ */
+const SHEET_GROUPS_PROPERTY = 'SHEET_GROUPS';
+function readSheetGroups() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(SHEET_GROUPS_PROPERTY) || '{}') || {}; } catch (error) { return {}; }
+}
+function rememberSheetGroup(sheet, kind, first, last) {
+  try {
+    const all = readSheetGroups(), name = sheet.getName();
+    all[name] = (all[name] || []).concat([{ kind: kind, first: first, last: last }]);
+    PropertiesService.getScriptProperties().setProperty(SHEET_GROUPS_PROPERTY, JSON.stringify(all));
+  } catch (error) { Logger.log('Groups of ' + sheet.getName() + ' not recorded: ' + error); }
+}
+function removeSheetGroups(sheet) {
+  const started = Date.now(), name = sheet.getName(), all = readSheetGroups();
+  let calls = 0, missed = !all[name];
+  if (all[name]) {
+    // a group not where it was recorded (rows inserted by hand, say): the scan below finds it
+    all[name].forEach(g => {
+      try {
+        if (g.kind === 'rows') { calls++; if (sheet.getRowGroupDepth(g.first) > 0) { calls++; sheet.getRange(g.first, 1, g.last - g.first + 1, 1).shiftRowGroupDepth(-1); } else missed = true; }
+        else { calls++; if (sheet.getColumnGroupDepth(g.first) > 0) { calls++; sheet.getRange(1, g.first, 1, g.last - g.first + 1).shiftColumnGroupDepth(-1); } else missed = true; }
+      } catch (error) { missed = true; Logger.log('Group of ' + name + ' not removed: ' + error); }
+    });
+    delete all[name];
+    try { PropertiesService.getScriptProperties().setProperty(SHEET_GROUPS_PROPERTY, JSON.stringify(all)); } catch (error) { /* kept: removed again next time */ }
+  }
+  if (missed) {
+    const rows = Math.min(sheet.getMaxRows(), 600, sheet.getLastRow() + 2), cols = Math.min(sheet.getMaxColumns(), 30, sheet.getLastColumn() + 1);
+    for (let r = 1; r <= rows; r++) { calls++; const d = sheet.getRowGroupDepth(r); if (d > 0) { calls++; sheet.getRange(r, 1).shiftRowGroupDepth(-d); } }
+    for (let c = 1; c <= cols; c++) { calls++; const d = sheet.getColumnGroupDepth(c); if (d > 0) { calls++; sheet.getRange(1, c).shiftColumnGroupDepth(-d); } }
+  }
+  Logger.log('⏱ ' + name + ' › groups (' + calls + ' calls): ' + Math.round((Date.now() - started) / 1000) + ' s');
+  return calls;
+}
+
+function clearSheetLeftovers(sheet) {
+  const started = Date.now();
+  try {
+    const rows = Math.min(sheet.getMaxRows(), Math.max(sheet.getLastRow(), SHEET_LEFTOVER_ROWS));
+    const area = sheet.getRange(1, 1, rows, sheet.getMaxColumns());
+    area.setBorder(false, false, false, false, false, false);
+    area.clearNote();   // v1.1.131
+  } catch (error) {
+    Logger.log('⚠️ ' + sheet.getName() + ': old borders and notes not cleared — ' + error);
+  }
+  Logger.log('⏱ ' + sheet.getName() + ' › old borders and notes: ' + Math.round((Date.now() - started) / 1000) + ' s');
+}
 function resetNumberFormats(sheet) {
   const rows = sheet.getMaxRows(), cols = sheet.getMaxColumns();
   const formats = sheet.getRange(1, 1, rows, cols).getNumberFormats();
@@ -6688,18 +6802,16 @@ function resetDashboardSheet(sheet) {
   const all = sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns());
   all.breakApart();
   all.clearDataValidations();
+  removeSheetGroups(sheet);   // v1.1.109; v1.1.134: before clear() (its fallback reads the last used row), where they were put
+  // v1.1.131 (reported: note marks on empty cells): clear() and clearFormats() leave notes — each rebuild kept the notes
+  // of every earlier layout (the rates, the cards, "Not spending" where they used to be); v1.1.132: and borders
+  clearSheetLeftovers(sheet);
   sheet.clear();
   sheet.clearFormats();
   resetNumberFormats(sheet);   // v1.1.122
   sheet.showRows(1, sheet.getMaxRows());
   if (sheet.showColumns) sheet.showColumns(1, sheet.getMaxColumns());   // v1.1.116: the helpers' columns move
   sheet.setRowHeights(1, sheet.getMaxRows(), 21);
-  // v1.1.109: the row groups of the last build (a rebuild places them elsewhere)
-  const last = Math.min(sheet.getMaxRows(), 600);
-  for (let r = 1; r <= last; r++) {
-    const depth = sheet.getRowGroupDepth(r);
-    if (depth > 0) sheet.getRange(r, 1).shiftRowGroupDepth(-depth);
-  }
 }
 
 /**
@@ -6757,7 +6869,7 @@ function buildYearSheet(ss, lines, netRef) {
     sheet.clearConditionalFormatRules();
     sheet.setFrozenRows(0); sheet.setFrozenColumns(0);
     sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).breakApart();
-    sheet.clear(); sheet.clearFormats();
+    sheet.clear(); sheet.clearFormats(); clearSheetLeftovers(sheet);   // v1.1.131–132: notes and borders of an earlier build
     resetNumberFormats(sheet);   // v1.1.122
   }
   const n = lines.length, colL = c => String.fromCharCode(64 + c), MONTHS12 = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
@@ -6915,7 +7027,8 @@ function buildOrRefreshDashboard() {
 
   // the cells the formulas read: month, period, year (hidden row 3), the rates (row 4, inside the band)
   const MONTH_NUM = '$C$3', PERIOD = '$D$3', ELAPSED = '$H$3', NET_DOP = `$D$${R.netDop}`;
-  const USD = '$D$4', EUR = '$F$4', COP = '$I$4';
+  const BAND = dashBand(wide);   // v1.1.130: the month and year in the middle, the rates at the far right
+  const [USD, EUR, COP] = BAND.rateCols.map(c => dashA1(2, c));
   const fxSum = criteria => [['DOP', null], ['USD', USD], ['EUR', EUR], ['COP', COP]]
     .map(([cur, r]) => `SUMIFS(Transactions!$D:$D,${criteria},Transactions!$E:$E,"${cur}")` + (r ? `*${r}` : ''))
     .join('+');
@@ -6956,26 +7069,28 @@ function buildOrRefreshDashboard() {
   sheet.setRowHeight(5, 18);
   sheet.getRange(1, 1, 5, lastCol).setBackground(T.navy);
   sheet.getRange(1, 2, 1, 5).merge().setValue('💰  Financial Tracker').setFontSize(20).setFontWeight('bold').setFontColor('#FFFFFF');
-  sheet.getRange(2, 2, 1, 5).merge()   // v1.1.116: which month, and on what day of it
+  sheet.getRange(2, 2, 1, BAND.subtitleCols).merge()   // v1.1.116: which month, and on what day of it (v1.1.130: FHD, B:C)
     .setFormula(`=TEXT(${PERIOD},"mmmm yyyy") & IF(TEXT(${PERIOD},"yyyymm")=TEXT(TODAY(),"yyyymm"),"  ·  day " & DAY(TODAY()) & " of " & DAY(EOMONTH(TODAY(),0)),"") & "  ·  amounts in DOP-equivalent"`)
     .setFontColor(T.band);
   const label = (row, col, text) => sheet.getRange(row, col).setValue(text).setFontWeight('bold').setHorizontalAlignment('right').setFontColor('#FFFFFF');
   const input = range => range.setBackground(T.input).setFontColor(T.navy).setFontWeight('bold').setHorizontalAlignment('center')
     .setBorder(true, true, true, true, null, null, T.inputBorder, border.SOLID);
-  // the month and the year side by side on row 2, a row as low as a dropdown (row 1 is the title's)
-  label(2, 8, '📅  Month');
-  input(sheet.getRange('I2').setValue(inputs.month).setDataValidation(SpreadsheetApp.newDataValidation()
+  // the month and the year (v1.1.130: where dashBand puts them; an input over two columns is merged), rows as low as a dropdown
+  const box = ([r, c1, c2]) => (c2 > c1 ? sheet.getRange(r, c1, 1, c2 - c1 + 1).merge() : sheet.getRange(r, c1));
+  label(BAND.monthLabel[0], BAND.monthLabel[1], '📅  Month');
+  input(box(BAND.month).setValue(inputs.month).setDataValidation(SpreadsheetApp.newDataValidation()
     .requireValueInList([DASH_CURRENT_MONTH].concat(DASH_MONTHS), true).setAllowInvalid(false).build()));
-  label(2, 10, 'Year');
-  input(sheet.getRange('K2').setValue(year)   // v1.1.100: wide enough for "Current year" (K is 110 px)
+  label(BAND.yearLabel[0], BAND.yearLabel[1], 'Year');
+  input(box(BAND.year).setValue(year)   // v1.1.100: wide enough for "Current year" (≥ 110 px)
     .setNumberFormat('0').setDataValidation(SpreadsheetApp.newDataValidation()
       .requireValueInList(dashboardYearOptions(year, now.getFullYear()), true).setAllowInvalid(false).build()));
+  const MONTH_CELL = dashA1(BAND.month[0], BAND.month[1]), YEAR_CELL = dashA1(BAND.year[0], BAND.year[1]);
 
   // 3: hidden helpers — month, period, year; this month so far and the same days of the month before; the month gone
   const monthList = DASH_MONTHS.map(m => `"${m}"`).join(',');
   sheet.getRange('B3').setValue('helpers (hidden row)');
-  sheet.getRange('C3').setFormula(`=IF($I$2="${DASH_CURRENT_MONTH}",MONTH(TODAY()),MATCH($I$2,{${monthList}},0))`);
-  sheet.getRange('E3').setFormula(DASH_YEAR_FORMULA);
+  sheet.getRange('C3').setFormula(`=IF(${MONTH_CELL}="${DASH_CURRENT_MONTH}",MONTH(TODAY()),MATCH(${MONTH_CELL},{${monthList}},0))`);
+  sheet.getRange('E3').setFormula(dashYearFormula(YEAR_CELL));
   sheet.getRange('D3').setFormula('=DATE($E$3,$C$3,1)');
   // v1.1.116: spending so far — what the TOTAL counts: no payment, cashback, Exclude, investment or split row; money
   // received only when it has a category (it lowers that category)
@@ -6987,25 +7102,32 @@ function buildOrRefreshDashboard() {
   sheet.getRange('H3').setFormula(`=MAX(0,MIN(1,(TODAY()-${PERIOD}+1)/DAY(EOMONTH(${PERIOD},0))))`);
   sheet.hideRows(3);
 
-  // 4-5: the rates and Google's, and when you edited them
-  sheet.getRange('B4').setValue('DOP per 1 unit').setFontColor(T.band).setFontSize(9);
-  [[4, 'USD', 3, 'usd', 'USDDOP'], [6, 'EUR', 5, 'eur', 'EURDOP'], [9, 'COP', 8, 'cop', 'COPDOP']].forEach(([cell, text, lab, key, pair]) => {
-    label(4, lab, text);
-    input(sheet.getRange(4, cell).setValue(rate(key)).setNumberFormat('0.0000').setDataValidation(SpreadsheetApp.newDataValidation()
-      .requireNumberGreaterThan(0).setAllowInvalid(false).build()));
-    sheet.getRange(5, cell).setFormula(`=IFERROR("Google "&TEXT(GOOGLEFINANCE("CURRENCY:${pair}"),"0.00##"),"")`)
-      .setFontSize(8).setFontColor(T.band).setHorizontalAlignment('center');
-  });
-  sheet.getRange('J4').setValue('rates edited').setFontSize(8).setFontColor(T.band).setHorizontalAlignment('right');
-  sheet.getRange('K4').setValue(inputs.ratesUpdated !== null ? inputs.ratesUpdated : '—').setNumberFormat('mmm d')
-    .setFontSize(9).setFontColor('#FFFFFF').setHorizontalAlignment('left')
-    .setNote('Stamped automatically when you edit a rate (onEdit, 01_main.gs).');
-  sheet.getRange('B5').setValue('Yellow cells are yours to edit — everything else updates by itself.')
+  // the rates (v1.1.129: together, each with its currency in the cell and Google's under it; v1.1.130: at the far right,
+  // on row 2, Google's on row 4); GOOGLEFINANCE's numbers in the hidden row 3 (RATE_GOOGLE)
+  label(2, BAND.rateLabel[1], '💱  DOP per 1');
+  [['usd', 'USDDOP', '"USD "0.00##'], ['eur', 'EURDOP', '"EUR "0.00##'], ['cop', 'COPDOP', '"COP "0.0000']]
+    .forEach(([key, pair, fmt], i) => {
+      const col = BAND.rateCols[i];
+      input(sheet.getRange(2, col).setValue(rate(key)).setNumberFormat(fmt).setDataValidation(SpreadsheetApp.newDataValidation()
+        .requireNumberGreaterThan(0).setAllowInvalid(false).build()));
+      sheet.getRange(3, col).setFormula(`=IFERROR(GOOGLEFINANCE("CURRENCY:${pair}"),"")`);
+      sheet.getRange(4, col).setFormula(`=IFERROR("Google "&TEXT(${columnLetter(col)}3,"0.00##"),"")`)
+        .setFontSize(8).setFontColor(T.band).setHorizontalAlignment('center');
+    });
+  sheet.getRange(BAND.edited[0], BAND.edited[1]).setValue(inputs.ratesUpdated !== null ? inputs.ratesUpdated : '—').setNumberFormat(DASH_RATES_EDITED_FMT)
+    .setFontSize(8).setFontColor(T.band).setHorizontalAlignment('right')
+    .setNote('While no rate is edited, the daily run copies Google\'s rates into the yellow cells. Edit one and they stay ' +
+      'yours (the date is stamped here); delete the date to let them follow Google again.');
+  sheet.getRange('B4').setValue('Yellow cells are yours to edit — everything else updates by itself.')
     .setFontSize(8).setFontStyle('italic').setFontColor(T.band);
 
   const nameRange = (key, a1) => setNamedRangeSafe(ss, DASH_NAMES[key], sheet.getRange(a1));
-  nameRange('month', 'I2'); nameRange('year', 'K2'); nameRange('monthNum', 'C3'); nameRange('periodStart', 'D3'); nameRange('yearNum', 'E3');
-  nameRange('usd', 'D4'); nameRange('eur', 'F4'); nameRange('cop', 'I4'); nameRange('ratesUpdated', 'K4');
+  const a1 = (r, c) => columnLetter(c) + r;
+  nameRange('month', a1(BAND.month[0], BAND.month[1])); nameRange('year', a1(BAND.year[0], BAND.year[1]));
+  nameRange('monthNum', 'C3'); nameRange('periodStart', 'D3'); nameRange('yearNum', 'E3');
+  ['usd', 'eur', 'cop'].forEach((key, i) => nameRange(key, a1(2, BAND.rateCols[i])));
+  nameRange('ratesUpdated', a1(BAND.edited[0], BAND.edited[1]));
+  nameRange('googleRates', a1(3, BAND.rateCols[0]) + ':' + a1(3, BAND.rateCols[2]));
   sheet.setRowHeight(6, 10);
 
   // ---- the Year tab: every number below reads from it (built now: its formulas read the names just set)
@@ -7263,6 +7385,7 @@ function buildOrRefreshDashboard() {
   // v1.1.125: wide — the month table shares its rows with the categories: never folded
   [[R.income, R.netDop]].concat(wide ? [] : [[R.monthsCols, R.monthsLast]]).forEach(([first, last]) => {
     sheet.getRange(first, 1, last - first + 1, 1).shiftRowGroupDepth(1);
+    rememberSheetGroup(sheet, 'rows', first, last);   // v1.1.134
     const group = sheet.getRowGroup(first, 1);
     if (group) group.collapse();
   });
@@ -7997,7 +8120,7 @@ function computeDailySummary(values, opts) {
     const open = type === 'Transfer' && cat === '';
     const month = key.slice(0, 7);
     const item = { merchant: String(r[TX_COL.MERCHANT] || ''), bank: String(r[TX_COL.BANK] || ''), category: cat, amount: amt, type: type };
-    // v1.1.104: the last ~2 months, for the billing cycle's progress and the card payments
+    // v1.1.104: the last ~2 months, for the month's progress (v1.1.128: calendar month) and the card payments
     if (key >= rewardsFrom && key <= dayKey) rewardRows.push(Object.assign({ day: key }, item));
 
     if (spend && (s.firstKey === null || key < s.firstKey)) s.firstKey = key;
@@ -8083,12 +8206,12 @@ function computeDailySummary(values, opts) {
   s.ibkrToken = opts.ibkrToken || null;       // v1.1.89: IBKR's token about to expire, or expired
   s.notSent = opts.notSent || null;           // v1.1.90: the previous summary wasn't sent
   s.recommendations = summaryRecommendations(s);
-  s.tips = summaryCardTips(s.items, opts.cards || []);
+  s.tips = summaryCardTips(s.items, opts.cards || [], rewardRows.filter(r => r.day.slice(0, 7) === dayKey.slice(0, 7)), opts.promotions || [], dayKey);
   // v1.1.101: the Promotions sheet — today's, and a promotion yesterday's purchase missed (one tip per merchant)
   const promo = promotionSummary(opts.promotions || [], normalizeDateForCompare(today), dayKey, s.items, opts.cards || []);
   s.promotionsToday = promo.today;
   promo.tips.forEach(t => { if (!s.tips.some(x => x.text.indexOf(t.text.split(' (')[0] + ' (') === 0)) s.tips.push(t); });
-  // v1.1.104: the billing cycle's minimums and caps, the card payments coming up, and on Mondays the week's promotions
+  // v1.1.104: the minimums and caps (v1.1.128: of the calendar month), the card payments coming up, and on Mondays the week's promotions
   const todayKey = normalizeDateForCompare(today);
   s.progress = cycleProgress(rewardRows, opts.cards || [], dayKey);
   s.dues = dueNotices(opts.cards || [], opts.cardDues || {}, rewardRows.filter(r => r.type === 'Card Payment').map(r => ({ day: r.day, bank: r.bank,
@@ -8188,24 +8311,13 @@ function summaryTypicalView(s) {
     subject: ' (' + summarySignedPct(s.vsTypical) + ' vs. typical day)' };
 }
 
-/** Card tips for yesterday's purchases, only for banks with a cashback rate in the card table. */
-function summaryCardTips(items, cards) {
-  const rateByBank = {}, nameByBank = {};
-  // v1.1.78: with several cards from one bank, the one with the best rate
-  cards.forEach(c => { if (c.rate > (rateByBank[c.bank] || 0)) { rateByBank[c.bank] = c.rate; nameByBank[c.bank] = c.name || ''; } });
-  const tips = [];
-  const seen = {};
-  items.forEach(it => {
-    if (it.type !== 'Transaction' || !(it.amount > 0) || seen[it.merchant]) return;
-    const text = normalizeKeyword(it.merchant);
-    const rule = CARD_TIP_RULES.find(r => r.test.test(text));
-    if (!rule || !rateByBank[rule.bank] || it.bank === rule.bank) return;
-    seen[it.merchant] = true;
-    const rate = rateByBank[rule.bank];
-    tips.push({ text: it.merchant + ' (' + summaryMoney(it.amount) + ' on ' + it.bank + '): ' + rule.label.toLowerCase() +
-      ' earn ' + summaryPct(rate) + ' with your ' + rule.bank + (nameByBank[rule.bank] ? ' ' + nameByBank[rule.bank] : '') + ' card — about ' + summaryMoney(it.amount * rate) + ' back.' });
-  });
-  return tips;
+/**
+ * Card tips for yesterday's purchases. v1.1.129: from each card's program (CARD_PROGRAMS, the same rules as the monthly
+ * "cashback left on the table"), no longer only pharmacies, supermarkets and utilities (CARD_TIP_RULES, still the rules
+ * of a card with no product). `monthRows`: this month's purchases so far, for the programs' minimums. Pure.
+ */
+function summaryCardTips(items, cards, monthRows, promotions, dayKey) {
+  return dailyCardTips(items, cards || [], monthRows || items, promotions || [], dayKey || '');
 }
 
 /**
@@ -8552,9 +8664,9 @@ function buildDailySummaryEmail(s, opts) {
       T.push('', 'Promotions today:');
       s.promotionsToday.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
     }
-    if ((s.progress || []).length) {   // v1.1.104: this billing cycle's minimums and caps
-      rows.push(ekSection('Card rewards this cycle', ekNotes(s.progress)));
-      T.push('', 'Card rewards this cycle:', ...s.progress.map(x => '  • ' + x.text));
+    if ((s.progress || []).length) {   // v1.1.104: this month's minimums and caps (v1.1.128: calendar month, not cycle)
+      rows.push(ekSection('Card rewards this month', ekNotes(s.progress)));
+      T.push('', 'Card rewards this month:', ...s.progress.map(x => '  • ' + x.text));
     }
     if (s.tips.length) {   // v1.1.104: no tips, no section
       rows.push(ekSection('Card & cashback tips', ekNotes(s.tips.map(t => ({ tone: 'info', text: t.text })))));
@@ -9422,6 +9534,50 @@ function fetchCryptoMidnightPrices(tickers, dayKeys) {
 }
 
 /**
+ * v1.1.134 (requested: crypto had no "Day" nor "30 days" — GOOGLEFINANCE has no crypto history): Coinbase's daily
+ * candles (public, no key; one request per pair, all at once) → { TICKER: [close, …] }, oldest first, the last
+ * CRYPTO_SPARK_DAYS. Missing on any failure.
+ */
+const CRYPTO_SPARK_DAYS = 30;
+const CRYPTO_DAILY_URL = (pair, endMs) => 'https://api.exchange.coinbase.com/products/' + pair + '/candles?granularity=86400&start=' +
+  new Date(endMs - CRYPTO_SPARK_DAYS * 86400000).toISOString() + '&end=' + new Date(endMs).toISOString();
+function fetchCryptoDailyCloses(tickers, nowMs) {
+  const pairs = tickers.filter(isCryptoPair).filter((t, i, a) => a.indexOf(t) === i);
+  const out = {};
+  if (!pairs.length) return out;
+  let responses;
+  try {
+    responses = UrlFetchApp.fetchAll(pairs.map(t => ({ url: CRYPTO_DAILY_URL(t.slice(0, -3) + '-USD', nowMs), muteHttpExceptions: true })));
+  } catch (error) {
+    Logger.log('Crypto daily prices unavailable: ' + error);
+    return out;
+  }
+  responses.forEach((response, i) => {
+    try {
+      if (response.getResponseCode() !== 200) return;
+      // each candle is [time, low, high, open, close, volume], newest first
+      const closes = JSON.parse(response.getContentText()).filter(c => Number(c[4]) > 0)
+        .sort((a, b) => a[0] - b[0]).map(c => Number(c[4])).slice(-CRYPTO_SPARK_DAYS);
+      if (closes.length >= 2) out[pairs[i]] = closes;
+    } catch (error) {
+      Logger.log('Crypto daily prices for ' + pairs[i] + ' unreadable: ' + error);
+    }
+  });
+  return out;
+}
+
+/** v1.1.134: a crypto's change today — its price now against 12:00 AM's (the summary's day too) → a fraction, or ''. Pure. */
+function cryptoDayChange(now, midnight) {
+  return Number(now) > 0 && Number(midnight) > 0 ? Number(now) / Number(midnight) - 1 : '';
+}
+
+/** v1.1.134: the 30 days of a crypto as a SPARKLINE of the closes written in the formula. Pure. */
+function cryptoSparkFormula(closes, color) {
+  if (!closes || closes.length < 2) return '';
+  return '=SPARKLINE({' + closes.map(x => +Number(x).toPrecision(6)).join(',') + '},{"charttype","line";"color","' + color + '";"linewidth",1.5})';
+}
+
+/**
  * Portfolio History with the crypto rows of the days in `prices` revalued at those prices, and their TOTAL rows
  * adjusted. Returns { history, repriced, missing } — the counts are for `countDay`. Pure.
  */
@@ -9904,15 +10060,35 @@ function writeHoldingPositions(sheet, h, prices, R) {
     [HC.ticker, HC.account, HC.weight, HC.avg, HC.cost, HC.div, HC.qty, HC.price, HC.value, HC.pl, HC.plPct, HC.sourceRaw, HC.source, HC.day]
       .forEach(c => { const v = row[c]; const cell = sheet.getRange(r, c); typeof v === 'string' && v.charAt(0) === '=' ? cell.setFormula(v) : cell.setValue(v); });
     // v1.1.56: each stock's change in the last session, in a hidden helper column — the "biggest moves" of the daily report
-    const dayCell = sheet.getRange(r, DAY_CHANGE_COL);   // crypto has no session: left empty (its move comes from the history)
-    if (isCryptoPair(p.ticker)) dayCell.clearContent();
-    else dayCell.setFormula('=IFERROR(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","changepct")/100,"")');
-    // v1.1.110: the last 30 days (GOOGLEFINANCE has no crypto history)
+    const dayCell = sheet.getRange(r, DAY_CHANGE_COL);
+    // v1.1.134: crypto — since 12:00 AM, from Coinbase (it has no session); before, left empty
+    if (isCryptoPair(p.ticker)) {
+      const change = cryptoDayChange((prices.fetched || {})[p.ticker], (prices.cryptoMidnight || {})[p.ticker]);
+      if (change === '') dayCell.clearContent(); else dayCell.setValue(change);
+    } else dayCell.setFormula('=IFERROR(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","changepct")/100,"")');
+    // v1.1.110: the last 30 days; v1.1.134: crypto's from Coinbase's daily closes (GOOGLEFINANCE has no crypto history)
     const spark = sheet.getRange(r, HC.spark);
-    if (isCryptoPair(p.ticker)) spark.clearContent();
-    else spark.setFormula('=IFERROR(SPARKLINE(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","close",TODAY()-30,TODAY())' +
+    if (isCryptoPair(p.ticker)) {
+      const closes = (prices.cryptoCloses || {})[p.ticker];
+      const f = cryptoSparkFormula(closes, closes && closes[closes.length - 1] < closes[0] ? DASH_THEME.bad : DASH_THEME.accent);
+      if (f) spark.setFormula(f); else spark.clearContent();
+    } else spark.setFormula('=IFERROR(SPARKLINE(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","close",TODAY()-30,TODAY())' +
       ',{"charttype","line";"color",IF(' + at(HC.plPct) + '<0,"' + DASH_THEME.bad + '","' + DASH_THEME.accent + '");"linewidth",1.5}),"")');
   });
+}
+
+/**
+ * v1.1.134: the value chart's vertical axis → { min, max }: a margin of a tenth of the range (at least 2% of the top)
+ * around the values, rounded out to a round step (a tenth of the top's order of magnitude: 1,000 for US$24,500), never
+ * below 0. The line was flat on an axis from 0. Pure.
+ */
+function chartAxisWindow(values) {
+  const v = (values || []).map(Number).filter(x => isFinite(x));
+  if (!v.length) return { min: 0, max: 1 };
+  const lo = Math.min.apply(null, v), hi = Math.max.apply(null, v);
+  const pad = Math.max((hi - lo) * 0.1, Math.abs(hi) * 0.02, 1);
+  const step = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.max(Math.abs(hi), 1))) - 1));
+  return { min: Math.max(0, Math.floor((lo - pad) / step) * step), max: Math.ceil((hi + pad) / step) * step };
 }
 
 /**
@@ -9936,12 +10112,19 @@ function buildHoldingsSheet(h, prices) {
   const HL = holdingsLayout(displaySize()), O = HL.other;   // v1.1.124
   let sheet = ss.getSheetByName(HOLDINGS_SHEET);
   if (sheet) {
+    const resetAt = Date.now();   // v1.1.134: the reset's time in the log ("holdings table: 195 s" on Dec 14)
     sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).breakApart();
-    removeSheetGroups(sheet);   // v1.1.110: the folded columns and notes of the last build
+    removeSheetGroups(sheet);   // v1.1.110: the folded columns and notes of the last build (v1.1.134: where it put them)
     // v1.1.119 (reported: "Where it is" showed 2 of 4 accounts): rows a folded group hid stay hidden once the group is
     // gone — the notes of the last build were where "Where it is" is now
     sheet.showRows(1, sheet.getMaxRows());
+    // v1.1.134 (reported: some position rows taller than others): a row's height outlives clear() — the heights of
+    // another layout's title and card rows stayed; every row starts at the default, the build sets its own
+    sheet.setRowHeights(1, sheet.getMaxRows(), 21);
+    clearSheetLeftovers(sheet);   // v1.1.131–132: clear() leaves notes and the borders of the other size's cards
     sheet.clear();
+    sheet.clearFormats();
+    Logger.log('⏱ Holdings › reset: ' + Math.round((Date.now() - resetAt) / 1000) + ' s');
     resetNumberFormats(sheet);   // v1.1.122: an old build's ';;;' can outlive clear()
     sheet.setConditionalFormatRules([]);
     sheet.getCharts().forEach(c => sheet.removeChart(c));   // sheet.clear() keeps embedded charts
@@ -10148,6 +10331,7 @@ function buildHoldingsSheet(h, prices) {
   if (!HL.wide) {
     sheet.setColumnGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
     sheet.getRange(1, HC.avg, 1, 3).shiftColumnGroupDepth(1);
+    rememberSheetGroup(sheet, 'cols', HC.avg, HC.avg + 2);   // v1.1.134
     const g = sheet.getColumnGroup(HC.avg, 1);
     if (g) g.collapse();
   }
@@ -10173,22 +10357,12 @@ function writeHoldingsNotes(sheet, warnings, row) {
   sheet.getRange(row + 1, HC.ticker, notes.length - 1, 1).setValues(notes.slice(1).map(n => [n])).setFontSize(8).setFontColor(T.muted);
   sheet.setRowGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
   sheet.getRange(row + 1, 1, notes.length - 1, 1).shiftRowGroupDepth(1);
+  rememberSheetGroup(sheet, 'rows', row + 1, row + notes.length - 1);   // v1.1.134
   const group = sheet.getRowGroup(row + 1, 1);
   if (group) group.collapse();
   return row + notes.length - 1;
 }
 
-/** v1.1.110: removes a sheet's row and column groups (a rebuild makes its own). */
-function removeSheetGroups(sheet) {
-  for (let r = 1; r <= Math.min(sheet.getMaxRows(), 600); r++) {
-    const d = sheet.getRowGroupDepth(r);
-    if (d > 0) sheet.getRange(r, 1).shiftRowGroupDepth(-d);
-  }
-  for (let c = 1; c <= Math.min(sheet.getMaxColumns(), 30); c++) {
-    const d = sheet.getColumnGroupDepth(c);
-    if (d > 0) sheet.getRange(1, c).shiftColumnGroupDepth(-d);
-  }
-}
 
 /** v1.1.110: the warnings band at the top of Holdings (row 3): the first one, and how many more are below. */
 const HOLDINGS_BANNER_ROW = 3;
@@ -10349,7 +10523,10 @@ function refreshHoldings(timeLap) {
   const h = computeHoldings(ledger.getDataRange().getValues(), { usdRate: usdRate, year: new Date().getFullYear() });
   const now = new Date(), todayKey = normalizeDateForCompare(now);
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
-  const priceOpts = { today: todayKey, fetched: fetched, fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') };
+  const priceOpts = { today: todayKey, fetched: fetched, fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'),
+    // v1.1.134: crypto's day (against 12:00 AM) and its 30 days, from Coinbase
+    cryptoMidnight: (fetchCryptoMidnightPrices(h.positions.map(p => p.ticker), [todayKey])[todayKey]) || {},
+    cryptoCloses: fetchCryptoDailyCloses(h.positions.map(p => p.ticker), now.getTime()) };
   timeLap('holdings and crypto prices');
   h.usdRate = usdRate;   // v1.1.115: the fallback of RATE_USD in its formulas
   const built = buildHoldingsSheet(h, priceOpts);
@@ -10551,7 +10728,9 @@ function holdingsValueRows(h, marketValues, opts) {
     const mv = marketValues ? Number(marketValues[i]) : NaN;
     const price = isFinite(mv) && mv > 0 ? mv / p.qty : (fetched[p.ticker] > 0 ? fetched[p.ticker] : p.lastPrice);
     const dc = opts.dayChange ? opts.dayChange[i] : '';
-    const dayChange = typeof dc === 'number' && isFinite(dc) ? dc : '';
+    // v1.1.134: crypto's day in Holdings is since 12:00 AM, not a session — Portfolio History keeps none for it, as before
+    // (the daily summary values crypto at midnight by itself; a session change would count its move twice)
+    const dayChange = !isCryptoPair(p.ticker) && typeof dc === 'number' && isFinite(dc) ? dc : '';
     if (opts.live && !opts.live[i]) {
       // v1.1.56: no live price this time — valued at the latest price the history has (not the snapshot's), and no
       // price recorded for today, so it can't make a move that didn't happen
@@ -10986,7 +11165,9 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
     sheet.getRange(row, a, 1, b - a + 1).setBackground(T.panel).setBorder(null, null, true, null, null, null, T.line, border.SOLID);
     sheet.getRange(row, a, 1, b - a + 1 - (note ? 2 : 0)).merge().setValue(text).setFontWeight('bold').setFontSize(11).setFontColor(HOLDINGS_TEAL);
     if (note) sheet.getRange(row, b - 1, 1, 2).merge().setValue(note).setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('right');
-    sheet.setRowHeight(row, 28);
+    // v1.1.134 (reported: uneven rows in Positions): at 2K / 4K this block shares its rows with the positions — a taller
+    // title row stretched a position's row (as the Dashboard's right column did, v1.1.112); FHD puts it below them
+    if (a <= HC.source) sheet.setRowHeight(row, 28);
   };
   head(startRow, c1, c2, '📐  Performance', 'deposits left out');
   const heads = ['Account', 'Since', 'Start', 'Net deposits', 'Now  ·  gain', 'Return  ·  annual.'];
@@ -11047,13 +11228,18 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
     ensureRowCapacity(sheet, totals.length + 1);
     sheet.getRange(2, HC.history, totals.length, 2).setValues(totals);
     sheet.getRange(2, HC.history, totals.length, 1).setNumberFormat('yyyy-mm-dd');
+    sheet.getRange(2, HC.history + 1, totals.length, 1).setNumberFormat('"US$"#,##0');   // v1.1.134: the axis follows its data
+    const axis = chartAxisWindow(totals.map(t => t[1]));
     let w = 0; for (let c = c1; c <= c2; c++) w += Number(sheet.getColumnWidth(c)) || 100;
     sheet.insertChart(sheet.newChart().setChartType(Charts.ChartType.LINE)
       .addRange(sheet.getRange(1, HC.history, totals.length + 1, 2)).setNumHeaders(1)
       .setHiddenDimensionStrategy(Charts.ChartHiddenDimensionStrategy.SHOW_BOTH)   // v1.1.114: its data is in hidden columns
       .setPosition(chartHead + 1, c1, 4, 2).setOption('legend', { position: 'none' })
       .setOption('colors', [T.accent]).setOption('backgroundColor', T.panel)
-      .setOption('vAxis', { format: 'short', gridlines: { color: T.page }, textStyle: { color: T.muted, fontSize: 9 } })
+      // v1.1.134 (reported: a flat line from 0 to 30000, no US$): the axis from a little under the lowest day to a little
+      // over the highest, in US$
+      .setOption('vAxis', { format: '"US$"#,##0', viewWindow: { min: axis.min, max: axis.max }, gridlines: { color: T.page, count: 5 },
+        textStyle: { color: T.muted, fontSize: 9 } })
       .setOption('hAxis', { textStyle: { color: T.muted, fontSize: 9 } })
       .setOption('width', w - 8).setOption('height', chartRows * 21 - 4).build());
   } else {
@@ -13893,20 +14079,20 @@ function openPromotions() {
  * CARD REWARDS IN THE SUMMARIES — v1.1.104; "Which card for what" from the same terms — v1.1.105
  *
  * What each card program pays, as rules the summaries can compute with (the Dashboard's "Which card for what" is the
- * same terms written for people): how far this billing cycle is from a minimum or a cap, the card payments coming up,
+ * same terms written for people): how far this calendar month is from a minimum or a cap, the card payments coming up,
  * the cashback a month left on the table, and the charges that repeat every month.
  *
  * Approximations, said where they show: the banks pay by the merchant's MCC, which alerts don't carry, so a rule
  * matches the tracker's category or the merchant's name; one tracker category can hold two of a program's (LAFISE
  * pays fast food from RD$2,000 and restaurants from RD$5,000: here "Restaurants & cafés" takes the higher minimum); and
- * purchases are told apart by bank, not by card, so a bank with two of your cards is left out of the cycle's progress.
+ * purchases are told apart by bank, not by card, so a bank with two of your cards is left out of the month's progress.
  */
 
 /**
  * Each card program's terms (CARD_PRODUCTS), the one source of v1.1.105's "Which card for what" and of the summaries'
  * computations. A rule names the kind of spending it pays (a row of SPENDING_KINDS), how a purchase is recognized
  * (categories or merchants; '*' for all; none: it only shows in the table, as when two kinds share one category), its
- * rate, the minimum spend of the billing cycle below which the kind pays nothing (LAFISE 10/10), its cap per cycle, and
+ * rate, the minimum spend of the calendar month below which the kind pays nothing (LAFISE 10/10), its cap per month, and
  * the words the table adds ("(shared with liquor)"). `rest`: what everything else earns (BHD Stars).
  */
 const CARD_PROGRAMS = {
@@ -13922,7 +14108,7 @@ const CARD_PROGRAMS = {
     { kind: 'Cinema', merchants: ['CINE', 'CINEMA', 'CINEMAS'], rate: 0.10, min: 1000, cap: 500 },
     { kind: 'Couriers', rate: 0.10, min: 1000, cap: 500 },
     { kind: 'Electricity, water, public services', excluded: true }
-  ], notes: ['LAFISE 10/10 — all or nothing per category: below the minimum in a billing cycle that category earns RD$0. ' +
+  ], notes: ['LAFISE 10/10 — all or nothing per category: below the minimum in a calendar month that category earns RD$0. ' +
     'Total cap RD$7,000/month. Credited on the next statement. Excludes cash advances, taxes & public services, fees, gambling, balance transfers.'] },
   LAFISE_VISA_GOLD: { header: 'LAFISE Visa Gold 10/10', rules: [
     { kind: 'Supermarkets', categories: ['Groceries'], rate: 0.10, min: 10000, cap: 4000 },
@@ -13937,7 +14123,7 @@ const CARD_PROGRAMS = {
     { kind: 'Streaming', categories: ['Subscriptions'], rate: 0.10, min: 500, cap: 500 },
     { kind: 'Cinema', merchants: ['CINE', 'CINEMA', 'CINEMAS'], rate: 0.10, min: 1000, cap: 500 },
     { kind: 'Electricity, water, public services', excluded: true }
-  ], notes: ['LAFISE Visa Gold 10/10 — all or nothing per category: below the minimum in a billing cycle that category earns RD$0. ' +
+  ], notes: ['LAFISE Visa Gold 10/10 — all or nothing per category: below the minimum in a calendar month that category earns RD$0. ' +
     'Total cap RD$10,000/month. Amazon counts by the merchant name ("AMAZON"), not its MCC. Credited on the next statement. ' +
     'Excludes cash advances, taxes & government services, fees, gambling, balance transfers.'] },
   BANESCO_SUPERCASHBACK: { header: 'BANESCO SuperCashBack', rules: [
@@ -13947,8 +14133,8 @@ const CARD_PROGRAMS = {
     { kind: 'Fast food', rate: 0.07, cap: 500 },
     { kind: 'Salons & barbershops', categories: ['Personal care'], rate: 0.07, cap: 1000, capNote: ' (with spa)' },
     { kind: 'Spa', rate: 0.07, text: '7% (salon cap)' }
-  ], notes: ['BANESCO SuperCashBack — no minimum spend; caps are per month (supermarkets + liquor share one cap, salons + spa share another). ' +
-    'Credited at the statement cut; the program closes the day before, so cut-day purchases count next month.'] },
+  ], notes: ['BANESCO SuperCashBack — no minimum spend; caps are per calendar month (supermarkets + liquor share one cap, salons + spa share another). ' +
+    'Credited on a later statement.'] },
   BHD_MIPAIS: { header: 'BHD Visa Mi País', rest: 'Stars', rules: [
     { kind: 'Pharmacies', categories: ['Health & pharmacy'], rate: 0.05 },
     { kind: 'Restaurants', categories: ['Restaurants & cafés'], rate: 0.05 },
@@ -14016,26 +14202,26 @@ function bestCardRule(card, item) {
 const rewardsDayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const rewardsDaysIn = (y, m) => new Date(y, m + 1, 0).getDate();   // m: 0-11
 
-/** The billing cycle that contains `dayKey` for a card that closes on `closeDay` → { start, end } ("yyyy-mm-dd"). Pure. */
-function billingCycle(dayKey, closeDay) {
-  const y = Number(dayKey.slice(0, 4)), m = Number(dayKey.slice(5, 7)) - 1, d = Number(dayKey.slice(8, 10));
-  const closeIn = (yy, mm) => new Date(yy, mm, Math.min(closeDay, rewardsDaysIn(yy, mm)), 12);
-  const thisClose = closeIn(y, m);
-  const end = d <= thisClose.getDate() ? thisClose : closeIn(y, m + 1);
-  const prev = closeIn(end.getFullYear(), end.getMonth() - 1);
-  return { start: rewardsDayKey(new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + 1, 12)), end: rewardsDayKey(end) };
+/**
+ * The calendar month that contains `dayKey` → { start, end } ("yyyy-mm-dd"). Pure. v1.1.128: the banks compute the
+ * base cashback (its minimums and caps) on the whole previous calendar month, not on the billing cycle that ends on the
+ * statement day (v1.1.104 used the cycle: "RD$… more by Dec 14" for a card that closes on the 14th).
+ */
+function rewardsMonth(dayKey) {
+  const y = Number(dayKey.slice(0, 4)), m = Number(dayKey.slice(5, 7)) - 1;
+  return { start: dayKey.slice(0, 7) + '-01', end: rewardsDayKey(new Date(y, m, rewardsDaysIn(y, m), 12)) };
 }
 
 /**
- * Daily: how far this cycle is from each rule's minimum or cap, for your cards with a statement day → [{tone, text}],
- * the nearest minimum first. `rows`: [{day, bank, merchant, category, amount (DOP), type}]. Pure.
+ * Daily: how far this calendar month is from each rule's minimum or cap, for your cards → [{tone, text}], the nearest
+ * minimum first. `rows`: [{day, bank, merchant, category, amount (DOP), type}]. Pure.
  */
 function cycleProgress(rows, cards, dayKey) {
   const out = [];
   const perBank = {};
   (cards || []).forEach(c => { perBank[c.bank] = (perBank[c.bank] || 0) + 1; });
-  (cards || []).filter(c => c.closeDay && perBank[c.bank] === 1).forEach(card => {
-    const cycle = billingCycle(dayKey, card.closeDay);
+  (cards || []).filter(c => perBank[c.bank] === 1).forEach(card => {
+    const cycle = rewardsMonth(dayKey);
     const mine = rows.filter(r => r.type === 'Transaction' && r.amount > 0 && r.bank === card.bank && r.day >= cycle.start && r.day <= dayKey);
     cardRules(card).filter(r => r.min || r.cap).forEach(rule => {
       const spent = mine.filter(r => ruleCovers(rule, r)).reduce((s, r) => s + r.amount, 0);
@@ -14048,7 +14234,7 @@ function cycleProgress(rows, cards, dayKey) {
           // v1.1.127: the Dashboard card's line (the whole sentence beside the bar was cut)
           short: rule.label + ': ' + summaryMoney(spent) + ' of ' + summaryMoney(rule.min) + ' · ' + summaryMoney(gap) + ' more by ' + until,
           text: name + ': ' + summaryMoney(spent) + ' of ' + summaryMoney(rule.min) +
-          ' this cycle. ' + summaryMoney(gap) + ' more by ' + until + ' and it all earns ' + summaryPct(rule.rate) +
+          ' this month. ' + summaryMoney(gap) + ' more by ' + until + ' and it all earns ' + summaryPct(rule.rate) +
           ' (at least ' + summaryMoney(back) + ' back); below it, nothing.' + (rule.note ? ' (' + rule.note + ')' : '') });
       } else if (rule.cap && spent * rule.rate >= rule.cap) {
         out.push({ gap: 2, tone: 'warn', card: card, share: 1, short: rule.label + ': cap reached (' + summaryMoney(rule.cap) + ' back) · until ' + until,
@@ -14058,6 +14244,47 @@ function cycleProgress(rows, cards, dayKey) {
     });
   });
   return out.sort((a, b) => a.gap - b.gap).slice(0, REWARDS_PROGRESS_MAX).map(x => ({ tone: x.tone, text: x.text, short: x.short, card: x.card, share: x.share }));
+}
+
+/**
+ * v1.1.129: daily — for each of yesterday's purchases, a card of yours whose program pays more than the card used
+ * (its program, or a promotion of that day for it) → [{text}]. The same rules as missedCashback. A minimum of the
+ * calendar month counts the month so far on any card (as the monthly does); not reached yet, the tip says how far it is.
+ * Promotions only count for the card used: a promotion of another card is promotionSummary's tip. Pure.
+ */
+const DAILY_TIP_MIN_BACK = 10;   // RD$: less than this back is not worth a tip
+function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
+  const bought = monthRows.filter(r => r.type === 'Transaction' && r.amount > 0);
+  const spentUnder = rule => bought.filter(r => ruleCovers(rule, r)).reduce((s, r) => s + r.amount, 0);
+  const ruleOf = (card, item) => {
+    const rule = bestCardRule(card, item);
+    if (!rule) return null;
+    const spent = rule.min ? spentUnder(rule) : 0;
+    return { rule: rule, card: card, reached: !rule.min || spent >= rule.min, spent: spent };
+  };
+  const promos = dayKey ? activePromotions(promotions, dayKey, cards) : [];
+  const tips = [], seen = {};
+  (items || []).forEach(it => {
+    if (it.type !== 'Transaction' || !(it.amount > 0) || seen[it.merchant]) return;
+    const used = Math.max.apply(null, [0].concat(cards.filter(c => c.bank === it.bank).map(c => {
+      const r = ruleOf(c, it);
+      return r && r.reached ? r.rule.rate : 0;
+    })).concat(promos.filter(p => p.bank === it.bank && promoCovers(p, it) && !(p.minPer === 'purchase' && it.amount < p.min)).map(p => p.rate)));
+    // another bank's card (two cards of one bank can't be told apart): the best that pays now; one whose minimum the
+    // month hasn't reached only when the card used earned nothing (otherwise a tip for every purchase of the kind)
+    const others = cards.filter(c => c.bank !== it.bank).map(c => ruleOf(c, it)).filter(r => r && r.rule.rate > used)
+      .sort((a, b) => b.rule.rate - a.rule.rate);
+    const best = others.find(r => r.reached) || (used === 0 ? others[0] : null);
+    if (!best || it.amount * best.rule.rate < DAILY_TIP_MIN_BACK) return;
+    seen[it.merchant] = true;
+    const name = best.card.bank + (best.card.name ? ' ' + best.card.name : '');
+    const kind = best.rule.label === 'Everything else' ? 'purchases like this' : best.rule.label.charAt(0).toLowerCase() + best.rule.label.slice(1);
+    const head = it.merchant + ' (' + summaryMoney(it.amount) + ' on ' + it.bank + '): ' + kind + ' earn ' + summaryPct(best.rule.rate) +
+      ' with your ' + name + ' card';
+    tips.push({ text: best.reached ? head + ' — about ' + summaryMoney(it.amount * best.rule.rate) + ' back.'
+      : head + ' once the month reaches ' + (best.rule.minText || summaryMoney(best.rule.min)) + ' there (' + summaryMoney(best.spent) + ' so far).' });
+  });
+  return tips;
 }
 
 /** The statements' due dates and balances ({bank: {cut, due, closing, minimum}}), kept when a statement is read. */
@@ -14112,7 +14339,7 @@ function dueNotices(cards, dues, payments, todayKey) {
 /**
  * Monthly: the cashback a month left on the table → { total, list: [{label, paidWith, best, spent, cashback}] }, the
  * biggest first. For each purchase, the best of your cards that day — its program, or a promotion of the day for it
- * (a minimum per purchase must be reached) — against what the card used pays. A program's minimum per cycle counts as
+ * (a minimum per purchase must be reached) — against what the card used pays. A program's minimum per month counts as
  * reached when the month's spending under that rule (on any card) reaches it; caps are left out. Pure.
  */
 function missedCashback(rows, cards, promotions) {
@@ -14327,7 +14554,7 @@ function programCell(program, kind) {
  * "Which card for what" for your cards → { columns: [{label, bank}], rows: [{kind, mcc, category, cells: [text], best}],
  * notes }. One column per card of yours whose program is known (up to CARD_MATRIX_MAX_CARDS; the default three with no
  * card set up), a row per kind of spending some program pays, "Everything else" last. The pick: the highest rate; a
- * minimum per cycle says so, with the best card without one as the fallback. Pure.
+ * minimum per month says so, with the best card without one as the fallback. Pure.
  */
 function cardMatrix(config) {
   const cards = config && Array.isArray(config.cards) ? config.cards.filter(c => c && c.product && c.product !== 'none') : [];
@@ -14350,7 +14577,7 @@ function cardMatrix(config) {
         const top = paying.slice().sort((a, b) => b.x.rate - a.x.rate || (a.x.min || 0) - (b.x.min || 0))[0];
         const fallback = paying.filter(o => o !== top && !o.x.min).sort((a, b) => b.x.rate - a.x.rate)[0];
         const minText = top.x.minText || summaryMoney(top.x.min);
-        best = !top.x.min ? top.c.label : fallback ? top.c.label + ' once the cycle reaches ' + minText + '; otherwise ' + fallback.c.label
+        best = !top.x.min ? top.c.label : fallback ? top.c.label + ' once the month reaches ' + minText + '; otherwise ' + fallback.c.label
           : top.c.label + ' (pays nothing below ' + minText + ')';
       } else {
         const rest = cells.map((x, i) => ({ x: x, c: columns[i] })).find(o => o.x.rest && columns[cells.indexOf(o.x)].program.restPick !== false);
@@ -14374,7 +14601,7 @@ const DASH_CARDSUM_ROWS = 6;
 
 /**
  * One row per card you set up → [[card and its days, what it needs now]]: a payment due (the statement's amount, or the
- * day), how far this cycle is from a minimum or a cap, or its best promotion running today. Pure.
+ * day), how far this month is from a minimum or a cap, or its best promotion running today. Pure.
  */
 function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey) {
   if (!(cards || []).length) return [['No card set up', '', 'Add your cards in 📊 Tracker › Setup Wizard.', '', '']];
@@ -14386,7 +14613,7 @@ function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey)
     const promo = activePromotions(promotions || [], todayKey, [c])[0];
     const now = due ? '⚠ ' + due.text.replace(/^\S+ card payment /, 'Payment ') : progress ? progress.text.replace(/^.*? · /, '')
       : promo ? 'Today: ' + summaryPct(promo.rate) + ' back · ' + describePromotion(promo) : '—';
-    // v1.1.116: [name, its days, what it needs now, the cycle's progress toward a minimum (0–1) or '']; v1.1.127: the
+    // v1.1.116: [name, its days, what it needs now, the month's progress toward a minimum (0–1) or '']; v1.1.127: the
     // progress as a short line, and the whole sentence (the cell's note) last
     const line = !due && progress && progress.short ? progress.short : now;
     return [c.bank + (c.name ? ' ' + c.name : ''), days, line, !due && progress && progress.share >= 0 ? Math.min(1, progress.share) : '', now];
@@ -14417,7 +14644,7 @@ function refreshDashboardCards() {
   try { promotions = allPromotions(ss); } catch (error) { promotions = []; }
   const out = dashboardCardSummary(cards, rows, readCardDues(), payments, promotions, todayKey);
   const sheet = range.getSheet(), first = range.getRow(), col = range.getColumn(), slots = range.getNumRows();
-  // v1.1.116: two rows a card — its name and days; what it needs now and the cycle's progress (each value in the first
+  // v1.1.116: two rows a card — its name and days; what it needs now and the month's progress (each value in the first
   // cell of its merge)
   [col, col + 2].forEach(c => sheet.getRange(first, c, slots, 1).clearContent().setNote(''));
   out.slice(0, Math.floor(slots / 2)).forEach((r, k) => {

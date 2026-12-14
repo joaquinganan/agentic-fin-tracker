@@ -147,6 +147,50 @@ function fetchCryptoMidnightPrices(tickers, dayKeys) {
 }
 
 /**
+ * v1.1.134 (requested: crypto had no "Day" nor "30 days" — GOOGLEFINANCE has no crypto history): Coinbase's daily
+ * candles (public, no key; one request per pair, all at once) → { TICKER: [close, …] }, oldest first, the last
+ * CRYPTO_SPARK_DAYS. Missing on any failure.
+ */
+const CRYPTO_SPARK_DAYS = 30;
+const CRYPTO_DAILY_URL = (pair, endMs) => 'https://api.exchange.coinbase.com/products/' + pair + '/candles?granularity=86400&start=' +
+  new Date(endMs - CRYPTO_SPARK_DAYS * 86400000).toISOString() + '&end=' + new Date(endMs).toISOString();
+function fetchCryptoDailyCloses(tickers, nowMs) {
+  const pairs = tickers.filter(isCryptoPair).filter((t, i, a) => a.indexOf(t) === i);
+  const out = {};
+  if (!pairs.length) return out;
+  let responses;
+  try {
+    responses = UrlFetchApp.fetchAll(pairs.map(t => ({ url: CRYPTO_DAILY_URL(t.slice(0, -3) + '-USD', nowMs), muteHttpExceptions: true })));
+  } catch (error) {
+    Logger.log('Crypto daily prices unavailable: ' + error);
+    return out;
+  }
+  responses.forEach((response, i) => {
+    try {
+      if (response.getResponseCode() !== 200) return;
+      // each candle is [time, low, high, open, close, volume], newest first
+      const closes = JSON.parse(response.getContentText()).filter(c => Number(c[4]) > 0)
+        .sort((a, b) => a[0] - b[0]).map(c => Number(c[4])).slice(-CRYPTO_SPARK_DAYS);
+      if (closes.length >= 2) out[pairs[i]] = closes;
+    } catch (error) {
+      Logger.log('Crypto daily prices for ' + pairs[i] + ' unreadable: ' + error);
+    }
+  });
+  return out;
+}
+
+/** v1.1.134: a crypto's change today — its price now against 12:00 AM's (the summary's day too) → a fraction, or ''. Pure. */
+function cryptoDayChange(now, midnight) {
+  return Number(now) > 0 && Number(midnight) > 0 ? Number(now) / Number(midnight) - 1 : '';
+}
+
+/** v1.1.134: the 30 days of a crypto as a SPARKLINE of the closes written in the formula. Pure. */
+function cryptoSparkFormula(closes, color) {
+  if (!closes || closes.length < 2) return '';
+  return '=SPARKLINE({' + closes.map(x => +Number(x).toPrecision(6)).join(',') + '},{"charttype","line";"color","' + color + '";"linewidth",1.5})';
+}
+
+/**
  * Portfolio History with the crypto rows of the days in `prices` revalued at those prices, and their TOTAL rows
  * adjusted. Returns { history, repriced, missing } — the counts are for `countDay`. Pure.
  */
@@ -629,15 +673,35 @@ function writeHoldingPositions(sheet, h, prices, R) {
     [HC.ticker, HC.account, HC.weight, HC.avg, HC.cost, HC.div, HC.qty, HC.price, HC.value, HC.pl, HC.plPct, HC.sourceRaw, HC.source, HC.day]
       .forEach(c => { const v = row[c]; const cell = sheet.getRange(r, c); typeof v === 'string' && v.charAt(0) === '=' ? cell.setFormula(v) : cell.setValue(v); });
     // v1.1.56: each stock's change in the last session, in a hidden helper column — the "biggest moves" of the daily report
-    const dayCell = sheet.getRange(r, DAY_CHANGE_COL);   // crypto has no session: left empty (its move comes from the history)
-    if (isCryptoPair(p.ticker)) dayCell.clearContent();
-    else dayCell.setFormula('=IFERROR(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","changepct")/100,"")');
-    // v1.1.110: the last 30 days (GOOGLEFINANCE has no crypto history)
+    const dayCell = sheet.getRange(r, DAY_CHANGE_COL);
+    // v1.1.134: crypto — since 12:00 AM, from Coinbase (it has no session); before, left empty
+    if (isCryptoPair(p.ticker)) {
+      const change = cryptoDayChange((prices.fetched || {})[p.ticker], (prices.cryptoMidnight || {})[p.ticker]);
+      if (change === '') dayCell.clearContent(); else dayCell.setValue(change);
+    } else dayCell.setFormula('=IFERROR(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","changepct")/100,"")');
+    // v1.1.110: the last 30 days; v1.1.134: crypto's from Coinbase's daily closes (GOOGLEFINANCE has no crypto history)
     const spark = sheet.getRange(r, HC.spark);
-    if (isCryptoPair(p.ticker)) spark.clearContent();
-    else spark.setFormula('=IFERROR(SPARKLINE(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","close",TODAY()-30,TODAY())' +
+    if (isCryptoPair(p.ticker)) {
+      const closes = (prices.cryptoCloses || {})[p.ticker];
+      const f = cryptoSparkFormula(closes, closes && closes[closes.length - 1] < closes[0] ? DASH_THEME.bad : DASH_THEME.accent);
+      if (f) spark.setFormula(f); else spark.clearContent();
+    } else spark.setFormula('=IFERROR(SPARKLINE(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","close",TODAY()-30,TODAY())' +
       ',{"charttype","line";"color",IF(' + at(HC.plPct) + '<0,"' + DASH_THEME.bad + '","' + DASH_THEME.accent + '");"linewidth",1.5}),"")');
   });
+}
+
+/**
+ * v1.1.134: the value chart's vertical axis → { min, max }: a margin of a tenth of the range (at least 2% of the top)
+ * around the values, rounded out to a round step (a tenth of the top's order of magnitude: 1,000 for US$24,500), never
+ * below 0. The line was flat on an axis from 0. Pure.
+ */
+function chartAxisWindow(values) {
+  const v = (values || []).map(Number).filter(x => isFinite(x));
+  if (!v.length) return { min: 0, max: 1 };
+  const lo = Math.min.apply(null, v), hi = Math.max.apply(null, v);
+  const pad = Math.max((hi - lo) * 0.1, Math.abs(hi) * 0.02, 1);
+  const step = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.max(Math.abs(hi), 1))) - 1));
+  return { min: Math.max(0, Math.floor((lo - pad) / step) * step), max: Math.ceil((hi + pad) / step) * step };
 }
 
 /**
@@ -661,12 +725,19 @@ function buildHoldingsSheet(h, prices) {
   const HL = holdingsLayout(displaySize()), O = HL.other;   // v1.1.124
   let sheet = ss.getSheetByName(HOLDINGS_SHEET);
   if (sheet) {
+    const resetAt = Date.now();   // v1.1.134: the reset's time in the log ("holdings table: 195 s" on Dec 14)
     sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).breakApart();
-    removeSheetGroups(sheet);   // v1.1.110: the folded columns and notes of the last build
+    removeSheetGroups(sheet);   // v1.1.110: the folded columns and notes of the last build (v1.1.134: where it put them)
     // v1.1.119 (reported: "Where it is" showed 2 of 4 accounts): rows a folded group hid stay hidden once the group is
     // gone — the notes of the last build were where "Where it is" is now
     sheet.showRows(1, sheet.getMaxRows());
+    // v1.1.134 (reported: some position rows taller than others): a row's height outlives clear() — the heights of
+    // another layout's title and card rows stayed; every row starts at the default, the build sets its own
+    sheet.setRowHeights(1, sheet.getMaxRows(), 21);
+    clearSheetLeftovers(sheet);   // v1.1.131–132: clear() leaves notes and the borders of the other size's cards
     sheet.clear();
+    sheet.clearFormats();
+    Logger.log('⏱ Holdings › reset: ' + Math.round((Date.now() - resetAt) / 1000) + ' s');
     resetNumberFormats(sheet);   // v1.1.122: an old build's ';;;' can outlive clear()
     sheet.setConditionalFormatRules([]);
     sheet.getCharts().forEach(c => sheet.removeChart(c));   // sheet.clear() keeps embedded charts
@@ -873,6 +944,7 @@ function buildHoldingsSheet(h, prices) {
   if (!HL.wide) {
     sheet.setColumnGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
     sheet.getRange(1, HC.avg, 1, 3).shiftColumnGroupDepth(1);
+    rememberSheetGroup(sheet, 'cols', HC.avg, HC.avg + 2);   // v1.1.134
     const g = sheet.getColumnGroup(HC.avg, 1);
     if (g) g.collapse();
   }
@@ -898,22 +970,12 @@ function writeHoldingsNotes(sheet, warnings, row) {
   sheet.getRange(row + 1, HC.ticker, notes.length - 1, 1).setValues(notes.slice(1).map(n => [n])).setFontSize(8).setFontColor(T.muted);
   sheet.setRowGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
   sheet.getRange(row + 1, 1, notes.length - 1, 1).shiftRowGroupDepth(1);
+  rememberSheetGroup(sheet, 'rows', row + 1, row + notes.length - 1);   // v1.1.134
   const group = sheet.getRowGroup(row + 1, 1);
   if (group) group.collapse();
   return row + notes.length - 1;
 }
 
-/** v1.1.110: removes a sheet's row and column groups (a rebuild makes its own). */
-function removeSheetGroups(sheet) {
-  for (let r = 1; r <= Math.min(sheet.getMaxRows(), 600); r++) {
-    const d = sheet.getRowGroupDepth(r);
-    if (d > 0) sheet.getRange(r, 1).shiftRowGroupDepth(-d);
-  }
-  for (let c = 1; c <= Math.min(sheet.getMaxColumns(), 30); c++) {
-    const d = sheet.getColumnGroupDepth(c);
-    if (d > 0) sheet.getRange(1, c).shiftColumnGroupDepth(-d);
-  }
-}
 
 /** v1.1.110: the warnings band at the top of Holdings (row 3): the first one, and how many more are below. */
 const HOLDINGS_BANNER_ROW = 3;
@@ -1074,7 +1136,10 @@ function refreshHoldings(timeLap) {
   const h = computeHoldings(ledger.getDataRange().getValues(), { usdRate: usdRate, year: new Date().getFullYear() });
   const now = new Date(), todayKey = normalizeDateForCompare(now);
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
-  const priceOpts = { today: todayKey, fetched: fetched, fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm') };
+  const priceOpts = { today: todayKey, fetched: fetched, fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'),
+    // v1.1.134: crypto's day (against 12:00 AM) and its 30 days, from Coinbase
+    cryptoMidnight: (fetchCryptoMidnightPrices(h.positions.map(p => p.ticker), [todayKey])[todayKey]) || {},
+    cryptoCloses: fetchCryptoDailyCloses(h.positions.map(p => p.ticker), now.getTime()) };
   timeLap('holdings and crypto prices');
   h.usdRate = usdRate;   // v1.1.115: the fallback of RATE_USD in its formulas
   const built = buildHoldingsSheet(h, priceOpts);
@@ -1276,7 +1341,9 @@ function holdingsValueRows(h, marketValues, opts) {
     const mv = marketValues ? Number(marketValues[i]) : NaN;
     const price = isFinite(mv) && mv > 0 ? mv / p.qty : (fetched[p.ticker] > 0 ? fetched[p.ticker] : p.lastPrice);
     const dc = opts.dayChange ? opts.dayChange[i] : '';
-    const dayChange = typeof dc === 'number' && isFinite(dc) ? dc : '';
+    // v1.1.134: crypto's day in Holdings is since 12:00 AM, not a session — Portfolio History keeps none for it, as before
+    // (the daily summary values crypto at midnight by itself; a session change would count its move twice)
+    const dayChange = !isCryptoPair(p.ticker) && typeof dc === 'number' && isFinite(dc) ? dc : '';
     if (opts.live && !opts.live[i]) {
       // v1.1.56: no live price this time — valued at the latest price the history has (not the snapshot's), and no
       // price recorded for today, so it can't make a move that didn't happen
@@ -1711,7 +1778,9 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
     sheet.getRange(row, a, 1, b - a + 1).setBackground(T.panel).setBorder(null, null, true, null, null, null, T.line, border.SOLID);
     sheet.getRange(row, a, 1, b - a + 1 - (note ? 2 : 0)).merge().setValue(text).setFontWeight('bold').setFontSize(11).setFontColor(HOLDINGS_TEAL);
     if (note) sheet.getRange(row, b - 1, 1, 2).merge().setValue(note).setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('right');
-    sheet.setRowHeight(row, 28);
+    // v1.1.134 (reported: uneven rows in Positions): at 2K / 4K this block shares its rows with the positions — a taller
+    // title row stretched a position's row (as the Dashboard's right column did, v1.1.112); FHD puts it below them
+    if (a <= HC.source) sheet.setRowHeight(row, 28);
   };
   head(startRow, c1, c2, '📐  Performance', 'deposits left out');
   const heads = ['Account', 'Since', 'Start', 'Net deposits', 'Now  ·  gain', 'Return  ·  annual.'];
@@ -1772,13 +1841,18 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
     ensureRowCapacity(sheet, totals.length + 1);
     sheet.getRange(2, HC.history, totals.length, 2).setValues(totals);
     sheet.getRange(2, HC.history, totals.length, 1).setNumberFormat('yyyy-mm-dd');
+    sheet.getRange(2, HC.history + 1, totals.length, 1).setNumberFormat('"US$"#,##0');   // v1.1.134: the axis follows its data
+    const axis = chartAxisWindow(totals.map(t => t[1]));
     let w = 0; for (let c = c1; c <= c2; c++) w += Number(sheet.getColumnWidth(c)) || 100;
     sheet.insertChart(sheet.newChart().setChartType(Charts.ChartType.LINE)
       .addRange(sheet.getRange(1, HC.history, totals.length + 1, 2)).setNumHeaders(1)
       .setHiddenDimensionStrategy(Charts.ChartHiddenDimensionStrategy.SHOW_BOTH)   // v1.1.114: its data is in hidden columns
       .setPosition(chartHead + 1, c1, 4, 2).setOption('legend', { position: 'none' })
       .setOption('colors', [T.accent]).setOption('backgroundColor', T.panel)
-      .setOption('vAxis', { format: 'short', gridlines: { color: T.page }, textStyle: { color: T.muted, fontSize: 9 } })
+      // v1.1.134 (reported: a flat line from 0 to 30000, no US$): the axis from a little under the lowest day to a little
+      // over the highest, in US$
+      .setOption('vAxis', { format: '"US$"#,##0', viewWindow: { min: axis.min, max: axis.max }, gridlines: { color: T.page, count: 5 },
+        textStyle: { color: T.muted, fontSize: 9 } })
       .setOption('hAxis', { textStyle: { color: T.muted, fontSize: 9 } })
       .setOption('width', w - 8).setOption('height', chartRows * 21 - 4).build());
   } else {

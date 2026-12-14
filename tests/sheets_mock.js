@@ -52,6 +52,13 @@ class FakeRange {
     }
     Object.assign(this, { sheet, row, col, numRows, numCols });
     STYLE_METHODS.forEach(m => { this[m] = (...args) => { this.sheet.styles.push({ m, rect: this._rect(), v: args[0], args }); return this; }; });
+    // v1.1.131: notes are kept per cell, like Sheets — and like Sheets, clear() and clearFormats() leave them; clearNote() doesn't
+    const keep = (r, c, v) => { const k = this.sheet._key(r, c); if (v === '' || v === null || v === undefined) this.sheet.notes.delete(k); else this.sheet.notes.set(k, String(v)); };
+    this.setNote = v => { this.sheet.styles.push({ m: 'setNote', rect: this._rect(), v, args: [v] }); this._each((r, c) => keep(r, c, v)); return this; };
+    this.setNotes = vs => { this.sheet.styles.push({ m: 'setNotes', rect: this._rect(), v: vs, args: [vs] }); this._each((r, c, i, j) => keep(r, c, vs[i][j])); return this; };
+    // Range.clearNote() — Apps Script's name (v1.1.133: the mock had clearNotes, which doesn't exist, and a real run failed)
+    this.clearNote = () => { this._each((r, c) => keep(r, c, '')); return this; };
+    this.getNote = () => this.sheet.notes.get(this.sheet._key(this.row, this.col)) || '';
   }
   _rect() { return { r1: this.row, c1: this.col, r2: this.getLastRow(), c2: this.getLastColumn() }; }
   _addMerge(rect) {
@@ -167,7 +174,7 @@ class FakeRange {
 class FakeSheet {
   constructor(ss, name) {
     Object.assign(this, { ss, name, maxRows: 1000, maxCols: 26, cells: new Map(), filter: null, frozenRows: 0,
-      hidden: [], hiddenRows: new Set(), merges: [], charts: [], cfRules: [], rowHeights: {}, widths: {}, styles: [], rowDepth: {}, collapsed: new Set(), colDepth: {}, colCollapsed: new Set(),
+      hidden: [], hiddenRows: new Set(), merges: [], charts: [], cfRules: [], rowHeights: {}, widths: {}, styles: [], notes: new Map(), rowDepth: {}, collapsed: new Set(), colDepth: {}, colCollapsed: new Set(),
       id: 1000 + ss.sheets.length });
   }
   /** A write into a cell hidden under a merge would be invisible in Sheets — treat it as a layout bug. */

@@ -2,20 +2,20 @@
  * CARD REWARDS IN THE SUMMARIES — v1.1.104; "Which card for what" from the same terms — v1.1.105
  *
  * What each card program pays, as rules the summaries can compute with (the Dashboard's "Which card for what" is the
- * same terms written for people): how far this billing cycle is from a minimum or a cap, the card payments coming up,
+ * same terms written for people): how far this calendar month is from a minimum or a cap, the card payments coming up,
  * the cashback a month left on the table, and the charges that repeat every month.
  *
  * Approximations, said where they show: the banks pay by the merchant's MCC, which alerts don't carry, so a rule
  * matches the tracker's category or the merchant's name; one tracker category can hold two of a program's (LAFISE
  * pays fast food from RD$2,000 and restaurants from RD$5,000: here "Restaurants & cafés" takes the higher minimum); and
- * purchases are told apart by bank, not by card, so a bank with two of your cards is left out of the cycle's progress.
+ * purchases are told apart by bank, not by card, so a bank with two of your cards is left out of the month's progress.
  */
 
 /**
  * Each card program's terms (CARD_PRODUCTS), the one source of v1.1.105's "Which card for what" and of the summaries'
  * computations. A rule names the kind of spending it pays (a row of SPENDING_KINDS), how a purchase is recognized
  * (categories or merchants; '*' for all; none: it only shows in the table, as when two kinds share one category), its
- * rate, the minimum spend of the billing cycle below which the kind pays nothing (LAFISE 10/10), its cap per cycle, and
+ * rate, the minimum spend of the calendar month below which the kind pays nothing (LAFISE 10/10), its cap per month, and
  * the words the table adds ("(shared with liquor)"). `rest`: what everything else earns (BHD Stars).
  */
 const CARD_PROGRAMS = {
@@ -31,7 +31,7 @@ const CARD_PROGRAMS = {
     { kind: 'Cinema', merchants: ['CINE', 'CINEMA', 'CINEMAS'], rate: 0.10, min: 1000, cap: 500 },
     { kind: 'Couriers', rate: 0.10, min: 1000, cap: 500 },
     { kind: 'Electricity, water, public services', excluded: true }
-  ], notes: ['LAFISE 10/10 — all or nothing per category: below the minimum in a billing cycle that category earns RD$0. ' +
+  ], notes: ['LAFISE 10/10 — all or nothing per category: below the minimum in a calendar month that category earns RD$0. ' +
     'Total cap RD$7,000/month. Credited on the next statement. Excludes cash advances, taxes & public services, fees, gambling, balance transfers.'] },
   LAFISE_VISA_GOLD: { header: 'LAFISE Visa Gold 10/10', rules: [
     { kind: 'Supermarkets', categories: ['Groceries'], rate: 0.10, min: 10000, cap: 4000 },
@@ -46,7 +46,7 @@ const CARD_PROGRAMS = {
     { kind: 'Streaming', categories: ['Subscriptions'], rate: 0.10, min: 500, cap: 500 },
     { kind: 'Cinema', merchants: ['CINE', 'CINEMA', 'CINEMAS'], rate: 0.10, min: 1000, cap: 500 },
     { kind: 'Electricity, water, public services', excluded: true }
-  ], notes: ['LAFISE Visa Gold 10/10 — all or nothing per category: below the minimum in a billing cycle that category earns RD$0. ' +
+  ], notes: ['LAFISE Visa Gold 10/10 — all or nothing per category: below the minimum in a calendar month that category earns RD$0. ' +
     'Total cap RD$10,000/month. Amazon counts by the merchant name ("AMAZON"), not its MCC. Credited on the next statement. ' +
     'Excludes cash advances, taxes & government services, fees, gambling, balance transfers.'] },
   BANESCO_SUPERCASHBACK: { header: 'BANESCO SuperCashBack', rules: [
@@ -56,8 +56,8 @@ const CARD_PROGRAMS = {
     { kind: 'Fast food', rate: 0.07, cap: 500 },
     { kind: 'Salons & barbershops', categories: ['Personal care'], rate: 0.07, cap: 1000, capNote: ' (with spa)' },
     { kind: 'Spa', rate: 0.07, text: '7% (salon cap)' }
-  ], notes: ['BANESCO SuperCashBack — no minimum spend; caps are per month (supermarkets + liquor share one cap, salons + spa share another). ' +
-    'Credited at the statement cut; the program closes the day before, so cut-day purchases count next month.'] },
+  ], notes: ['BANESCO SuperCashBack — no minimum spend; caps are per calendar month (supermarkets + liquor share one cap, salons + spa share another). ' +
+    'Credited on a later statement.'] },
   BHD_MIPAIS: { header: 'BHD Visa Mi País', rest: 'Stars', rules: [
     { kind: 'Pharmacies', categories: ['Health & pharmacy'], rate: 0.05 },
     { kind: 'Restaurants', categories: ['Restaurants & cafés'], rate: 0.05 },
@@ -125,26 +125,26 @@ function bestCardRule(card, item) {
 const rewardsDayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const rewardsDaysIn = (y, m) => new Date(y, m + 1, 0).getDate();   // m: 0-11
 
-/** The billing cycle that contains `dayKey` for a card that closes on `closeDay` → { start, end } ("yyyy-mm-dd"). Pure. */
-function billingCycle(dayKey, closeDay) {
-  const y = Number(dayKey.slice(0, 4)), m = Number(dayKey.slice(5, 7)) - 1, d = Number(dayKey.slice(8, 10));
-  const closeIn = (yy, mm) => new Date(yy, mm, Math.min(closeDay, rewardsDaysIn(yy, mm)), 12);
-  const thisClose = closeIn(y, m);
-  const end = d <= thisClose.getDate() ? thisClose : closeIn(y, m + 1);
-  const prev = closeIn(end.getFullYear(), end.getMonth() - 1);
-  return { start: rewardsDayKey(new Date(prev.getFullYear(), prev.getMonth(), prev.getDate() + 1, 12)), end: rewardsDayKey(end) };
+/**
+ * The calendar month that contains `dayKey` → { start, end } ("yyyy-mm-dd"). Pure. v1.1.128: the banks compute the
+ * base cashback (its minimums and caps) on the whole previous calendar month, not on the billing cycle that ends on the
+ * statement day (v1.1.104 used the cycle: "RD$… more by Dec 14" for a card that closes on the 14th).
+ */
+function rewardsMonth(dayKey) {
+  const y = Number(dayKey.slice(0, 4)), m = Number(dayKey.slice(5, 7)) - 1;
+  return { start: dayKey.slice(0, 7) + '-01', end: rewardsDayKey(new Date(y, m, rewardsDaysIn(y, m), 12)) };
 }
 
 /**
- * Daily: how far this cycle is from each rule's minimum or cap, for your cards with a statement day → [{tone, text}],
- * the nearest minimum first. `rows`: [{day, bank, merchant, category, amount (DOP), type}]. Pure.
+ * Daily: how far this calendar month is from each rule's minimum or cap, for your cards → [{tone, text}], the nearest
+ * minimum first. `rows`: [{day, bank, merchant, category, amount (DOP), type}]. Pure.
  */
 function cycleProgress(rows, cards, dayKey) {
   const out = [];
   const perBank = {};
   (cards || []).forEach(c => { perBank[c.bank] = (perBank[c.bank] || 0) + 1; });
-  (cards || []).filter(c => c.closeDay && perBank[c.bank] === 1).forEach(card => {
-    const cycle = billingCycle(dayKey, card.closeDay);
+  (cards || []).filter(c => perBank[c.bank] === 1).forEach(card => {
+    const cycle = rewardsMonth(dayKey);
     const mine = rows.filter(r => r.type === 'Transaction' && r.amount > 0 && r.bank === card.bank && r.day >= cycle.start && r.day <= dayKey);
     cardRules(card).filter(r => r.min || r.cap).forEach(rule => {
       const spent = mine.filter(r => ruleCovers(rule, r)).reduce((s, r) => s + r.amount, 0);
@@ -157,7 +157,7 @@ function cycleProgress(rows, cards, dayKey) {
           // v1.1.127: the Dashboard card's line (the whole sentence beside the bar was cut)
           short: rule.label + ': ' + summaryMoney(spent) + ' of ' + summaryMoney(rule.min) + ' · ' + summaryMoney(gap) + ' more by ' + until,
           text: name + ': ' + summaryMoney(spent) + ' of ' + summaryMoney(rule.min) +
-          ' this cycle. ' + summaryMoney(gap) + ' more by ' + until + ' and it all earns ' + summaryPct(rule.rate) +
+          ' this month. ' + summaryMoney(gap) + ' more by ' + until + ' and it all earns ' + summaryPct(rule.rate) +
           ' (at least ' + summaryMoney(back) + ' back); below it, nothing.' + (rule.note ? ' (' + rule.note + ')' : '') });
       } else if (rule.cap && spent * rule.rate >= rule.cap) {
         out.push({ gap: 2, tone: 'warn', card: card, share: 1, short: rule.label + ': cap reached (' + summaryMoney(rule.cap) + ' back) · until ' + until,
@@ -167,6 +167,47 @@ function cycleProgress(rows, cards, dayKey) {
     });
   });
   return out.sort((a, b) => a.gap - b.gap).slice(0, REWARDS_PROGRESS_MAX).map(x => ({ tone: x.tone, text: x.text, short: x.short, card: x.card, share: x.share }));
+}
+
+/**
+ * v1.1.129: daily — for each of yesterday's purchases, a card of yours whose program pays more than the card used
+ * (its program, or a promotion of that day for it) → [{text}]. The same rules as missedCashback. A minimum of the
+ * calendar month counts the month so far on any card (as the monthly does); not reached yet, the tip says how far it is.
+ * Promotions only count for the card used: a promotion of another card is promotionSummary's tip. Pure.
+ */
+const DAILY_TIP_MIN_BACK = 10;   // RD$: less than this back is not worth a tip
+function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
+  const bought = monthRows.filter(r => r.type === 'Transaction' && r.amount > 0);
+  const spentUnder = rule => bought.filter(r => ruleCovers(rule, r)).reduce((s, r) => s + r.amount, 0);
+  const ruleOf = (card, item) => {
+    const rule = bestCardRule(card, item);
+    if (!rule) return null;
+    const spent = rule.min ? spentUnder(rule) : 0;
+    return { rule: rule, card: card, reached: !rule.min || spent >= rule.min, spent: spent };
+  };
+  const promos = dayKey ? activePromotions(promotions, dayKey, cards) : [];
+  const tips = [], seen = {};
+  (items || []).forEach(it => {
+    if (it.type !== 'Transaction' || !(it.amount > 0) || seen[it.merchant]) return;
+    const used = Math.max.apply(null, [0].concat(cards.filter(c => c.bank === it.bank).map(c => {
+      const r = ruleOf(c, it);
+      return r && r.reached ? r.rule.rate : 0;
+    })).concat(promos.filter(p => p.bank === it.bank && promoCovers(p, it) && !(p.minPer === 'purchase' && it.amount < p.min)).map(p => p.rate)));
+    // another bank's card (two cards of one bank can't be told apart): the best that pays now; one whose minimum the
+    // month hasn't reached only when the card used earned nothing (otherwise a tip for every purchase of the kind)
+    const others = cards.filter(c => c.bank !== it.bank).map(c => ruleOf(c, it)).filter(r => r && r.rule.rate > used)
+      .sort((a, b) => b.rule.rate - a.rule.rate);
+    const best = others.find(r => r.reached) || (used === 0 ? others[0] : null);
+    if (!best || it.amount * best.rule.rate < DAILY_TIP_MIN_BACK) return;
+    seen[it.merchant] = true;
+    const name = best.card.bank + (best.card.name ? ' ' + best.card.name : '');
+    const kind = best.rule.label === 'Everything else' ? 'purchases like this' : best.rule.label.charAt(0).toLowerCase() + best.rule.label.slice(1);
+    const head = it.merchant + ' (' + summaryMoney(it.amount) + ' on ' + it.bank + '): ' + kind + ' earn ' + summaryPct(best.rule.rate) +
+      ' with your ' + name + ' card';
+    tips.push({ text: best.reached ? head + ' — about ' + summaryMoney(it.amount * best.rule.rate) + ' back.'
+      : head + ' once the month reaches ' + (best.rule.minText || summaryMoney(best.rule.min)) + ' there (' + summaryMoney(best.spent) + ' so far).' });
+  });
+  return tips;
 }
 
 /** The statements' due dates and balances ({bank: {cut, due, closing, minimum}}), kept when a statement is read. */
@@ -221,7 +262,7 @@ function dueNotices(cards, dues, payments, todayKey) {
 /**
  * Monthly: the cashback a month left on the table → { total, list: [{label, paidWith, best, spent, cashback}] }, the
  * biggest first. For each purchase, the best of your cards that day — its program, or a promotion of the day for it
- * (a minimum per purchase must be reached) — against what the card used pays. A program's minimum per cycle counts as
+ * (a minimum per purchase must be reached) — against what the card used pays. A program's minimum per month counts as
  * reached when the month's spending under that rule (on any card) reaches it; caps are left out. Pure.
  */
 function missedCashback(rows, cards, promotions) {
@@ -436,7 +477,7 @@ function programCell(program, kind) {
  * "Which card for what" for your cards → { columns: [{label, bank}], rows: [{kind, mcc, category, cells: [text], best}],
  * notes }. One column per card of yours whose program is known (up to CARD_MATRIX_MAX_CARDS; the default three with no
  * card set up), a row per kind of spending some program pays, "Everything else" last. The pick: the highest rate; a
- * minimum per cycle says so, with the best card without one as the fallback. Pure.
+ * minimum per month says so, with the best card without one as the fallback. Pure.
  */
 function cardMatrix(config) {
   const cards = config && Array.isArray(config.cards) ? config.cards.filter(c => c && c.product && c.product !== 'none') : [];
@@ -459,7 +500,7 @@ function cardMatrix(config) {
         const top = paying.slice().sort((a, b) => b.x.rate - a.x.rate || (a.x.min || 0) - (b.x.min || 0))[0];
         const fallback = paying.filter(o => o !== top && !o.x.min).sort((a, b) => b.x.rate - a.x.rate)[0];
         const minText = top.x.minText || summaryMoney(top.x.min);
-        best = !top.x.min ? top.c.label : fallback ? top.c.label + ' once the cycle reaches ' + minText + '; otherwise ' + fallback.c.label
+        best = !top.x.min ? top.c.label : fallback ? top.c.label + ' once the month reaches ' + minText + '; otherwise ' + fallback.c.label
           : top.c.label + ' (pays nothing below ' + minText + ')';
       } else {
         const rest = cells.map((x, i) => ({ x: x, c: columns[i] })).find(o => o.x.rest && columns[cells.indexOf(o.x)].program.restPick !== false);
@@ -483,7 +524,7 @@ const DASH_CARDSUM_ROWS = 6;
 
 /**
  * One row per card you set up → [[card and its days, what it needs now]]: a payment due (the statement's amount, or the
- * day), how far this cycle is from a minimum or a cap, or its best promotion running today. Pure.
+ * day), how far this month is from a minimum or a cap, or its best promotion running today. Pure.
  */
 function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey) {
   if (!(cards || []).length) return [['No card set up', '', 'Add your cards in 📊 Tracker › Setup Wizard.', '', '']];
@@ -495,7 +536,7 @@ function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey)
     const promo = activePromotions(promotions || [], todayKey, [c])[0];
     const now = due ? '⚠ ' + due.text.replace(/^\S+ card payment /, 'Payment ') : progress ? progress.text.replace(/^.*? · /, '')
       : promo ? 'Today: ' + summaryPct(promo.rate) + ' back · ' + describePromotion(promo) : '—';
-    // v1.1.116: [name, its days, what it needs now, the cycle's progress toward a minimum (0–1) or '']; v1.1.127: the
+    // v1.1.116: [name, its days, what it needs now, the month's progress toward a minimum (0–1) or '']; v1.1.127: the
     // progress as a short line, and the whole sentence (the cell's note) last
     const line = !due && progress && progress.short ? progress.short : now;
     return [c.bank + (c.name ? ' ' + c.name : ''), days, line, !due && progress && progress.share >= 0 ? Math.min(1, progress.share) : '', now];
@@ -526,7 +567,7 @@ function refreshDashboardCards() {
   try { promotions = allPromotions(ss); } catch (error) { promotions = []; }
   const out = dashboardCardSummary(cards, rows, readCardDues(), payments, promotions, todayKey);
   const sheet = range.getSheet(), first = range.getRow(), col = range.getColumn(), slots = range.getNumRows();
-  // v1.1.116: two rows a card — its name and days; what it needs now and the cycle's progress (each value in the first
+  // v1.1.116: two rows a card — its name and days; what it needs now and the month's progress (each value in the first
   // cell of its merge)
   [col, col + 2].forEach(c => sheet.getRange(first, c, slots, 1).clearContent().setNote(''));
   out.slice(0, Math.floor(slots / 2)).forEach((r, k) => {

@@ -96,6 +96,13 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v218.test.js` | v1.1.118: the Dashboard builds over a Year tab left by a stopped run; no freeze cuts a merged cell (the mock refuses it, as Sheets does). |
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
 | `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
+| `v234.test.js` | v1.1.134: recorded groups removed in a few calls (scan only up to the last used row), even position rows at 2K / 4K, the value chart's axis window in US$, crypto's day and 30 days from Coinbase. |
+| `v233.test.js` | v1.1.133: Range.clearNote() (not clearNotes), the clean-up over the used rows, a failing clean-up logged without stopping the build. |
+| `v232.test.js` | v1.1.132: no border of another layout inside a merged card after switching sizes (Holdings, Dashboard, Year, Cards); rates before investments. |
+| `v231.test.js` | v1.1.131: rebuilds clear the notes of earlier layouts (Dashboard, Cards, Year, Holdings); the mock keeps notes through clear() like Sheets. |
+| `v230.test.js` | v1.1.130: the band's month and year in the middle and the rates at the far right, in both sizes; helpers and conversions follow; sizes switch and older layouts keep their values. |
+| `v229.test.js` | v1.1.129: the band's rates under the month and year (both sizes, old rates kept), rates follow Google until edited, daily card tips from each card's program. |
+| `v228.test.js` | v1.1.128: card rewards' minimums and caps count the calendar month (1st to last day), not the billing cycle; notes and summary say so. |
 | `v226.test.js` | v1.1.126: both wide sheets fit 2560 at 100 % (visible columns ≤ 2,360 px); room for a crypto's avg cost. |
 | `v225.test.js` | v1.1.125: the wide Dashboard: the month chart and its open table in S:X past the hidden helpers, fixed vs. variable and income as cards, the income lines folded under the panels. |
 | `v224.test.js` | v1.1.124: 🖥️ Display size (FHD / 2K–4K) and the wide Holdings: every column open, the right panel in X:AC, cash, movers and where-it-is cards, no merge across the hidden helpers. |

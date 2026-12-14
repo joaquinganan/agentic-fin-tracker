@@ -11,24 +11,28 @@ const BANESCO = { bank: 'BANESCO', rate: 0.07, name: 'Super Cashback', product: 
 const BDI = { bank: 'BDI', rate: 0, name: 'Visa Clásica', product: 'BDI_VISA_CLASICA', closeDay: 9, dueDay: 25 };
 const row = (day, bank, merchant, category, amount, type) => ({ day, bank, merchant, category, amount, type: type || 'Transaction' });
 
-test('billing cycle: from the day after the last close to the next close, short months included', () => {
+// v1.1.128, on purpose: the banks compute the base cashback over the calendar month, not the billing cycle (reported):
+// the progress counts from the 1st and runs to the month's last day; Nov 30 is the month before whatever the card's close.
+test('rewards month: the calendar month, short months included', () => {
   const { ctx, plain } = load();
-  assert.deepEqual(plain(ctx.billingCycle('2026-12-11', 14)), { start: '2026-11-15', end: '2026-12-14' });
-  assert.deepEqual(plain(ctx.billingCycle('2026-12-15', 14)), { start: '2026-12-15', end: '2027-01-14' });
-  assert.deepEqual(plain(ctx.billingCycle('2027-02-28', 31)), { start: '2027-02-01', end: '2027-02-28' });
-  assert.deepEqual(plain(ctx.billingCycle('2027-03-01', 31)), { start: '2027-03-01', end: '2027-03-31' });
+  assert.deepEqual(plain(ctx.rewardsMonth('2026-12-11')), { start: '2026-12-01', end: '2026-12-31' });
+  assert.deepEqual(plain(ctx.rewardsMonth('2027-02-28')), { start: '2027-02-01', end: '2027-02-28' });
+  assert.deepEqual(plain(ctx.rewardsMonth('2028-02-01')), { start: '2028-02-01', end: '2028-02-29' });
 });
 
-test('cycle progress: how far from a LAFISE minimum, a BANESCO cap reached; only this cycle, only that bank', () => {
+test('month progress: how far from a LAFISE minimum, a BANESCO cap reached; only this month, only that bank', () => {
   const { ctx, plain } = load();
-  const rows = [row('2026-11-25', 'LAFISE', 'GAS EJEMPLO', 'Fuel & vehicle', 3200), row('2026-11-15', 'LAFISE', 'GAS EJEMPLO', 'Fuel & vehicle', 9000),
+  // LAFISE closes on the 20th: Nov 25 was in its December cycle, but not in December
+  const rows = [row('2026-12-01', 'LAFISE', 'GAS EJEMPLO', 'Fuel & vehicle', 3200), row('2026-11-30', 'LAFISE', 'GAS EJEMPLO', 'Fuel & vehicle', 9000),
+    row('2026-11-25', 'LAFISE', 'SALON EJEMPLO', 'Personal care', 900),
     row('2026-12-01', 'POPULAR', 'GAS EJEMPLO', 'Fuel & vehicle', 9000), row('2026-12-02', 'LAFISE', 'SALON EJEMPLO', 'Personal care', 1400),
-    row('2026-11-25', 'BANESCO', 'SUPER EJEMPLO', 'Groceries', 72000), row('2026-12-03', 'BANESCO', 'EDE EJEMPLO', 'Utilities', 1000)];
+    row('2026-12-01', 'BANESCO', 'SUPER EJEMPLO', 'Groceries', 72000), row('2026-12-03', 'BANESCO', 'EDE EJEMPLO', 'Utilities', 1000)];
   const p = plain(ctx.cycleProgress(rows, [LAFISE, BANESCO], '2026-12-10')).map(x => x.text);
   assert.deepEqual(p.length, 3);
-  assert.match(p[0], /^LAFISE Clásica Mastercard · Salons & barbershops: RD\$1,400 of RD\$1,500 this cycle\. RD\$100 more by Dec 20 and it all earns 10% \(at least RD\$150 back\)/);
-  assert.match(p[1], /^LAFISE Clásica Mastercard · Gas stations: RD\$3,200 of RD\$5,000/, 'Nov 15 was the cycle before; POPULAR is not LAFISE');
-  assert.match(p[2], /^BANESCO Super Cashback · Supermarkets: cap reached \(RD\$5,000 back, RD\$72,000 spent\)\. Until Dec 18 another card/);
+  assert.match(p[0], /^LAFISE Clásica Mastercard · Salons & barbershops: RD\$1,400 of RD\$1,500 this month\. RD\$100 more by Dec 31 and it all earns 10% \(at least RD\$150 back\)/);
+  assert.match(p[1], /^LAFISE Clásica Mastercard · Gas stations: RD\$3,200 of RD\$5,000/, 'Nov 30 was the month before; POPULAR is not LAFISE');
+  assert.match(p[2], /^BANESCO Super Cashback · Supermarkets: cap reached \(RD\$5,000 back, RD\$72,000 spent\)\. Until Dec 31 another card/);
+  assert.equal(plain(ctx.cycleProgress(rows, [Object.assign({}, LAFISE, { closeDay: null })], '2026-12-10')).length, 2, 'no statement day needed');
   assert.ok(!p.some(t => /Electricity/.test(t)), 'RD$70 back is far from its cap');
   assert.deepEqual(plain(ctx.cycleProgress(rows, [LAFISE, Object.assign({}, LAFISE, { name: 'Visa Gold', product: 'LAFISE_VISA_GOLD' })], '2026-12-10')), [],
     'two cards of one bank: purchases can\'t be told apart');
@@ -110,7 +114,7 @@ test('the daily email: payments due, the cycle\'s progress, Monday\'s week; empt
     progress: [{ tone: 'info', text: 'LAFISE · Gym: RD$1,000 of RD$1,500' }], mtdOpenCount: 2, mtdOpenTotal: 300,
     weekPromotions: [{ card: 'BDI Visa Clásica', days: 'Thu–Sun', promo: { rate: 0.2, title: 'Ruta', merchants: [], categories: [], until: '2026-12-31' } }] }), {});
   assert.match(full.text, /Card payments due:\n {2}• BDI card payment due tomorrow/);
-  assert.match(full.text, /Card rewards this cycle:\n {2}• LAFISE · Gym/);
+  assert.match(full.text, /Card rewards this month:\n {2}• LAFISE · Gym/);
   assert.match(full.text, /Promotions this week:\n {2}BDI Visa Clásica:\n {4}• 20% back · Ruta · until Dec 31 · Thu–Sun/);
   assert.match(full.text, /Transfers to review: none yesterday/, 'still open this month: the section stays');
   assert.ok(full.text.indexOf('Card payments due') < full.text.indexOf('This month') || !/This month/.test(full.text));
