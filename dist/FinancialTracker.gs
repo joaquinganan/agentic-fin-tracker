@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.140 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.141 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.140"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.141"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -9050,6 +9050,12 @@ function sendDailySummaryNow() {
  * Menu "🗓️ Send Monthly Summary Now" sends the last complete month on demand.
  */
 const SUMMARY_SUBSCRIPTIONS_CATEGORY = 'Subscriptions';   // v1.1.70 (was 'Streaming & Subscriptions')
+const MONTHLY_TOP_DAYS = 3;          // v1.1.141: the highest days named under the calendar
+const MONTHLY_HEAT_PERCENTILE = 0.9; // v1.1.141: the calendar's darkest shade starts here, not at the single highest day
+const MONTHLY_WAS_RATIO = 2;         // v1.1.141: a category at 2× (or ½) last month's says "was RD$…", not "+900%"
+
+/** v1.1.141: "1 purchase", "94 purchases". */
+function summaryCount(n, word, plural) { return n + ' ' + (n === 1 ? word : plural || word + 's'); }
 
 /** Everything the monthly email needs. Pure — see tests/. opts as computeDailySummary() plus optional `month` (a Date in it). */
 function computeMonthlySummary(values, opts) {
@@ -9071,7 +9077,7 @@ function computeMonthlySummary(values, opts) {
     netIncomeDop: Number(opts.netIncomeDop) || 0,
     spent: 0, byCategory: {}, byDay: new Array(daysInMonth + 1).fill(0), byDayToDay: new Array(daysInMonth + 1).fill(0),
     byBank: {}, merchants: {}, subs: {},
-    prevSubs: {}, prevByCategory: {}, usualCatSums: {}, monthTotals: {},
+    prevSubs: {}, prevByCategory: {}, usualCatSums: {}, monthTotals: {}, dayToDayTotals: {}, dayMerchants: {},
     fixed: 0, variable: 0, transfersOut: 0, transfersCount: 0, openCount: 0, openTotal: 0,
     placeholders: 0, unmatchedReversals: 0, purchases: 0, biggest: null,
     missed: { total: 0 }
@@ -9090,13 +9096,19 @@ function computeMonthlySummary(values, opts) {
     const bank = String(r[TX_COL.BANK] || '');
     const spend = (type === 'Transaction' || type === 'Transfer' || type === 'Incoming') && isSpendingCategory(cat);   // v1.1.51; v1.1.70: nor Investments & savings
     if (spend) m.monthTotals[mk] = (m.monthTotals[mk] || 0) + amt;
+    if (spend && !isBillCategory(cat)) m.dayToDayTotals[mk] = (m.dayToDayTotals[mk] || 0) + amt;   // v1.1.141
 
     if (mk === monthKey) {
       if (spend) {
         m.spent += amt;
         m.byCategory[cat] = (m.byCategory[cat] || 0) + amt;
         m.byDay[Number(key.slice(8, 10))] += amt;
-        if (!isBillCategory(cat)) m.byDayToDay[Number(key.slice(8, 10))] += amt;   // calendar colours: no rent/bill spikes
+        if (!isBillCategory(cat)) {   // calendar colours: no rent/bill spikes
+          const d = Number(key.slice(8, 10));
+          m.byDayToDay[d] += amt;
+          const dm = m.dayMerchants[d] || (m.dayMerchants[d] = {});   // v1.1.141: what made a day high
+          dm[merchant] = (dm[merchant] || 0) + amt;
+        }
         m.byBank[bank] = (m.byBank[bank] || 0) + amt;
         const g = m.merchants[merchant] || (m.merchants[merchant] = { merchant: merchant, total: 0, count: 0 });
         g.total += amt; g.count++;
@@ -9134,6 +9146,17 @@ function computeMonthlySummary(values, opts) {
   m.leftOver = m.netIncomeDop > 0 ? m.netIncomeDop - m.spent : null;
   m.savingsRate = m.netIncomeDop > 0 ? m.leftOver / m.netIncomeDop : null;
   m.incomeUsed = m.netIncomeDop > 0 ? m.spent / m.netIncomeDop : null;
+  // v1.1.141: day-to-day spending (no fixed categories) per day, against the usual months' (each over its own days)
+  m.perDay = m.byDayToDay.reduce((a, v) => a + v, 0) / daysInMonth;
+  const usualDays = usualWithData.reduce((a, k) => a + new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0).getDate(), 0);
+  m.usualPerDay = usualDays ? usualWithData.reduce((a, k) => a + (m.dayToDayTotals[k] || 0), 0) / usualDays : null;
+  // v1.1.141: the highest days, each with what weighed most that day (an email has no hover to tell)
+  m.topDays = m.byDayToDay.map((v, d) => ({ day: d, amount: v })).filter(x => x.day > 0 && x.amount > 0)
+    .sort((a, b) => b.amount - a.amount || a.day - b.day).slice(0, MONTHLY_TOP_DAYS).map(x => {
+      const dm = m.dayMerchants[x.day] || {};
+      const top = Object.keys(dm).sort((a, b) => dm[b] - dm[a])[0] || '';
+      return { day: x.day, amount: x.amount, merchant: top, merchantAmount: dm[top] || 0 };
+    });
 
   m.categories = Object.keys(m.byCategory).map(c => ({
     cat: c, amount: m.byCategory[c], share: m.spent > 0 ? m.byCategory[c] / m.spent : 0,
@@ -9148,6 +9171,8 @@ function computeMonthlySummary(values, opts) {
   // v1.1.104: each purchase against the best of your cards that day — its program's rules and the day's promotions
   const missed = missedCashback(monthRows, opts.cards || [], opts.promotions || []);
   m.missed = { total: missed.total };
+  m.cashbackEarned = missed.earned;   // v1.1.141
+  m.hasCards = (opts.cards || []).length > 0;
   m.missedList = missed.list;
   m.recurring = recurringCharges(recentRows, monthKey);
   // v1.1.106: the promotions of your cards in the month that starts (the email goes out on its 1st), to plan with
@@ -9192,7 +9217,7 @@ function monthlyRecommendations(m) {
     .forEach(c => out.push({ tone: 'warn', text: c.cat + ': ' + summaryMoney(c.amount) + ', ' +
       summaryPct(c.amount / c.usual - 1) + ' above your usual month (' + summaryMoney(c.usual) + ').' }));
   if (m.subscriptions.length) {
-    out.push({ tone: 'info', text: m.subscriptions.length + ' subscription(s) cost ' + summaryMoney(m.subscriptionsTotal) +
+    out.push({ tone: 'info', text: summaryCount(m.subscriptions.length, 'subscription') + (m.subscriptions.length === 1 ? ' costs ' : ' cost ') + summaryMoney(m.subscriptionsTotal) +
       ' this month — about ' + summaryMoney(m.subscriptionsTotal * 12) + ' a year. Worth a quick check that you still use them all.' });
   }
   if (m.missed.total >= 50) {
@@ -9207,21 +9232,30 @@ function monthlyRecommendations(m) {
       ': ' + summaryMoney(x.previous) + ' → ' + summaryMoney(x.amount))).join('; ') + '. Check that each is still worth it.' });
   }
   if (m.openCount) {
-    out.push({ tone: 'note', text: m.openCount + ' transfer(s) have no category (' + summaryMoney(m.openTotal) +
-      ') and aren\'t counted as spending — add a Custom Rule, or "Exclude" for your own accounts.' });
+    out.push({ tone: 'note', text: summaryCount(m.openCount, 'transfer') + (m.openCount === 1 ? ' has' : ' have') + ' no category (' + summaryMoney(m.openTotal) +
+      ') and ' + (m.openCount === 1 ? 'isn\'t' : 'aren\'t') + ' counted as spending — add a Custom Rule, or "Exclude" for your own accounts.' });
   }
   if (m.placeholders || m.unmatchedReversals) {
-    out.push({ tone: 'note', text: 'Data to check: ' + [m.placeholders ? m.placeholders + ' row(s) with an unreadable merchant' : '',
-      m.unmatchedReversals ? m.unmatchedReversals + ' reversal(s) without their original purchase' : ''].filter(Boolean).join(' and ') + '.' });
+    out.push({ tone: 'note', text: 'Data to check: ' + [m.placeholders ? summaryCount(m.placeholders, 'row') + ' with an unreadable merchant' : '',
+      m.unmatchedReversals ? summaryCount(m.unmatchedReversals, 'reversal') + ' without their original purchase' : ''].filter(Boolean).join(' and ') + '.' });
   }
   return out;
 }
 
-/** Month calendar (Mon–Sun rows) coloured by the day's spending. */
+/**
+ * Month calendar (Mon–Sun rows) coloured by the day's spending. v1.1.141 (requested, screenshot: one big day left every
+ * other day in the lightest shade): the darkest shade starts at the 90th percentile of the days with spending, so one
+ * day can't flatten the rest. Pure.
+ */
+function calendarHeatTop(byDay) {
+  const v = byDay.slice(1).filter(x => x > 0).sort((a, b) => a - b);
+  if (!v.length) return 1;
+  return v[Math.min(v.length - 1, Math.floor((v.length - 1) * MONTHLY_HEAT_PERCENTILE))] || 1;
+}
 function ekCalendar(month, byDay) {
   const days = byDay.length - 1;
-  const max = Math.max.apply(null, byDay.concat([1]));
-  const level = v => v <= 0 ? 0 : Math.min(5, 1 + Math.floor(v / max * 4.999));
+  const max = calendarHeatTop(byDay);
+  const level = v => v <= 0 ? 0 : Math.min(5, 1 + Math.floor(Math.min(1, v / max) * 4.999));
   const first = (new Date(month.getFullYear(), month.getMonth(), 1, 12).getDay() + 6) % 7;   // Monday = 0
   let html = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:separate;border-spacing:4px">' +
     '<tr>' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d =>
@@ -9255,22 +9289,24 @@ function buildMonthlySummaryEmail(m, opts) {
   // hero
   const chips = [];
   if (m.vsPrev !== null) chips.push(ekChip(summarySignedPct(m.vsPrev) + ' vs. ' + prevName, m.vsPrev > 0.15 ? 'warn' : m.vsPrev < -0.05 ? 'good' : 'info'));
-  if (m.incomeUsed !== null) chips.push(ekChip(summaryPct(m.incomeUsed) + ' of net income', m.incomeUsed > 1 ? 'bad' : m.incomeUsed > 0.9 ? 'warn' : 'good'));
+  // v1.1.141: the share of net income is in the tiles and the bar below (it was said three times)
   rows.push('<tr><td style="padding:24px 28px 0"><div style="font-size:13px;color:' + EK.muted + '">Spent in ' +
-    SUMMARY_MONTHS_FULL[m.month.getMonth()] + ' · ' + m.purchases + ' purchase(s)</div>' +
+    SUMMARY_MONTHS_FULL[m.month.getMonth()] + ' · ' + summaryCount(m.purchases, 'purchase') + '</div>' +
     '<div style="font-size:40px;font-weight:800;color:' + EK.navy + ';line-height:1.15;margin:4px 0 10px">' + summaryMoney(m.spent) +
     '</div>' + chips.join('&nbsp; ') + '</td></tr>');
-  T.push(name + ': ' + summaryMoney(m.spent) + ' spent · ' + m.purchases + ' purchase(s)');
+  T.push(name + ': ' + summaryMoney(m.spent) + ' spent · ' + summaryCount(m.purchases, 'purchase'));
 
   // KPIs + income used
   const tiles = [
     { label: 'Left over', value: m.leftOver !== null ? summaryMoneyShort(m.leftOver) : '—',
       sub: m.savingsRate !== null ? summaryPct(m.savingsRate) + ' of net income' : 'set income in the wizard',
       tone: m.savingsRate === null ? null : m.savingsRate < 0 ? 'bad' : m.savingsRate < 0.1 ? 'warn' : 'good' },
-    { label: 'vs. ' + prevName, value: m.vsPrev !== null ? summarySignedPct(m.vsPrev) : '—',
-      sub: m.prevTotal ? summaryMoneyShort(m.prevTotal) + ' then' : 'no data', tone: m.vsPrev !== null && m.vsPrev > 0.15 ? 'warn' : null },
+    // v1.1.141: the cashback the cards used earned (was "vs. <month>", already in the chip above)
+    { label: 'Cashback', value: m.hasCards ? summaryMoneyShort(m.cashbackEarned) : '—',
+      sub: !m.hasCards ? 'set your cards in the wizard' : m.missed.total >= 50 ? '≈ ' + summaryMoneyShort(m.missed.total) + ' missed' : 'best card each time',
+      tone: m.hasCards && m.missed.total >= 50 ? 'warn' : m.hasCards && m.cashbackEarned > 0 ? 'good' : null },
     { label: 'Usual month', value: m.usualTotal ? summaryMoneyShort(m.usualTotal) : '—',
-      sub: m.usualMonths ? 'avg. of ' + m.usualMonths + ' month(s)' : 'no history yet' }
+      sub: m.usualMonths ? 'avg. of ' + summaryCount(m.usualMonths, 'month') : 'no history yet' }
   ];
   let inner = ekKpis(tiles);
   if (m.incomeUsed !== null) {
@@ -9289,8 +9325,21 @@ function buildMonthlySummaryEmail(m, opts) {
   rows.push(ekSection('The month in numbers', inner));
   if (m.leftOver !== null) T.push('Left over: ' + summaryMoney(m.leftOver) + ' (' + summaryPct(m.savingsRate) + ' of net income)');
   if (m.vsPrev !== null) T.push('vs. ' + prevName + ': ' + summarySignedPct(m.vsPrev));
+  if (m.hasCards) T.push('Cashback: ' + summaryMoney(m.cashbackEarned) + (m.missed.total >= 50 ? ' (≈ ' + summaryMoney(m.missed.total) + ' missed)' : ''));
 
-  rows.push(ekSection('Day by day · day-to-day spending', ekCalendar(m.month, m.byDayToDay)));
+  // v1.1.141: the calendar, then the day-to-day pace against the usual and the highest days (what weighed most in each)
+  const monthShort = SUMMARY_MONTHS_FULL[m.month.getMonth()].slice(0, 3);
+  const pace = summaryMoney(m.perDay) + ' a day' + (m.usualPerDay ? ' · usual ' + summaryMoney(m.usualPerDay) +
+    ' (' + summarySignedPct(m.perDay / m.usualPerDay - 1) + ')' : '');
+  const dayLine = x => monthShort + ' ' + x.day + ': ' + summaryMoney(x.amount) +
+    (x.merchant ? ' — ' + x.merchant + (x.merchantAmount < x.amount - 0.5 ? ' ' + summaryMoney(x.merchantAmount) : '') : '');
+  const paceTone = m.usualPerDay && m.perDay > m.usualPerDay * 1.15 ? ekTone('warn').fg : EK.text;
+  rows.push(ekSection('Day by day · day-to-day spending', ekCalendar(m.month, m.byDayToDay) +
+    (m.perDay > 0 ? '<div style="font-size:14px;color:' + paceTone + ';padding:10px 4px 0"><b>' + summaryEscape(pace) + '</b></div>' : '') +
+    (m.topDays.length ? '<div style="font-size:13px;color:' + EK.muted + ';padding:4px 4px 0;line-height:1.5">Highest days:<br>' +
+      m.topDays.map(x => summaryEscape(dayLine(x))).join('<br>') + '</div>' : '')));
+  if (m.perDay > 0) T.push('', 'Day-to-day: ' + pace);
+  if (m.topDays.length) T.push('Highest days:', ...m.topDays.map(x => '  • ' + dayLine(x)));
 
   // categories
   const maxCat = Math.max.apply(null, m.categories.map(c => c.amount).concat([1]));
@@ -9299,12 +9348,16 @@ function buildMonthlySummaryEmail(m, opts) {
     if (c.prev > 0) {
       const d = c.amount / c.prev - 1;
       const col = d > 0.15 ? ekTone('warn').fg : d < -0.1 ? ekTone('good').fg : EK.muted;
-      parts.push('<span style="color:' + col + '">' + summarySignedPct(d) + ' vs. ' + summaryEscape(prevName) + '</span>');
+      // v1.1.141: a big change reads better as the amount before ("+900%" said little)
+      const big = c.amount >= c.prev * MONTHLY_WAS_RATIO || c.amount * MONTHLY_WAS_RATIO <= c.prev;
+      parts.push('<span style="color:' + col + '">' + (big ? 'was ' + summaryEscape(summaryMoney(c.prev)) + ' in ' + summaryEscape(prevName)
+        : summarySignedPct(d) + ' vs. ' + summaryEscape(prevName)) + '</span>');
     } else if (!c.fixed) {
       parts.push('new vs. ' + summaryEscape(prevName));
     }
     return ekBar(c.cat, c.amount / maxCat, c.fixed ? EK.navy : EK.accent, summaryMoney(c.amount), parts.join(' · '));
   }).join('')));
+  if (m.categories.length) T.push('', 'Categories:');   // v1.1.141: they followed the highest days without a heading
   m.categories.forEach(c => T.push('  • ' + c.cat + ': ' + summaryMoney(c.amount)));
 
   if (m.topMerchants.length) {
@@ -9352,16 +9405,16 @@ function buildMonthlySummaryEmail(m, opts) {
   }
 
   // transfers + year to date
-  rows.push(ekSection('Transfers', '<div style="font-size:14px;color:' + EK.text + '">' + m.transfersCount + ' transfer(s) out · ' +
+  rows.push(ekSection('Transfers', '<div style="font-size:14px;color:' + EK.text + '">' + summaryCount(m.transfersCount, 'transfer') + ' out · ' +
     summaryEscape(summaryMoney(m.transfersOut)) + (m.openCount ? ' · <span style="color:' + ekTone('warn').fg + '">' + m.openCount +
       ' without a category (' + summaryEscape(summaryMoney(m.openTotal)) + ')</span>' : '') + '</div>'));
   rows.push(ekSection(m.month.getFullYear() + ' so far', ekKpis([
-    { label: 'Spent', value: summaryMoneyShort(m.ytdTotal), sub: m.ytdMonths + ' month(s)' },
+    { label: 'Spent', value: summaryMoneyShort(m.ytdTotal), sub: summaryCount(m.ytdMonths, 'month') },
     { label: 'Per month', value: summaryMoneyShort(m.ytdAverage), sub: 'average' },
     { label: 'Kept', value: m.ytdSavingsRate !== null ? summaryPct(m.ytdSavingsRate) : '—', sub: 'of net income',
       tone: m.ytdSavingsRate === null ? null : m.ytdSavingsRate < 0 ? 'bad' : m.ytdSavingsRate < 0.1 ? 'warn' : 'good' }
   ])));
-  T.push('', m.month.getFullYear() + ' so far: ' + summaryMoney(m.ytdTotal) + ' in ' + m.ytdMonths + ' month(s)');
+  T.push('', m.month.getFullYear() + ' so far: ' + summaryMoney(m.ytdTotal) + ' in ' + summaryCount(m.ytdMonths, 'month'));
 
   // investments (v1.1.32)
   if (m.investments && m.investments.none) {   // v1.1.49: the history starts after this month
@@ -14439,6 +14492,7 @@ function dueNotices(cards, dues, payments, todayKey) {
  * biggest first. For each purchase, the best of your cards that day — its program, or a promotion of the day for it
  * (a minimum per purchase must be reached) — against what the card used pays. A program's minimum per month counts as
  * reached when the month's spending under that rule (on any card) reaches it; caps are left out. Pure.
+ * v1.1.141: also `earned`, what the cards used earned by the same rules (each program rule's and promotion's cap applied).
  */
 function missedCashback(rows, cards, promotions) {
   const spentUnder = {};
@@ -14449,11 +14503,20 @@ function missedCashback(rows, cards, promotions) {
     const rule = bestCardRule(card, item);
     return rule && (!rule.min || (spentUnder[card.bank + '|' + rule.label] || 0) >= rule.min) ? rule.rate : 0;
   };
-  const out = { total: 0, list: [] };
+  const out = { total: 0, list: [], earned: 0 };
+  const earnedBy = {}, capOf = {};   // v1.1.141: what the cards used earned, per program rule or promotion (its cap applies)
   rows.filter(r => r.type === 'Transaction' && r.amount > 0).forEach(r => {
     const promos = activePromotions(promotions || [], r.day, cards).filter(p => promoCovers(p, r) && !(p.minPer === 'purchase' && r.amount < p.min));
-    const used = Math.max.apply(null, [0].concat((cards || []).filter(c => c.bank === r.bank).map(c => pays(c, r)))
-      .concat(promos.filter(p => p.bank === r.bank).map(p => p.rate)));
+    const own = promos.filter(p => p.bank === r.bank).sort((a, b) => b.rate - a.rate)[0];
+    const program = (cards || []).filter(c => c.bank === r.bank).map(c => ({ c: c, rate: pays(c, r) })).sort((a, b) => b.rate - a.rate)[0];
+    const used = Math.max(0, own ? own.rate : 0, program ? program.rate : 0);
+    if (used > 0) {
+      const promoWins = own && own.rate >= used;
+      const rule = promoWins ? null : bestCardRule(program.c, r);
+      const key = promoWins ? 'P|' + (own.id || own.row) + '|' + own.bank : 'R|' + r.bank + '|' + rule.label;
+      earnedBy[key] = (earnedBy[key] || 0) + r.amount * used;
+      capOf[key] = promoWins ? own.cap : rule.cap;
+    }
     let best = null;
     (cards || []).forEach(c => { const rate = pays(c, r); if (rate > used && (!best || rate > best.rate)) best = { rate: rate, name: c.bank + (c.name ? ' ' + c.name : '') }; });
     promos.forEach(p => { if (p.rate > used && (!best || p.rate > best.rate)) best = { rate: p.rate, name: p.bank + (p.cardOf && p.cardOf.name ? ' ' + p.cardOf.name : '') + ' (promotion)' }; });
@@ -14463,6 +14526,7 @@ function missedCashback(rows, cards, promotions) {
     out.list.push({ label: r.merchant, paidWith: r.bank, best: best.name, spent: r.amount, cashback: lost });
   });
   out.list.sort((a, b) => b.cashback - a.cashback);
+  out.earned = Object.keys(earnedBy).reduce((a, k) => a + (capOf[k] > 0 ? Math.min(earnedBy[k], capOf[k]) : earnedBy[k]), 0);
   return out;
 }
 

@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.140** (14 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.141** (14 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas— y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.140)
+## 2. Estado actual (v1.1.141)
 
-- **703 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **709 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -37,7 +37,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | `02_categorizer.gs` | Categorías (25 en 8 grupos, cuál es fija), orden de las palabras clave (`CATEGORY_MATCH_ORDER`), categorías automáticas de transferencias, nombres viejos (`LEGACY_CATEGORIES`), paleta de colores. |
 | `03_gmailMonitor.gs` | Búsqueda en Gmail, `BANK_PATTERNS` (un bloque por banco), extractores por formato, filtros (promociones, no transaccionales, rechazados), lectura de estados de cuenta. |
 | `04_sheetsWriter.gs` | Guardado en Transactions, recategorización, hojas derivadas (Bank Transfers, Incoming Transfers, Raw_<BANCO>), Dashboard, estilos, Unrecognized, catálogo de tarjetas (`CARD_PRODUCTS`). |
-| `05_dailySummary.gs` / `06_monthlySummary.gs` | Correos de resumen diario y mensual. |
+| `05_dailySummary.gs` / `06_monthlySummary.gs` | Correos de resumen diario y mensual (el mensual, v1.1.141: calendario con tonos desde el percentil 90, ritmo del día a día y días más altos, cashback del mes). |
 | `07_investments.gs` | Ledger, Holdings, Portfolio History, rendimiento, HAPI, formularios de saldos y de posiciones. |
 | `08_startHere.gs` | Panel 📘 Start here (lista de pasos que se verifica sola = health check). |
 | `09_pdfText.gs` | Lector de PDF en JavaScript puro (inflate, fuentes, posiciones de texto). Sin Drive API. |

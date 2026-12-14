@@ -2,6 +2,21 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.141 (Dec 14, 2026) — the monthly email: a readable calendar, the day-to-day pace, the month's cashback
+- **Requested (screenshot of a monthly email):**
+  - **Calendar:** the shades were relative to the single highest day, so one big purchase left every other day in the
+    lightest shade. The darkest shade now starts at the 90th percentile of the days with spending (`calendarHeatTop`).
+    Under it, the day-to-day pace (no fixed categories) against the usual months' — each over its own days — and the 3
+    highest days, each with what weighed most that day: an email has no hover to tell.
+  - **Categories:** a change of 2× or more (or down to half) reads "was RD$… in <month>" instead of "+900%".
+  - **Plurals:** "94 purchases", "1 transfer has", "3 months" (was "purchase(s)", "transfer(s) have"…).
+  - **Said once:** the share of net income was in a chip, a tile and the bar, and "vs. <month>" in a chip and a tile. The
+    net-income chip goes; the "vs. <month>" tile becomes **Cashback**: what the cards used earned by their programs and
+    the day's promotions (each rule's and promotion's cap applied; `missedCashback(...).earned`), with what the best card
+    each time would have added.
+  - The plain-text part: the categories get their heading (they followed the highest days without one).
+- Tests: `tests/v241.test.js`; `tests/v126.test.js` changed on purpose (it fixed "2 subscription(s)", "1 transfer(s) have").
+
 ### v1.1.140 (Dec 14, 2026) — the monthly email groups its promotions like the daily one
 - **Requested (screenshot of a monthly email sent by hand):** "Promotions in <month>" still had a box per promotion
   (BDI's eight in a column, each repeating "15% back"), while the daily summary groups them by card and rate since

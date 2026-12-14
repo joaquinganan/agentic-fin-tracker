@@ -94,10 +94,11 @@ test('monthly: totals, comparisons, subscriptions, missed cashback, year to date
   assert.equal(m.byDay[2], 30450);
   const texts = m.recommendations.map(r => r.text).join(' | ');
   assert.match(texts, /Spending was up \d+% vs\. July, mostly Ride apps & taxis/);
-  assert.match(texts, /2 subscription\(s\) cost RD\$1,320 this month — about RD\$15,840 a year/);
+  // v1.1.141: real plurals (was "2 subscription(s)", "1 transfer(s) have")
+  assert.match(texts, /2 subscriptions cost RD\$1,320 this month — about RD\$15,840 a year/);
   // v1.1.104: worded per purchase (each purchase against the best of your cards that day)
   assert.match(texts, /About RD\$100 more cashback with the best of your cards in each purchase — the biggest: FARMA VALUE FD05 \(RD\$2,000 on POPULAR\)/);
-  assert.match(texts, /1 transfer\(s\) have no category/);
+  assert.match(texts, /1 transfer has no category \(RD\$5,000\) and isn't counted/);
 });
 
 test('monthly email: subject, preheader, calendar, sections, ASCII-safe', () => {

@@ -272,6 +272,7 @@ function dueNotices(cards, dues, payments, todayKey) {
  * biggest first. For each purchase, the best of your cards that day — its program, or a promotion of the day for it
  * (a minimum per purchase must be reached) — against what the card used pays. A program's minimum per month counts as
  * reached when the month's spending under that rule (on any card) reaches it; caps are left out. Pure.
+ * v1.1.141: also `earned`, what the cards used earned by the same rules (each program rule's and promotion's cap applied).
  */
 function missedCashback(rows, cards, promotions) {
   const spentUnder = {};
@@ -282,11 +283,20 @@ function missedCashback(rows, cards, promotions) {
     const rule = bestCardRule(card, item);
     return rule && (!rule.min || (spentUnder[card.bank + '|' + rule.label] || 0) >= rule.min) ? rule.rate : 0;
   };
-  const out = { total: 0, list: [] };
+  const out = { total: 0, list: [], earned: 0 };
+  const earnedBy = {}, capOf = {};   // v1.1.141: what the cards used earned, per program rule or promotion (its cap applies)
   rows.filter(r => r.type === 'Transaction' && r.amount > 0).forEach(r => {
     const promos = activePromotions(promotions || [], r.day, cards).filter(p => promoCovers(p, r) && !(p.minPer === 'purchase' && r.amount < p.min));
-    const used = Math.max.apply(null, [0].concat((cards || []).filter(c => c.bank === r.bank).map(c => pays(c, r)))
-      .concat(promos.filter(p => p.bank === r.bank).map(p => p.rate)));
+    const own = promos.filter(p => p.bank === r.bank).sort((a, b) => b.rate - a.rate)[0];
+    const program = (cards || []).filter(c => c.bank === r.bank).map(c => ({ c: c, rate: pays(c, r) })).sort((a, b) => b.rate - a.rate)[0];
+    const used = Math.max(0, own ? own.rate : 0, program ? program.rate : 0);
+    if (used > 0) {
+      const promoWins = own && own.rate >= used;
+      const rule = promoWins ? null : bestCardRule(program.c, r);
+      const key = promoWins ? 'P|' + (own.id || own.row) + '|' + own.bank : 'R|' + r.bank + '|' + rule.label;
+      earnedBy[key] = (earnedBy[key] || 0) + r.amount * used;
+      capOf[key] = promoWins ? own.cap : rule.cap;
+    }
     let best = null;
     (cards || []).forEach(c => { const rate = pays(c, r); if (rate > used && (!best || rate > best.rate)) best = { rate: rate, name: c.bank + (c.name ? ' ' + c.name : '') }; });
     promos.forEach(p => { if (p.rate > used && (!best || p.rate > best.rate)) best = { rate: p.rate, name: p.bank + (p.cardOf && p.cardOf.name ? ' ' + p.cardOf.name : '') + ' (promotion)' }; });
@@ -296,6 +306,7 @@ function missedCashback(rows, cards, promotions) {
     out.list.push({ label: r.merchant, paidWith: r.bank, best: best.name, spent: r.amount, cashback: lost });
   });
   out.list.sort((a, b) => b.cashback - a.cashback);
+  out.earned = Object.keys(earnedBy).reduce((a, k) => a + (capOf[k] > 0 ? Math.min(earnedBy[k], capOf[k]) : earnedBy[k]), 0);
   return out;
 }
 
