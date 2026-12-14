@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.137 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.138 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.137"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.138"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -7428,6 +7428,9 @@ function buildOrRefreshDashboard() {
  * named ranges DASH_CARDS and DASH_PROMOS move here), the promotions rewritten by every daily run.
  */
 const CARDS_SHEET = 'Cards';
+// v1.1.138: the Cards tab's promotions at 2K / 4K — Q card · R promotion · S % · T when · U terms, V the margin. With B:P
+// (1,402 px) the visible columns add up to 2,190 px (at most 2,360 at 2560, 100 %: tests/v226)
+const CARDS_PROMOS_WIDE = { c1: 17, widths: [150, 230, 56, 104, 230], margin: 22 };
 function buildCardsSheet(ss, config, inputs) {
   let sheet = ss.getSheetByName(CARDS_SHEET);
   if (!sheet) sheet = ss.insertSheet(CARDS_SHEET);
@@ -7449,22 +7452,38 @@ function buildCardsSheet(ss, config, inputs) {
   const rng = (row, col, rows, cols) => sheet.getRange(row, col, rows, cols);
   const cardRows = dashboardCardRows(config, inputs.cards);
   const mx = cardMatrix(config);
+  // v1.1.138 (requested): at 2K / 4K the promotions go to the right (Q:U), beside "Which card for what" — its rows are all
+  // 32 px, so the list's rows are even (the credit cards' are 36, their notes wrap); FHD as before, everything in B:O
+  const wide = displaySize() === 'WIDE';
+  const P = wide ? CARDS_PROMOS_WIDE : null;
+  const lastCol = wide ? P.margin : 16;
   const R = { cardsHead: 4 };
   R.cardsCols = R.cardsHead + 1; R.cardsFirst = R.cardsCols + 1; R.cardsLast = R.cardsFirst + cardRows.length - 1; R.cardsHint = R.cardsLast + 1;
-  R.promosHead = R.cardsHint + 2; R.promosCols = R.promosHead + 1; R.promosFirst = R.promosCols + 1;
-  R.promosLast = R.promosFirst + DASH_PROMOS_ROWS - 1;
-  R.mxHead = R.promosLast + 2; R.mxCols = R.mxHead + 1; R.mxFirst = R.mxCols + 1; R.mxLast = R.mxFirst + mx.rows.length - 1;
+  if (wide) {
+    R.mxHead = R.cardsHint + 2;
+    R.promosHead = R.mxHead; R.promosCols = R.mxHead + 1; R.promosFirst = R.promosCols + 1;
+    R.promosLast = R.promosFirst + DASH_PROMOS_ROWS - 1;
+  } else {
+    R.promosHead = R.cardsHint + 2; R.promosCols = R.promosHead + 1; R.promosFirst = R.promosCols + 1;
+    R.promosLast = R.promosFirst + DASH_PROMOS_ROWS - 1;
+    R.mxHead = R.promosLast + 2;
+  }
+  R.mxCols = R.mxHead + 1; R.mxFirst = R.mxCols + 1; R.mxLast = R.mxFirst + mx.rows.length - 1;
   R.notesFirst = R.mxLast + 2; R.notesLast = R.notesFirst + mx.notes.length - 1;
-  ensureRowCapacity(sheet, R.notesLast + 2);
-  sheet.getRange(1, 1, R.notesLast + 1, 16).setFontFamily('Roboto').setFontSize(10).setVerticalAlignment('middle');
+  const bottom = Math.max(R.notesLast, R.promosLast);
+  ensureRowCapacity(sheet, bottom + 2);
+  ensureColumnCapacity(sheet, lastCol);
+  sheet.getRange(1, 1, bottom + 1, lastCol).setFontFamily('Roboto').setFontSize(10).setVerticalAlignment('middle');
   sheet.setColumnWidth(1, 18);
   sheet.setColumnWidth(2, 230);
   for (let c = 3; c <= 14; c++) sheet.setColumnWidth(c, 86);
   sheet.setColumnWidth(15, 104);
   sheet.setColumnWidth(16, 18);
+  if (wide) P.widths.forEach((w, i) => sheet.setColumnWidth(P.c1 + i, w));
+  if (wide) sheet.setColumnWidth(P.margin, 18);
   sheet.setRowHeight(1, 46);
   sheet.setRowHeight(2, 24);
-  sheet.getRange(1, 1, 2, 16).setBackground(T.navy);
+  sheet.getRange(1, 1, 2, lastCol).setBackground(T.navy);
   sheet.getRange('B1:O1').merge().setValue('💳  Cards').setFontSize(20).setFontWeight('bold').setFontColor('#FFFFFF');
   sheet.getRange('B2:O2').merge().setValue('Your cards · the promotions of this month (and the next, once published) · which card for what')
     .setFontColor(T.line);
@@ -7516,18 +7535,37 @@ function buildCardsSheet(ss, config, inputs) {
   sheet.setRowHeights(R.notesFirst, mx.notes.length, 32);
 
   // ---- promotions (v1.1.104; by month v1.1.106): B card · C:F promotion · G % · H:J when · K:O terms
-  section(R.promosHead, 2, 15, '🏷️  Promotions of your cards this month, and the next once published (BANESCO, BDI and LAFISE by themselves; others in 🏷️ Promotions)');
-  sheet.getRange(R.promosCols, 2, 1, 14).setValues([['Card', 'Promotion', '', '', '', '% back', 'When', '', '', 'Terms', '', '', '', '']])
-    .setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
-    .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
-  [[3, 4], [8, 3], [11, 5]].forEach(([c, w]) => sheet.getRange(R.promosCols, c, DASH_PROMOS_ROWS + 1, w).mergeAcross());
-  stripe(R.promosFirst, 2, DASH_PROMOS_ROWS, 14);
-  sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14).setFontSize(9);
-  sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 1).setFontWeight('bold');
-  sheet.getRange(R.promosFirst, 3, DASH_PROMOS_ROWS, 1).setFontWeight('bold');   // v1.1.135: the merchant, as in the email
-  sheet.getRange(R.promosFirst, 7, DASH_PROMOS_ROWS, 1).setFontWeight('bold');   // and its rate (only on its group's first row)
-  sheet.getRange(R.promosFirst, 11, DASH_PROMOS_ROWS, 1).setFontColor(T.muted);
-  setNamedRangeSafe(ss, DASH_PROMOS_NAME, sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14));
+  const promosTitle = '🏷️  Promotions of your cards this month, and the next once published (BANESCO, BDI and LAFISE by themselves; others in 🏷️ Promotions)';
+  if (wide) {
+    // v1.1.138: Q card · R promotion · S % · T when · U terms — one line each (clipped: a wrapped cell would stretch the
+    // "Which card for what" row beside it)
+    const c1 = P.c1;
+    section(R.promosHead, c1, c1 + 2, '🏷️  Promotions of your cards this month');
+    // where they come from, at the right of the title (it was a line under the 20 rows, far from a short list)
+    sheet.getRange(R.promosHead, c1 + 3, 1, 2).merge().setValue('BANESCO, BDI, LAFISE by themselves · others in 🏷️ Promotions')
+      .setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('right').setVerticalAlignment('bottom')
+      .setBorder(null, null, true, null, null, null, T.accent, border.SOLID_MEDIUM);
+    tableHead(R.promosCols, c1, ['Card', 'Promotion', '% back', 'When', 'Terms']);
+    stripe(R.promosFirst, c1, DASH_PROMOS_ROWS, 5);
+    sheet.getRange(R.promosFirst, c1, DASH_PROMOS_ROWS, 5).setFontSize(9).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);
+    sheet.getRange(R.promosFirst, c1, DASH_PROMOS_ROWS, 3).setFontWeight('bold');   // card, merchant, rate (v1.1.135)
+    sheet.getRange(R.promosFirst, c1 + 2, DASH_PROMOS_ROWS, 1).setHorizontalAlignment('center');
+    sheet.getRange(R.promosFirst, c1 + 4, DASH_PROMOS_ROWS, 1).setFontColor(T.muted);
+    setNamedRangeSafe(ss, DASH_PROMOS_NAME, sheet.getRange(R.promosFirst, c1, DASH_PROMOS_ROWS, 5));
+  } else {
+    section(R.promosHead, 2, 15, promosTitle);
+    sheet.getRange(R.promosCols, 2, 1, 14).setValues([['Card', 'Promotion', '', '', '', '% back', 'When', '', '', 'Terms', '', '', '', '']])
+      .setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
+      .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
+    [[3, 4], [8, 3], [11, 5]].forEach(([c, w]) => sheet.getRange(R.promosCols, c, DASH_PROMOS_ROWS + 1, w).mergeAcross());
+    stripe(R.promosFirst, 2, DASH_PROMOS_ROWS, 14);
+    sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14).setFontSize(9);
+    sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 1).setFontWeight('bold');
+    sheet.getRange(R.promosFirst, 3, DASH_PROMOS_ROWS, 1).setFontWeight('bold');   // v1.1.135: the merchant, as in the email
+    sheet.getRange(R.promosFirst, 7, DASH_PROMOS_ROWS, 1).setFontWeight('bold');   // and its rate (only on its group's first row)
+    sheet.getRange(R.promosFirst, 11, DASH_PROMOS_ROWS, 1).setFontColor(T.muted);
+    setNamedRangeSafe(ss, DASH_PROMOS_NAME, sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14));
+  }
   try { refreshDashboardPromotions(); } catch (error) { Logger.log('Dashboard promotions: ' + error); }
 
   // v1.1.22: in "Which card for what", tint the cell of the card named first in the pick (v1.1.105: one rule per card)
@@ -14610,13 +14648,22 @@ function refreshDashboardPromotions(promotions, banks) {
   const cards = config && Array.isArray(config.cards) ? resolveCards(config.cards).map(c => ({ bank: c.bank, rate: c.cashback, name: c.name })) : [];
   const shared = promotions ? { banks: banks || {} } : fetchSharedList();
   const rows = dashboardPromotionRows(promotions || readPromotions(ss).promotions.concat(shared.promotions), rewardsDayKey(new Date()), cards, shared.banks);
-  const sheet = range.getSheet(), first = range.getRow();
-  // B card · C:F promotion · G % · H:J when · K:O terms — each value in the first cell of its merge
-  [2, 3, 7, 8, 11].forEach((col, i) => {
+  const sheet = range.getSheet(), first = range.getRow(), c0 = range.getColumn();
+  // FHD: B card · C:F promotion · G % · H:J when · K:O terms — each value in the first cell of its merge.
+  // v1.1.138: 2K / 4K, five columns side by side (the block is five wide)
+  const wide = range.getNumColumns() === 5;
+  const cols = wide ? [c0, c0 + 1, c0 + 2, c0 + 3, c0 + 4] : [2, 3, 7, 8, 11];
+  cols.forEach((col, i) => {
     sheet.getRange(first, col, DASH_PROMOS_ROWS, 1).clearContent();
     sheet.getRange(first, col, rows.length, 1).setValues(rows.map(r => [r[i]]));
   });
-  sheet.getRange(first, 7, DASH_PROMOS_ROWS, 1).setNumberFormat('0%');
+  sheet.getRange(first, cols[2], DASH_PROMOS_ROWS, 1).setNumberFormat('0%');
+  if (wide) {
+    // its rows are "Which card for what"'s too: they can't be hidden — the empty ones are left white
+    sheet.getRange(first, c0, DASH_PROMOS_ROWS, 5).setBackgrounds(Array.from({ length: DASH_PROMOS_ROWS }, (_, i) =>
+      new Array(5).fill(i < rows.length && i % 2 ? DASH_THEME.stripe : '#FFFFFF')));
+    return rows.length;
+  }
   // v1.1.137 (reported: empty striped rows under the list): the rows without a promotion are hidden, shown again when needed
   sheet.showRows(first, DASH_PROMOS_ROWS);
   if (rows.length < DASH_PROMOS_ROWS) sheet.hideRows(first + rows.length, DASH_PROMOS_ROWS - rows.length);

@@ -96,6 +96,7 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v218.test.js` | v1.1.118: the Dashboard builds over a Year tab left by a stopped run; no freeze cuts a merged cell (the mock refuses it, as Sheets does). |
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
 | `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
+| `v238.test.js` | v1.1.138: the Cards tab at 2K / 4K — promotions in Q:U beside "Which card for what", even rows, empty ones white (not hidden), within 2,360 px; FHD as before. |
 | `v237.test.js` | v1.1.137: the Cards tab hides its empty promotion rows (shown again when needed), says how many more don't fit, orders a rate's promotions by date. |
 | `v236.test.js` | v1.1.136: no card tip while the card used may still reach a higher rate this month; a minimum counts that card's purchases only. |
 | `v235.test.js` | v1.1.135: promotions grouped by card and rate, a line per merchant (bold) by weekday, shared terms on one line, the end date once per card; today's and the Cards sheet's too. |

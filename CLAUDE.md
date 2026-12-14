@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.137** (14 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.138** (14 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas— y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.137)
+## 2. Estado actual (v1.1.138)
 
-- **691 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **696 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -158,7 +158,9 @@ git push
   Pasada la Z, las letras salen de `columnLetter()`. La banda (v1.1.130): mes y año al centro, las tasas al extremo derecho;
   cada posición sale de `dashBand(wide)` (FHD: mes y año apilados en D:F, tasas en H:K; ancho: mes y año en H:K, tasas en U:X); las tasas siguen a Google (`RATE_GOOGLE`, fila 3 oculta) mientras `RATE_UPDATED` no tenga fecha. El Dashboard ancho (v1.1.125) deja izquierda B:F, centro H:K y los
   auxiliares M:R donde estaban, y pone el tercer panel (gráfico y tabla de meses, `MT`) en S:X; ahí la tabla de meses
-  comparte filas con las categorías, así que no se pliega. Un cambio de diseño se hace en los dos tamaños. **Ancho:** en
+  comparte filas con las categorías, así que no se pliega. La hoja Cards (v1.1.138) pone en el ancho las promociones en Q:U,
+  en las filas de "Which card for what" (todas de 32 px): no se ocultan sus filas vacías, se dejan en blanco. Un cambio de
+  diseño se hace en los dos tamaños. **Ancho:** en
   2560 al 100 %, Sheets deja ~2.390 px a las columnas; las visibles suman a lo más 2.360 (`tests/v226.test.js`).
 - **Dashboard (v1.1.116, la maqueta aprobada):** izquierda B:F, derecha H:K, auxiliares ocultos en M:R; el mapa anual
   vive en la pestaña **Year**, de la que el Dashboard lee sus números (`Year!$C$n:$N$n`), y Year lee año, mes y tasas

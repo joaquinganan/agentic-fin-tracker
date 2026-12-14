@@ -519,13 +519,22 @@ function refreshDashboardPromotions(promotions, banks) {
   const cards = config && Array.isArray(config.cards) ? resolveCards(config.cards).map(c => ({ bank: c.bank, rate: c.cashback, name: c.name })) : [];
   const shared = promotions ? { banks: banks || {} } : fetchSharedList();
   const rows = dashboardPromotionRows(promotions || readPromotions(ss).promotions.concat(shared.promotions), rewardsDayKey(new Date()), cards, shared.banks);
-  const sheet = range.getSheet(), first = range.getRow();
-  // B card · C:F promotion · G % · H:J when · K:O terms — each value in the first cell of its merge
-  [2, 3, 7, 8, 11].forEach((col, i) => {
+  const sheet = range.getSheet(), first = range.getRow(), c0 = range.getColumn();
+  // FHD: B card · C:F promotion · G % · H:J when · K:O terms — each value in the first cell of its merge.
+  // v1.1.138: 2K / 4K, five columns side by side (the block is five wide)
+  const wide = range.getNumColumns() === 5;
+  const cols = wide ? [c0, c0 + 1, c0 + 2, c0 + 3, c0 + 4] : [2, 3, 7, 8, 11];
+  cols.forEach((col, i) => {
     sheet.getRange(first, col, DASH_PROMOS_ROWS, 1).clearContent();
     sheet.getRange(first, col, rows.length, 1).setValues(rows.map(r => [r[i]]));
   });
-  sheet.getRange(first, 7, DASH_PROMOS_ROWS, 1).setNumberFormat('0%');
+  sheet.getRange(first, cols[2], DASH_PROMOS_ROWS, 1).setNumberFormat('0%');
+  if (wide) {
+    // its rows are "Which card for what"'s too: they can't be hidden — the empty ones are left white
+    sheet.getRange(first, c0, DASH_PROMOS_ROWS, 5).setBackgrounds(Array.from({ length: DASH_PROMOS_ROWS }, (_, i) =>
+      new Array(5).fill(i < rows.length && i % 2 ? DASH_THEME.stripe : '#FFFFFF')));
+    return rows.length;
+  }
   // v1.1.137 (reported: empty striped rows under the list): the rows without a promotion are hidden, shown again when needed
   sheet.showRows(first, DASH_PROMOS_ROWS);
   if (rows.length < DASH_PROMOS_ROWS) sheet.hideRows(first + rows.length, DASH_PROMOS_ROWS - rows.length);

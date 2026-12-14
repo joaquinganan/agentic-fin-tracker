@@ -2,6 +2,16 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.138 (Dec 14, 2026) — the Cards tab at 2K / 4K
+- **Requested:** with 🖥️ Display size on 2K / 4K, the Cards tab used B:O only and everything piled up below. The
+  promotions now go to the right, in Q:U (card · promotion · % · when · terms), beside "Which card for what" — its rows
+  are all 32 px, so the list stays even (the credit cards' rows are 36, their notes wrap); one line per cell, clipped,
+  so nothing stretches the matrix's rows. Where they come from ("BANESCO, BDI, LAFISE by themselves · others in 🏷️
+  Promotions") sits at the right of their title. The visible columns add up to 2,190 px (at most 2,360).
+- The list shares its rows with the matrix, so its empty rows are left white instead of hidden (v1.1.137 hides them in
+  FHD). The daily refresh finds the layout from the named block (five columns wide at 2K / 4K). FHD is as before.
+- Tests: `tests/v238.test.js`.
+
 ### v1.1.137 (Dec 14, 2026) — the Cards tab's promotions without empty rows
 - **Reported (screenshot of the Cards tab):** "Promotions of your cards this month" showed five empty striped rows under
   15 promotions (the block holds 20). The rows without a promotion are hidden on every refresh (the build and the daily
