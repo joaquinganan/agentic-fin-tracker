@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.144 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.145 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.144"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.145"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -8203,7 +8203,7 @@ function computeDailySummary(values, opts) {
   const s = {
     day: day, dayKey: dayKey, spent: 0, spentDayToDay: 0, purchases: 0, received: 0, receivedCategories: [], items: [], openTransfers: [], openTransfersTotal: 0,
     mtd: 0, mtdFixed: 0, mtdByCategory: {}, prevByCategory: {}, prevMonthsWithData: 0,
-    mtdOpenCount: 0, mtdOpenTotal: 0, firstKey: null,
+    mtdOpenCount: 0, mtdOpenTotal: 0, firstKey: null, prevMtd: 0, prevMonthAny: false,
     dayOfMonth: day.getDate(), daysInMonth: new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate(),
     netIncomeDop: Number(opts.netIncomeDop) || 0
   };
@@ -8253,6 +8253,11 @@ function computeDailySummary(values, opts) {
         if (isBillCategory(cat)) s.mtdFixed += amt;
       }
       if (open) { s.mtdOpenCount++; s.mtdOpenTotal += amt; }
+    }
+    // v1.1.145: the month before up to the same day (the 13th: its 1st–13th), for "This month"
+    if (spend && month === prevMonths[0]) {
+      s.prevMonthAny = true;
+      if (Number(key.slice(8, 10)) <= s.dayOfMonth) s.prevMtd += amt;
     }
     if (spend && prevMonths.indexOf(month) !== -1) {
       s.prevByCategory[cat] = (s.prevByCategory[cat] || 0) + amt;
@@ -8313,6 +8318,14 @@ function computeDailySummary(values, opts) {
   s.notSent = opts.notSent || null;           // v1.1.90: the previous summary wasn't sent
   s.recommendations = summaryRecommendations(s);
   s.tips = summaryCardTips(s.items, opts.cards || [], rewardRows.filter(r => r.day.slice(0, 7) === dayKey.slice(0, 7)), opts.promotions || [], dayKey);
+  // v1.1.145: the month's cashback so far (as the monthly email's tile), to act on while the month runs
+  s.hasCards = (opts.cards || []).length > 0;
+  if (s.hasCards) {
+    const back = missedCashback(rewardRows.filter(r => r.day.slice(0, 7) === dayKey.slice(0, 7)), opts.cards, opts.promotions || []);
+    s.cashbackEarned = back.earned;
+    s.cashbackMissed = back.total;
+  }
+  s.prevMonthName = SUMMARY_MONTHS[(day.getMonth() + 11) % 12];
   // v1.1.101: the Promotions sheet — today's, and a promotion yesterday's purchase missed (one tip per merchant)
   const promo = promotionSummary(opts.promotions || [], normalizeDateForCompare(today), dayKey, s.items, opts.cards || []);
   s.promotionsToday = promo.today;
@@ -8413,8 +8426,10 @@ function summaryTypicalView(s) {
       line: 'Day-to-day ' + summaryMoney(s.spentDayToDay) + ' ' + summarySignedPct(s.vsTypical) + ' vs. a typical day (' + typical + ')' + fixedNote,
       subject: ' (day-to-day ' + summaryMoney(s.spentDayToDay) + ', ' + summarySignedPct(s.vsTypical) + ' vs. typical day)' };
   }
-  return { chip: chip, line: summarySignedPct(s.vsTypical) + ' vs. a typical day (' + typical + ')',
-    subject: ' (' + summarySignedPct(s.vsTypical) + ' vs. typical day)' };
+  // v1.1.145 (requested): the comparison and its verdict in one chip (they were a chip, a line and a tile)
+  const verdict = s.highDay ? 'one of your highest in ' + s.historyDays + ' days' : s.vsTypical > 0.1 ? 'not unusual' : '';
+  return { chip: { text: summarySignedPct(s.vsTypical) + ' vs. a typical day (' + typical + ')' + (verdict ? ' · ' + verdict : ''), tone: chip.tone },
+    line: '', subject: ' (' + summarySignedPct(s.vsTypical) + ' vs. typical day)' };
 }
 
 /**
@@ -8679,11 +8694,11 @@ function buildDailySummaryEmail(s, opts) {
       ';margin-top:8px">' + summaryEscape(view.line) + '</div>' : '') + (receivedText ? '<div style="font-size:13px;color:' +
       EK.muted + ';margin-top:6px">' + summaryEscape(receivedText) + ' (counted in the month, not as spending of the day)</div>' : '');
     rows.push('<tr><td style="padding:24px 28px 0">' +
-      '<div style="font-size:13px;color:' + EK.muted + '">Spent yesterday · ' + s.purchases + ' purchase(s)</div>' +
+      '<div style="font-size:13px;color:' + EK.muted + '">Spent yesterday · ' + summaryCount(s.purchases, 'purchase') + '</div>' +
       '<div style="font-size:40px;font-weight:800;color:' + EK.navy + ';line-height:1.15;margin:4px 0 10px">' +
       summaryMoney(s.spent) + '</div>' + chip + '</td></tr>');
-    T.push('Yesterday (' + summaryLongDate(d) + '): ' + summaryMoney(s.spent) + ' · ' + s.purchases + ' purchase(s)' +
-      (s.typicalDay !== null ? ' · typical day ' + summaryMoney(s.typicalDay) : '') + ' · ' + view.chip.text);
+    T.push('Yesterday (' + summaryLongDate(d) + '): ' + summaryMoney(s.spent) + ' · ' + summaryCount(s.purchases, 'purchase') +
+      (s.typicalDay !== null && view.chip.text.indexOf('typical day (') === -1 ? ' · typical day ' + summaryMoney(s.typicalDay) : '') + ' · ' + view.chip.text);
     if (view.line) T.push(view.line);
     if (receivedText) T.push('Received toward your spending yesterday: ' + summaryMoney(s.received) + ' (' + s.receivedCategories.join(', ') + ')');
   }
@@ -8696,13 +8711,21 @@ function buildDailySummaryEmail(s, opts) {
 
   // ---- month KPIs + pace
   if (sec.vsAverage) {
+    // v1.1.145: against the month before at the same day (the share of net income is in the bar below)
+    const prevSame = s.prevMonthName + ' 1–' + s.dayOfMonth;
     const tiles = [{ label: 'This month', value: summaryMoneyShort(s.mtd),
-      sub: s.mtdPct !== null ? summaryPct(s.mtdPct) + ' of net income' : 'day ' + s.dayOfMonth + ' of ' + s.daysInMonth }];
+      sub: s.prevMonthAny ? prevSame + ': ' + summaryMoneyShort(s.prevMtd) : s.mtdPct !== null ? summaryPct(s.mtdPct) + ' of net income' : 'day ' + s.dayOfMonth + ' of ' + s.daysInMonth }];
     tiles.push({ label: 'Month-end pace', value: s.dayOfMonth >= 5 ? summaryMoneyShort(s.projected) : '—',
       sub: s.dayOfMonth < 5 ? 'from day 5' : (s.projectedPct !== null ? summaryPct(s.projectedPct) + ' of net income' : 'projected'),
       tone: s.projectedPct !== null && s.dayOfMonth >= 5 ? (s.projectedPct > 1 ? 'bad' : s.projectedPct > 0.85 ? 'warn' : null) : null });
-    tiles.push({ label: 'Typical day', value: s.typicalDay !== null ? summaryMoneyShort(s.typicalDay) : '—',
-      sub: s.typicalDay !== null ? 'median of ' + s.historyDays + ' days' : 'not enough history yet' });
+    // v1.1.145: the month's cashback so far (the typical day is in the chip above); without cards, the typical day as before
+    if (s.hasCards) {
+      tiles.push({ label: 'Cashback', value: summaryMoneyShort(s.cashbackEarned),
+        sub: s.cashbackMissed >= 50 ? '≈ ' + summaryMoneyShort(s.cashbackMissed) + ' missed' : 'this month so far', tone: s.cashbackEarned > 0 ? 'good' : null });
+    } else {
+      tiles.push({ label: 'Typical day', value: s.typicalDay !== null ? summaryMoneyShort(s.typicalDay) : '—',
+        sub: s.typicalDay !== null ? 'median of ' + s.historyDays + ' days' : 'not enough history yet' });
+    }
     let inner = ekKpis(tiles);
     if (s.mtdPct !== null) {
       const used = s.mtdPct, elapsed = s.elapsedPct;
@@ -8712,7 +8735,9 @@ function buildDailySummaryEmail(s, opts) {
         ekBar('Month elapsed', elapsed, '#C7D5EE', summaryPct(elapsed));
     }
     rows.push(ekSection('This month', inner));
-    T.push('', 'This month so far: ' + summaryMoney(s.mtd) + (s.mtdPct !== null ? ' (' + summaryPct(s.mtdPct) + ' of net income)' : ''));
+    T.push('', 'This month so far: ' + summaryMoney(s.mtd) + (s.mtdPct !== null ? ' (' + summaryPct(s.mtdPct) + ' of net income)' : '') +
+      (s.prevMonthAny ? ' · ' + prevSame + ': ' + summaryMoney(s.prevMtd) : ''));
+    if (s.hasCards) T.push('Cashback this month: ' + summaryMoney(s.cashbackEarned) + (s.cashbackMissed >= 50 ? ' (≈ ' + summaryMoney(s.cashbackMissed) + ' missed)' : ''));
     if (s.dayOfMonth >= 5) T.push('At this pace: ' + summaryMoney(s.projected) + (s.projectedPct !== null ? ' (' + summaryPct(s.projectedPct) + ' of net income)' : '') + ' by month-end');
     if (s.typicalDay === null) T.push('Typical day: not enough history yet (needs ' + SUMMARY_MIN_HISTORY_DAYS + ' days).');
   }

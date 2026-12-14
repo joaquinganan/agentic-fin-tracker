@@ -2,6 +2,19 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.145 (Dec 14, 2026) — the daily email: one chip for the typical day, the month's cashback so far
+- **Requested (screenshot of the daily email):**
+  - **The typical day once:** it was in a chip ("Above a typical day, not unusual"), a line ("+35% vs. a typical day
+    (RD$…)") and a tile. Now one chip: "+35% vs. a typical day (RD$…) · not unusual" (or "· one of your highest in 60
+    days"). With a big one-off purchase or fixed costs that day, the line that explains them stays.
+  - **Cashback tile** in place of "Typical day": the month's cashback so far by the cards used, and what the best card
+    each time would have added (`missedCashback(...).earned`, as the monthly email) — to act on while the month runs.
+    Without cards configured, the typical-day tile as before.
+  - **"This month"** compares with the month before at the same day ("Nov 1–13: RD$…") instead of repeating the share
+    of net income, which the bar below shows.
+  - **Plurals:** "3 purchases" (was "purchase(s)").
+- Tests: `tests/v245.test.js`.
+
 ### v1.1.144 (Dec 14, 2026) — a category typed with other capitals is that category
 - **Reported (screenshot of the monthly email):** "Loan Payments" and "Payments to People" — typed with other capitals
   — were categories of their own in the summaries: the loan counted as variable spending and could show next to
