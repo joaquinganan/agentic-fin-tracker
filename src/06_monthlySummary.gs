@@ -268,7 +268,7 @@ function buildMonthlySummaryEmail(m, opts) {
     // v1.1.141: the cashback the cards used earned (was "vs. <month>", already in the chip above)
     { label: 'Cashback', value: m.hasCards ? summaryMoneyShort(m.cashbackEarned) : '—',
       sub: !m.hasCards ? 'set your cards in the wizard' : m.missed.total >= 50 ? '≈ ' + summaryMoneyShort(m.missed.total) + ' missed' : 'best card each time',
-      tone: m.hasCards && m.missed.total >= 50 ? 'warn' : m.hasCards && m.cashbackEarned > 0 ? 'good' : null },
+      tone: m.hasCards && m.cashbackEarned > 0 ? 'good' : null },   // v1.1.142: what was earned is good news; the missed part is the line under it
     { label: 'Usual month', value: m.usualTotal ? summaryMoneyShort(m.usualTotal) : '—',
       sub: m.usualMonths ? 'avg. of ' + summaryCount(m.usualMonths, 'month') : 'no history yet' }
   ];

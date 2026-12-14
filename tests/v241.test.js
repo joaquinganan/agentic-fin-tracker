@@ -82,6 +82,11 @@ test('the cashback tile replaces "vs. <month>"; the net-income chip is gone (the
   assert.doesNotMatch(mail.html, />vs\. October<\/div>/, 'no "vs. October" tile');
   assert.equal((mail.html.match(/of net income<\/span>/g) || []).length, 0, 'no net-income chip');
   assert.match(mail.html, /vs\. October<\/span>/, 'the vs. chip stays (the tile is gone)');
+  // v1.1.142 (requested): the amount earned in green even with some missed (orange read as bad news)
+  const both = summary({ cards: [CARD, { bank: 'BHD', product: 'ANOTHER', rate: 0.05 }] });   // 5% on BHD: some cashback missed
+  assert.ok(both.m.missed.total >= 50);
+  assert.match(both.mail.html, /&#8776; RD\$[\d.,]+K? missed/);
+  assert.match(both.mail.html, new RegExp('>Cashback</div><div style="[^"]*color:' + both.h.ctx.ekTone('good').fg + ';'));
   const none = summary({ cards: [] }).mail.html;
   assert.match(none, /set your cards in the wizard/);
 });

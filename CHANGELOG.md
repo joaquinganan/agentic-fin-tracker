@@ -2,6 +2,12 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.142 (Dec 14, 2026) — the cashback earned in green
+- **Requested (screenshot of the monthly email):** the Cashback tile showed the amount earned in orange whenever some
+  cashback was missed, which read as bad news. The amount is green when something was earned; what was missed stays
+  in the line under it ("≈ RD$… missed"), and the purchases behind it in "By bank".
+- Tests: `tests/v241.test.js` (a case with some cashback missed).
+
 ### v1.1.141 (Dec 14, 2026) — the monthly email: a readable calendar, the day-to-day pace, the month's cashback
 - **Requested (screenshot of a monthly email):**
   - **Calendar:** the shades were relative to the single highest day, so one big purchase left every other day in the

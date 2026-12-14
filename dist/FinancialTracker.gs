@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.141 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.142 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.141"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.142"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -9304,7 +9304,7 @@ function buildMonthlySummaryEmail(m, opts) {
     // v1.1.141: the cashback the cards used earned (was "vs. <month>", already in the chip above)
     { label: 'Cashback', value: m.hasCards ? summaryMoneyShort(m.cashbackEarned) : '—',
       sub: !m.hasCards ? 'set your cards in the wizard' : m.missed.total >= 50 ? '≈ ' + summaryMoneyShort(m.missed.total) + ' missed' : 'best card each time',
-      tone: m.hasCards && m.missed.total >= 50 ? 'warn' : m.hasCards && m.cashbackEarned > 0 ? 'good' : null },
+      tone: m.hasCards && m.cashbackEarned > 0 ? 'good' : null },   // v1.1.142: what was earned is good news; the missed part is the line under it
     { label: 'Usual month', value: m.usualTotal ? summaryMoneyShort(m.usualTotal) : '—',
       sub: m.usualMonths ? 'avg. of ' + summaryCount(m.usualMonths, 'month') : 'no history yet' }
   ];
