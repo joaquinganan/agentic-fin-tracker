@@ -18,8 +18,6 @@ const MONTHLY_TOP_DAYS = 3;          // v1.1.141: the highest days named under t
 const MONTHLY_HEAT_PERCENTILE = 0.9; // v1.1.141: the calendar's darkest shade starts here, not at the single highest day
 const MONTHLY_WAS_RATIO = 2;         // v1.1.141: a category at 2× (or ½) last month's says "was RD$…", not "+900%"
 
-/** v1.1.141: "1 purchase", "94 purchases". */
-function summaryCount(n, word, plural) { return n + ' ' + (n === 1 ? word : plural || word + 's'); }
 
 /** Everything the monthly email needs. Pure — see tests/. opts as computeDailySummary() plus optional `month` (a Date in it). */
 function computeMonthlySummary(values, opts) {
@@ -178,8 +176,9 @@ function monthlyRecommendations(m) {
   }
   m.categories.filter(c => !c.fixed && c.usual > 0 && c.amount > c.usual * 1.15 && c.amount - c.usual > 1000)
     .sort((a, b) => (b.amount - b.usual) - (a.amount - a.usual)).slice(0, 2)
-    .forEach(c => out.push({ tone: 'warn', text: c.cat + ': ' + summaryMoney(c.amount) + ', ' +
-      summaryPct(c.amount / c.usual - 1) + ' above your usual month (' + summaryMoney(c.usual) + ').' }));
+    // v1.1.143: at 2× the usual or more, the usual amount says it ("9000% above" said little)
+    .forEach(c => out.push({ tone: 'warn', text: c.cat + ': ' + summaryMoney(c.amount) + (c.amount >= c.usual * MONTHLY_WAS_RATIO
+      ? ', usually ' + summaryMoney(c.usual) + ' a month.' : ', ' + summaryPct(c.amount / c.usual - 1) + ' above your usual month (' + summaryMoney(c.usual) + ').') }));
   if (m.subscriptions.length) {
     out.push({ tone: 'info', text: summaryCount(m.subscriptions.length, 'subscription') + (m.subscriptions.length === 1 ? ' costs ' : ' cost ') + summaryMoney(m.subscriptionsTotal) +
       ' this month — about ' + summaryMoney(m.subscriptionsTotal * 12) + ' a year. Worth a quick check that you still use them all.' });
@@ -400,7 +399,7 @@ function buildMonthlySummaryEmail(m, opts) {
         ekBar(a.account, a.share, '#0F766E', summaryUsd(a.value), summaryEscape(summaryPct(a.share) + ' of the portfolio'))).join('');
     }
     if (iv.returns && iv.returns.periodReturn !== null) {
-      inner += '<div style="font-size:12px;color:' + EK.muted + '">Since tracking began (' + summaryEscape(iv.returns.start) + '): ' +
+      inner += '<div style="font-size:12px;color:' + EK.muted + '">Since tracking began (' + summaryEscape(summaryKeyDate(iv.returns.start)) + '): ' +
         summaryEscape(summarySignedPctFine(iv.returns.periodReturn) + ' · ' + summarySignedUsd(iv.returns.gain)) +
         (iv.returns.annualized !== null ? ' · ' + summaryEscape(summarySignedPctFine(iv.returns.annualized)) + ' a year' : '') + '</div>';
     }

@@ -76,7 +76,8 @@ test('the daily email\'s data-health line mentions what is waiting in Unrecogniz
   const h = load();
   const d = h.plain(h.ctx.summaryDataHealth({ at: h.date(2026, 9, 25, 6).toISOString(), saved: 3, unrecognized: 2 }, h.date(2026, 9, 25, 8)));
   assert.equal(d.tone, 'warn');
-  assert.match(d.text, /2 email\(s\) in Unrecognized/);
+  // v1.1.143: real plurals (was "(s)")
+  assert.match(d.text, /2 emails in Unrecognized/);
 });
 
 test('balances: the same account and date again updates it; another date adds a row (v1.1.35)', () => {

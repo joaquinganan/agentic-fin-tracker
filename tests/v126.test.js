@@ -47,7 +47,8 @@ test('daily email: redesigned blocks, preheader, links, data-health line', () =>
   assert.match(mail.preheader, /^RD\$1,200 yesterday · \d+% of net income used with \d+% of the month gone$/);
   assert.ok(mail.html.includes('display:none'), 'hidden preheader for the inbox preview');
   const decoded = mail.html.replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(Number(n)));   // the HTML is ASCII-only
-  assert.ok(decoded.includes('Data updated today at 6:04 AM · 3 new transaction(s) · 1 email(s) couldn'));
+  // v1.1.143: real plurals (was "(s)")
+  assert.ok(decoded.includes('Data updated today at 6:04 AM · 3 new transactions · 1 email couldn'));
   assert.ok(/^[\x00-\x7F]*$/.test(mail.html));
 });
 

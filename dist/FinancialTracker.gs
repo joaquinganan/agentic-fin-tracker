@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.142 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.143 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.142"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.143"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -8342,7 +8342,7 @@ function summaryRecommendations(s) {
     .forEach(x => out.push({ icon: '🟠', text: x.cat + ': ' + summaryMoney(x.mtd) +
       ' so far this month, already above your usual month (' + summaryMoney(x.usual) + ').' }));
   if (s.mtdOpenCount > 0) {
-    out.push({ icon: '📝', text: s.mtdOpenCount + ' transfer(s) this month have no category (' + summaryMoney(s.mtdOpenTotal) +
+    out.push({ icon: '📝', text: summaryCount(s.mtdOpenCount, 'transfer') + ' this month ' + (s.mtdOpenCount === 1 ? 'has' : 'have') + ' no category (' + summaryMoney(s.mtdOpenTotal) +
       ') — add a Custom Rule, or use "Exclude" for transfers between your own accounts.' });
   }
   return out;
@@ -8560,6 +8560,13 @@ function summaryDayChangeLabel(dayKey) {
   return from.getDate() + (from.getMonth() === to.getMonth() ? '' : ' ' + SUMMARY_MONTHS[from.getMonth()]) +
     ' → ' + to.getDate() + ' ' + SUMMARY_MONTHS[to.getMonth()];
 }
+/** v1.1.141: "1 purchase", "94 purchases". */
+function summaryCount(n, word, plural) { return n + ' ' + (n === 1 ? word : plural || word + 's'); }
+/** v1.1.143: "2025-06-30" → "Jun 30, 2025" (any other text as it is). */
+function summaryKeyDate(key) {
+  const k = String(key || '');
+  return /^\d{4}-\d{2}-\d{2}$/.test(k) ? SUMMARY_MONTHS[Number(k.slice(5, 7)) - 1] + ' ' + Number(k.slice(8, 10)) + ', ' + k.slice(0, 4) : k;
+}
 function summaryShortDate(d) {
   return SUMMARY_DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + SUMMARY_MONTHS[d.getMonth()];
 }
@@ -8609,7 +8616,7 @@ function summaryDataHealth(lastRun, now) {
       return { tone: 'note', text: 'An update started ' + when + ' is still running — numbers may change.' };
     }
     return { tone: 'warn', text: 'The update ' + when + ' did not finish: Apps Script stopped it at its 6-minute limit' +
-      (lastRun.step ? ' during "' + lastRun.step + '"' : '') + ' · ' + (lastRun.saved || 0) + ' new transaction(s) saved; ' +
+      (lastRun.step ? ' during "' + lastRun.step + '"' : '') + ' · ' + summaryCount(lastRun.saved || 0, 'new transaction') + ' saved; ' +
       'what comes after that step (investments, the Dashboard) may be out of date. The next run finishes it, or run Monitor Gmail Now.' };
   }
   // v1.1.76: the summary is sent after the 6 AM update. Reported: the morning update died at the time limit and the
@@ -8618,10 +8625,11 @@ function summaryDataHealth(lastRun, now) {
     return { tone: 'warn', text: 'No automatic update ' + (hours > 26 ? 'since ' : 'this morning — the last one was ') + when +
       ' — numbers may be incomplete. Check Extensions › Apps Script › Executions.' };
   }
-  let text = 'Data updated ' + when + ' · ' + (lastRun.saved || 0) + ' new transaction(s)';
-  if (lastRun.unparsed) text += ' · ' + lastRun.unparsed + ' email(s) couldn\'t be read (left unread in Gmail)';
-  if (lastRun.errors) text += ' · ' + lastRun.errors + ' error(s) in the log';
-  if (lastRun.unrecognized) text += ' · ' + lastRun.unrecognized + ' email(s) in Unrecognized';   // v1.1.35
+  // v1.1.143: real plurals (was "1 new transaction(s) · 1 email(s)")
+  let text = 'Data updated ' + when + ' · ' + summaryCount(lastRun.saved || 0, 'new transaction');
+  if (lastRun.unparsed) text += ' · ' + summaryCount(lastRun.unparsed, 'email') + ' couldn\'t be read (left unread in Gmail)';
+  if (lastRun.errors) text += ' · ' + summaryCount(lastRun.errors, 'error') + ' in the log';
+  if (lastRun.unrecognized) text += ' · ' + summaryCount(lastRun.unrecognized, 'email') + ' in Unrecognized';   // v1.1.35
   const deferred = lastRun.deferred || [];
   if (deferred.length) text += ' · left for the next run (time limit): ' + deferred.join(', ');   // v1.1.76
   return { tone: lastRun.unparsed || lastRun.errors || lastRun.unrecognized || deferred.length ? 'warn' : 'good', text: text };
@@ -9054,8 +9062,6 @@ const MONTHLY_TOP_DAYS = 3;          // v1.1.141: the highest days named under t
 const MONTHLY_HEAT_PERCENTILE = 0.9; // v1.1.141: the calendar's darkest shade starts here, not at the single highest day
 const MONTHLY_WAS_RATIO = 2;         // v1.1.141: a category at 2× (or ½) last month's says "was RD$…", not "+900%"
 
-/** v1.1.141: "1 purchase", "94 purchases". */
-function summaryCount(n, word, plural) { return n + ' ' + (n === 1 ? word : plural || word + 's'); }
 
 /** Everything the monthly email needs. Pure — see tests/. opts as computeDailySummary() plus optional `month` (a Date in it). */
 function computeMonthlySummary(values, opts) {
@@ -9214,8 +9220,9 @@ function monthlyRecommendations(m) {
   }
   m.categories.filter(c => !c.fixed && c.usual > 0 && c.amount > c.usual * 1.15 && c.amount - c.usual > 1000)
     .sort((a, b) => (b.amount - b.usual) - (a.amount - a.usual)).slice(0, 2)
-    .forEach(c => out.push({ tone: 'warn', text: c.cat + ': ' + summaryMoney(c.amount) + ', ' +
-      summaryPct(c.amount / c.usual - 1) + ' above your usual month (' + summaryMoney(c.usual) + ').' }));
+    // v1.1.143: at 2× the usual or more, the usual amount says it ("9000% above" said little)
+    .forEach(c => out.push({ tone: 'warn', text: c.cat + ': ' + summaryMoney(c.amount) + (c.amount >= c.usual * MONTHLY_WAS_RATIO
+      ? ', usually ' + summaryMoney(c.usual) + ' a month.' : ', ' + summaryPct(c.amount / c.usual - 1) + ' above your usual month (' + summaryMoney(c.usual) + ').') }));
   if (m.subscriptions.length) {
     out.push({ tone: 'info', text: summaryCount(m.subscriptions.length, 'subscription') + (m.subscriptions.length === 1 ? ' costs ' : ' cost ') + summaryMoney(m.subscriptionsTotal) +
       ' this month — about ' + summaryMoney(m.subscriptionsTotal * 12) + ' a year. Worth a quick check that you still use them all.' });
@@ -9436,7 +9443,7 @@ function buildMonthlySummaryEmail(m, opts) {
         ekBar(a.account, a.share, '#0F766E', summaryUsd(a.value), summaryEscape(summaryPct(a.share) + ' of the portfolio'))).join('');
     }
     if (iv.returns && iv.returns.periodReturn !== null) {
-      inner += '<div style="font-size:12px;color:' + EK.muted + '">Since tracking began (' + summaryEscape(iv.returns.start) + '): ' +
+      inner += '<div style="font-size:12px;color:' + EK.muted + '">Since tracking began (' + summaryEscape(summaryKeyDate(iv.returns.start)) + '): ' +
         summaryEscape(summarySignedPctFine(iv.returns.periodReturn) + ' · ' + summarySignedUsd(iv.returns.gain)) +
         (iv.returns.annualized !== null ? ' · ' + summaryEscape(summarySignedPctFine(iv.returns.annualized)) + ' a year' : '') + '</div>';
     }
@@ -14534,12 +14541,17 @@ function missedCashback(rows, cards, promotions) {
  * Monthly: charges that repeat every month — one a month from the same merchant, at a similar amount (±15%), in this
  * month and in at least two of the three before → [{merchant, amount, previous, change, isNew}]. Also those that started
  * last month (this month and the one before only). A price change of more than 5% (and RD$50) is noted. Pure.
+ * v1.1.143 (reported: a fast-food meal and a tank of fuel, once a month at a similar amount, came out as "new" and as a
+ * price change): day-to-day categories are left out — one purchase a month there is a habit, not a charge.
  */
+const RECURRING_SKIP_CATEGORIES = ['Groceries', 'Restaurants & cafés', 'Delivery', 'Ride apps & taxis', 'Public transport & parking',
+  'Fuel & vehicle', 'Shopping & home', 'Leisure & going out', 'Cash'];
 function recurringCharges(rows, monthKey) {
   const shift = (key, n) => { const d = new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1 + n, 1, 12); return rewardsDayKey(d).slice(0, 7); };
   const months = [0, -1, -2, -3].map(n => shift(monthKey, n));
   const byMerchant = {};
-  rows.filter(r => r.amount > 0 && (r.type === 'Transaction' || r.type === 'Transfer') && months.indexOf(r.day.slice(0, 7)) !== -1).forEach(r => {
+  rows.filter(r => r.amount > 0 && (r.type === 'Transaction' || r.type === 'Transfer') && months.indexOf(r.day.slice(0, 7)) !== -1 &&
+    RECURRING_SKIP_CATEGORIES.indexOf(r.category) === -1).forEach(r => {
     const key = normalizedWords(r.merchant).slice(0, 3).join(' ');
     if (!key) return;
     const e = byMerchant[key] || (byMerchant[key] = { merchant: r.merchant, by: {} });

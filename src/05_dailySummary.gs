@@ -284,7 +284,7 @@ function summaryRecommendations(s) {
     .forEach(x => out.push({ icon: '🟠', text: x.cat + ': ' + summaryMoney(x.mtd) +
       ' so far this month, already above your usual month (' + summaryMoney(x.usual) + ').' }));
   if (s.mtdOpenCount > 0) {
-    out.push({ icon: '📝', text: s.mtdOpenCount + ' transfer(s) this month have no category (' + summaryMoney(s.mtdOpenTotal) +
+    out.push({ icon: '📝', text: summaryCount(s.mtdOpenCount, 'transfer') + ' this month ' + (s.mtdOpenCount === 1 ? 'has' : 'have') + ' no category (' + summaryMoney(s.mtdOpenTotal) +
       ') — add a Custom Rule, or use "Exclude" for transfers between your own accounts.' });
   }
   return out;
@@ -502,6 +502,13 @@ function summaryDayChangeLabel(dayKey) {
   return from.getDate() + (from.getMonth() === to.getMonth() ? '' : ' ' + SUMMARY_MONTHS[from.getMonth()]) +
     ' → ' + to.getDate() + ' ' + SUMMARY_MONTHS[to.getMonth()];
 }
+/** v1.1.141: "1 purchase", "94 purchases". */
+function summaryCount(n, word, plural) { return n + ' ' + (n === 1 ? word : plural || word + 's'); }
+/** v1.1.143: "2025-06-30" → "Jun 30, 2025" (any other text as it is). */
+function summaryKeyDate(key) {
+  const k = String(key || '');
+  return /^\d{4}-\d{2}-\d{2}$/.test(k) ? SUMMARY_MONTHS[Number(k.slice(5, 7)) - 1] + ' ' + Number(k.slice(8, 10)) + ', ' + k.slice(0, 4) : k;
+}
 function summaryShortDate(d) {
   return SUMMARY_DAYS[d.getDay()] + ' ' + d.getDate() + ' ' + SUMMARY_MONTHS[d.getMonth()];
 }
@@ -551,7 +558,7 @@ function summaryDataHealth(lastRun, now) {
       return { tone: 'note', text: 'An update started ' + when + ' is still running — numbers may change.' };
     }
     return { tone: 'warn', text: 'The update ' + when + ' did not finish: Apps Script stopped it at its 6-minute limit' +
-      (lastRun.step ? ' during "' + lastRun.step + '"' : '') + ' · ' + (lastRun.saved || 0) + ' new transaction(s) saved; ' +
+      (lastRun.step ? ' during "' + lastRun.step + '"' : '') + ' · ' + summaryCount(lastRun.saved || 0, 'new transaction') + ' saved; ' +
       'what comes after that step (investments, the Dashboard) may be out of date. The next run finishes it, or run Monitor Gmail Now.' };
   }
   // v1.1.76: the summary is sent after the 6 AM update. Reported: the morning update died at the time limit and the
@@ -560,10 +567,11 @@ function summaryDataHealth(lastRun, now) {
     return { tone: 'warn', text: 'No automatic update ' + (hours > 26 ? 'since ' : 'this morning — the last one was ') + when +
       ' — numbers may be incomplete. Check Extensions › Apps Script › Executions.' };
   }
-  let text = 'Data updated ' + when + ' · ' + (lastRun.saved || 0) + ' new transaction(s)';
-  if (lastRun.unparsed) text += ' · ' + lastRun.unparsed + ' email(s) couldn\'t be read (left unread in Gmail)';
-  if (lastRun.errors) text += ' · ' + lastRun.errors + ' error(s) in the log';
-  if (lastRun.unrecognized) text += ' · ' + lastRun.unrecognized + ' email(s) in Unrecognized';   // v1.1.35
+  // v1.1.143: real plurals (was "1 new transaction(s) · 1 email(s)")
+  let text = 'Data updated ' + when + ' · ' + summaryCount(lastRun.saved || 0, 'new transaction');
+  if (lastRun.unparsed) text += ' · ' + summaryCount(lastRun.unparsed, 'email') + ' couldn\'t be read (left unread in Gmail)';
+  if (lastRun.errors) text += ' · ' + summaryCount(lastRun.errors, 'error') + ' in the log';
+  if (lastRun.unrecognized) text += ' · ' + summaryCount(lastRun.unrecognized, 'email') + ' in Unrecognized';   // v1.1.35
   const deferred = lastRun.deferred || [];
   if (deferred.length) text += ' · left for the next run (time limit): ' + deferred.join(', ');   // v1.1.76
   return { tone: lastRun.unparsed || lastRun.errors || lastRun.unrecognized || deferred.length ? 'warn' : 'good', text: text };

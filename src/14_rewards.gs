@@ -314,12 +314,17 @@ function missedCashback(rows, cards, promotions) {
  * Monthly: charges that repeat every month — one a month from the same merchant, at a similar amount (±15%), in this
  * month and in at least two of the three before → [{merchant, amount, previous, change, isNew}]. Also those that started
  * last month (this month and the one before only). A price change of more than 5% (and RD$50) is noted. Pure.
+ * v1.1.143 (reported: a fast-food meal and a tank of fuel, once a month at a similar amount, came out as "new" and as a
+ * price change): day-to-day categories are left out — one purchase a month there is a habit, not a charge.
  */
+const RECURRING_SKIP_CATEGORIES = ['Groceries', 'Restaurants & cafés', 'Delivery', 'Ride apps & taxis', 'Public transport & parking',
+  'Fuel & vehicle', 'Shopping & home', 'Leisure & going out', 'Cash'];
 function recurringCharges(rows, monthKey) {
   const shift = (key, n) => { const d = new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1 + n, 1, 12); return rewardsDayKey(d).slice(0, 7); };
   const months = [0, -1, -2, -3].map(n => shift(monthKey, n));
   const byMerchant = {};
-  rows.filter(r => r.amount > 0 && (r.type === 'Transaction' || r.type === 'Transfer') && months.indexOf(r.day.slice(0, 7)) !== -1).forEach(r => {
+  rows.filter(r => r.amount > 0 && (r.type === 'Transaction' || r.type === 'Transfer') && months.indexOf(r.day.slice(0, 7)) !== -1 &&
+    RECURRING_SKIP_CATEGORIES.indexOf(r.category) === -1).forEach(r => {
     const key = normalizedWords(r.merchant).slice(0, 3).join(' ');
     if (!key) return;
     const e = byMerchant[key] || (byMerchant[key] = { merchant: r.merchant, by: {} });

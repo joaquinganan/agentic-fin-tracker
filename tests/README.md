@@ -96,6 +96,7 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v218.test.js` | v1.1.118: the Dashboard builds over a Year tab left by a stopped run; no freeze cuts a merged cell (the mock refuses it, as Sheets does). |
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
 | `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
+| `v243.test.js` | v1.1.143: recurring charges without day-to-day categories; "usually RD$…" far above the usual month; plurals in the data line; a readable start date. |
 | `v241.test.js` | v1.1.141–142: the monthly email — calendar shades from the 90th percentile, day-to-day pace and highest days, "was RD$…" for big category changes, plurals, the cashback tile (caps applied). |
 | `v240.test.js` | v1.1.140: the monthly email's promotions grouped by card and rate like the daily one; dated lines without a repeated "until". |
 | `v239.test.js` | v1.1.139: at 2K / 4K each program's terms beside its card in "Credit cards" (by product), the general notes under them; what can't be matched stays under the matrix. |

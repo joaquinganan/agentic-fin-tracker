@@ -2,6 +2,20 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.143 (Dec 14, 2026) — the monthly email's recommendations and recurring charges
+- **Requested (screenshot of the monthly email's end):**
+  - **Recurring charges:** a fast-food meal and a tank of fuel, once a month at a similar amount, came out as a "new"
+    charge and as a price change. Day-to-day categories (groceries, restaurants, delivery, rides, transport, fuel,
+    shopping, going out, cash) are left out (`RECURRING_SKIP_CATEGORIES`): one purchase a month there is a habit, not
+    a charge. Bills, subscriptions, insurance and the like still count.
+  - **Above the usual month:** a category at 2× its usual month or more says "…, usually RD$… a month." instead of
+    "9000% above" (a usual month of a few pesos made the percentage meaningless).
+  - **Plurals** in the data line and the daily tips: "1 new transaction · 1 email couldn't be read", "1 transfer this
+    month has no category" (was "transaction(s)", "email(s)", "transfer(s) … have").
+  - **Investments:** "Since tracking began (Jun 30, 2025)" (was "2025-06-30"), `summaryKeyDate`.
+- Tests: `tests/v243.test.js`; `tests/v124`, `v126`, `v132`, `v135` and `v176` changed on purpose (they fixed the
+  "(s)" texts and the ISO date).
+
 ### v1.1.142 (Dec 14, 2026) — the cashback earned in green
 - **Requested (screenshot of the monthly email):** the Cashback tile showed the amount earned in orange whenever some
   cashback was missed, which read as bad news. The amount is green when something was earned; what was missed stays

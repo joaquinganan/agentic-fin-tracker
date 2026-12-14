@@ -29,7 +29,7 @@ test('a run cut off by the time limit is reported as such, naming the step', () 
   const last = { at: h.date(2026, 10, 26, 6, 40).toISOString(), saved: 3, unfinished: true, step: 'recategorize' };
   const d = h.plain(h.ctx.summaryDataHealth(last, h.date(2026, 10, 26, 7, 47)));
   assert.equal(d.tone, 'warn');
-  assert.match(d.text, /^The update today at 6:40 AM did not finish: Apps Script stopped it at its 6-minute limit during "recategorize" · 3 new transaction\(s\) saved/);
+  assert.match(d.text, /^The update today at 6:40 AM did not finish: Apps Script stopped it at its 6-minute limit during "recategorize" · 3 new transactions saved/);   // v1.1.143: plural (was "transaction(s)")
   // started less than 6 minutes ago: still running, not cut off
   const running = h.plain(h.ctx.summaryDataHealth(last, h.date(2026, 10, 26, 6, 43)));
   assert.equal(running.tone, 'note');

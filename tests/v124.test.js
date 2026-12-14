@@ -169,7 +169,8 @@ test('daily summary: totals, average, pace, open transfers, card tips (pure)', (
   assert.equal(s.mtd, 23000 + 4500);
   // v1.1.64: warned because the day is among the highest of its history, and the RD$3,000 pharmacy is named as a one-off
   assert.ok(s.recommendations.some(r => /one of your highest days/.test(r.text) && /It includes FARMA VALUE FD05, RD\$3,000/.test(r.text)));
-  assert.ok(s.recommendations.some(r => /1 transfer\(s\) this month have no category/.test(r.text)));
+  // v1.1.143: real plurals (was "(s)")
+  assert.ok(s.recommendations.some(r => /1 transfer this month has no category/.test(r.text)));
   assert.ok(s.recommendations.some(r => /of your net income/.test(r.text)));
   assert.equal(s.tips.length, 1);
   assert.match(s.tips[0].text, /FARMA VALUE FD05 \(RD\$3,000 on POPULAR\): pharmacies earn 5% with your BHD card — about RD\$150 back/);

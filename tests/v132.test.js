@@ -136,7 +136,7 @@ test('emails: an Investments section in the daily and monthly summaries (and it 
       gain: 30, gainPct: 0.05, dividends: 1.5, fees: 0.15, partial: false, allocation: [{ account: 'Fondo', value: 1500, share: 0.617 }],
       returns: { periodReturn: 0.02, gain: 45, start: '2026-08-31', annualized: null } } });
   const mm = decode(h.ctx.buildMonthlySummaryEmail(m, { sheetName: 'T' }).html);
-  for (const piece of ['Investments', 'US$2,430.00', 'Gain in Sep', '+US$30.00', 'dividends US$1.50', 'Fondo', 'Since tracking began (2026-08-31)']) {
+  for (const piece of ['Investments', 'US$2,430.00', 'Gain in Sep', '+US$30.00', 'dividends US$1.50', 'Fondo', 'Since tracking began (Aug 31, 2026)']) {   // v1.1.143: a readable date (was 2026-08-31)
     assert.ok(mm.includes(piece), piece);
   }
 });
