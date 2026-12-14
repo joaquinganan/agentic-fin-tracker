@@ -2,6 +2,14 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.136 (Dec 14, 2026) — fix: a card tip that contradicted the month's progress
+- **Reported (screenshot of the daily email):** "Card rewards this month" said how much LAFISE restaurants still needed
+  for 10%, and a tip right under it said a coffee paid with LAFISE "earns 5% with your BHD Mi País". v1.1.129's tips
+  took a purchase toward a minimum not reached yet as earning nothing — but if the month gets there it earns 10%, more
+  than BHD's 5%. Now there is no tip while the card used may still pay more than the other card.
+- The minimum also counted every bank's purchases of the kind; it counts that card's, as the progress block does.
+- Tests: `tests/v236.test.js`; v229 follows on purpose (its tip counted a POPULAR purchase toward LAFISE's minimum).
+
 ### v1.1.135 (Dec 14, 2026) — promotions grouped by rate
 - **Requested (screenshot of the daily email):** "Promotions this week" had one box per promotion — BDI's eight in a
   column. Now, per card, one box per rate ("20% back", highest first) with a line per merchant or category: its name in

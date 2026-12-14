@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.135 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.136 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.135"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.136"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -14269,11 +14269,12 @@ function cycleProgress(rows, cards, dayKey) {
 const DAILY_TIP_MIN_BACK = 10;   // RD$: less than this back is not worth a tip
 function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
   const bought = monthRows.filter(r => r.type === 'Transaction' && r.amount > 0);
-  const spentUnder = rule => bought.filter(r => ruleCovers(rule, r)).reduce((s, r) => s + r.amount, 0);
+  // v1.1.136: a minimum counts that card's purchases (as "Card rewards this month" does) — it summed every bank's
+  const spentUnder = (rule, bank) => bought.filter(r => r.bank === bank && ruleCovers(rule, r)).reduce((s, r) => s + r.amount, 0);
   const ruleOf = (card, item) => {
     const rule = bestCardRule(card, item);
     if (!rule) return null;
-    const spent = rule.min ? spentUnder(rule) : 0;
+    const spent = rule.min ? spentUnder(rule, card.bank) : 0;
     return { rule: rule, card: card, reached: !rule.min || spent >= rule.min, spent: spent };
   };
   const promos = dayKey ? activePromotions(promotions, dayKey, cards) : [];
@@ -14284,9 +14285,16 @@ function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
       const r = ruleOf(c, it);
       return r && r.reached ? r.rule.rate : 0;
     })).concat(promos.filter(p => p.bank === it.bank && promoCovers(p, it) && !(p.minPer === 'purchase' && it.amount < p.min)).map(p => p.rate)));
+    // v1.1.136 (reported: "a coffee on LAFISE: restaurants earn 5% with your BHD", under "RD$… more by Dec 31 and it all
+    // earns 10%"): a purchase toward the used card's minimum not reached yet still earns its rate if the month gets
+    // there — no tip unless another card pays more than that too
+    const pending = Math.max.apply(null, [0].concat(cards.filter(c => c.bank === it.bank).map(c => {
+      const r = ruleOf(c, it);
+      return r && !r.reached ? r.rule.rate : 0;
+    })));
     // another bank's card (two cards of one bank can't be told apart): the best that pays now; one whose minimum the
     // month hasn't reached only when the card used earned nothing (otherwise a tip for every purchase of the kind)
-    const others = cards.filter(c => c.bank !== it.bank).map(c => ruleOf(c, it)).filter(r => r && r.rule.rate > used)
+    const others = cards.filter(c => c.bank !== it.bank).map(c => ruleOf(c, it)).filter(r => r && r.rule.rate > Math.max(used, pending))
       .sort((a, b) => b.rule.rate - a.rule.rate);
     const best = others.find(r => r.reached) || (used === 0 ? others[0] : null);
     if (!best || it.amount * best.rule.rate < DAILY_TIP_MIN_BACK) return;

@@ -90,9 +90,10 @@ test('a restaurant paid with POPULAR: BHD Mi País pays 5% (no fixed list: any k
 
 test('a LAFISE minimum not reached yet: the tip says how far the month is; reached, the amount back', () => {
   const gas = item('GAS EJEMPLO', 'POPULAR', 'Fuel & vehicle', 1500);
+  // v1.1.136 (deliberate): the minimum counts that card's purchases — this one, on POPULAR, isn't LAFISE's
   assert.deepEqual(tips([gas]), ['GAS EJEMPLO (RD$1,500 on POPULAR): gas stations earn 10% with your LAFISE Clásica Mastercard card ' +
-    'once the month reaches RD$5,000 there (RD$1,500 so far).']);
-  const month = [gas, item('GAS EJEMPLO', 'LAFISE', 'Fuel & vehicle', 4000, '2026-12-05')];
+    'once the month reaches RD$5,000 there (RD$0 so far).']);
+  const month = [gas, item('GAS EJEMPLO', 'LAFISE', 'Fuel & vehicle', 5000, '2026-12-05')];
   assert.match(tips([gas], month)[0], /gas stations earn 10% with your LAFISE Clásica Mastercard card — about RD\$150 back\.$/);
   // last month's spending does not count toward this month's minimum
   assert.match(tips([gas], [gas])[0], /once the month reaches/);
