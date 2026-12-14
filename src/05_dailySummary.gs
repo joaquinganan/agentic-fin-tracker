@@ -439,6 +439,21 @@ function ekList(rows) {
     summaryEscape(r.right) + '</td></tr>').join('') + '</table>';
 }
 
+/**
+ * v1.1.135: grouped promotions (groupPromotions) — per card its name (and the date they all end), then one box per rate
+ * ("20% back") with a line per merchant: its name in bold, its days and terms in grey.
+ */
+function ekPromotionGroups(groups) {
+  const t = ekTone('good');
+  return groups.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy + ';margin:4px 0 6px">💳 ' + summaryEscape(g.card) +
+    (g.until ? '<span style="font-weight:400;color:' + EK.muted + '"> &middot; all until ' + summaryEscape(promoShortDay(g.until)) + '</span>' : '') + '</div>' +
+    g.tiers.map(tier => '<div style="border-left:4px solid ' + t.fg + ';background:' + t.bg + ';padding:8px 12px;border-radius:6px;margin:0 0 8px">' +
+      '<div style="font-size:14px;font-weight:700;color:' + t.fg + ';margin:0 0 4px">' + t.icon + '&nbsp; ' + summaryEscape(summaryPct(tier.rate)) + ' back</div>' +
+      tier.lines.map(l => '<div style="font-size:14px;line-height:1.45;color:' + EK.text + ';padding:1px 0 1px 22px"><b>' + summaryEscape(l.names) + '</b>' +
+        (l.terms ? '<span style="color:' + EK.muted + ';font-size:13px"> &middot; ' + summaryEscape(l.terms) + '</span>' : '') + '</div>').join('') +
+      '</div>').join('')).join('');
+}
+
 /** Coloured note cards: [{tone, text}] */
 function ekNotes(notes) {
   return notes.map(n => {
@@ -671,24 +686,20 @@ function buildDailySummaryEmail(s, opts) {
     }
     // v1.1.104: on Mondays, the week's promotions (with their days) in place of today's
     if ((s.weekPromotions || []).length) {
-      const groups = [];
-      s.weekPromotions.slice(0, PROMO_SUMMARY_MAX * 2).forEach(w => {
-        let g = groups.find(x => x.card === w.card);
-        if (!g) groups.push(g = { card: w.card, items: [] });
-        g.items.push(summaryPct(w.promo.rate) + ' back · ' + describePromotion(w.promo) + ' · ' + w.days);
-      });
+      // v1.1.135: grouped by card and rate, a line per merchant (was a box per promotion)
+      const groups = groupPromotions(s.weekPromotions.slice(0, PROMO_SUMMARY_MAX * 2));
       s.promotionsToday = [];
-      rows.push(ekSection('Promotions this week', groups.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy +
-        ';margin:4px 0 6px">💳 ' + summaryEscape(g.card) + '</div>' + ekNotes(g.items.map(t => ({ tone: 'good', text: t })))).join('')));
-      T.push('', 'Promotions this week:');
-      groups.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
+      rows.push(ekSection('Promotions this week', ekPromotionGroups(groups)));
+      T.push('', 'Promotions this week:', ...promotionGroupsText(groups));
     }
-    if ((s.promotionsToday || []).length) {   // v1.1.101
-      // v1.1.103: one group per card
-      rows.push(ekSection('Promotions today', s.promotionsToday.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy +
+    if ((s.promotionsToday || []).length) {   // v1.1.101; v1.1.103: one group per card; v1.1.135: grouped by rate too
+      const has = g => g.promos && g.promos.length;
+      const groups = groupPromotions([].concat.apply([], s.promotionsToday.filter(has).map(g => g.promos.map(p => ({ card: g.card, promo: p })))));
+      const plain = s.promotionsToday.filter(g => !has(g));   // a group given as text only: as before
+      rows.push(ekSection('Promotions today', ekPromotionGroups(groups) + plain.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy +
         ';margin:4px 0 6px">💳 ' + summaryEscape(g.card) + '</div>' + ekNotes(g.items.map(t => ({ tone: 'good', text: t })))).join('')));
-      T.push('', 'Promotions today:');
-      s.promotionsToday.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
+      T.push('', 'Promotions today:', ...promotionGroupsText(groups));
+      plain.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
     }
     if ((s.progress || []).length) {   // v1.1.104: this month's minimums and caps (v1.1.128: calendar month, not cycle)
       rows.push(ekSection('Card rewards this month', ekNotes(s.progress)));

@@ -2,6 +2,17 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.135 (Dec 14, 2026) — promotions grouped by rate
+- **Requested (screenshot of the daily email):** "Promotions this week" had one box per promotion — BDI's eight in a
+  column. Now, per card, one box per rate ("20% back", highest first) with a line per merchant or category: its name in
+  bold, its days and terms (minimum, cap) in grey, ordered by its first day of the week (Monday first). Promotions with
+  the same days, dates and terms share a line ("Liquor stores, Toy stores"); when all of a card's end on the same day,
+  the date is said once, beside the card ("all until Dec 31"). BDI's week went from 8 boxes to 2.
+- The same grouping for today's promotions (each card's group carries its promotions now) and for the Cards sheet's
+  list: by card, rate and weekday, the card and the rate only on their group's first row, the merchant and rate in bold.
+  `groupPromotions` (pure) builds the groups; `ekPromotionGroups` and `promotionGroupsText` draw them.
+- Tests: `tests/v235.test.js`; v201 and v204 follow on purpose.
+
 ### v1.1.134 (Dec 14, 2026) — Holdings: a fast rebuild, even rows, a readable value chart, crypto's day and 30 days
 - **Reported (execution log):** "investments › holdings table: 195 s", and "⏱ Holdings › old borders and notes: 1 s" —
   so v1.1.133's guess (the whole-sheet `setBorder`) was wrong: 159 s went before the clean-up, in removing the last

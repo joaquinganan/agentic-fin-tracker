@@ -115,7 +115,8 @@ test('the daily email: payments due, the cycle\'s progress, Monday\'s week; empt
     weekPromotions: [{ card: 'BDI Visa Clásica', days: 'Thu–Sun', promo: { rate: 0.2, title: 'Ruta', merchants: [], categories: [], until: '2026-12-31' } }] }), {});
   assert.match(full.text, /Card payments due:\n {2}• BDI card payment due tomorrow/);
   assert.match(full.text, /Card rewards this month:\n {2}• LAFISE · Gym/);
-  assert.match(full.text, /Promotions this week:\n {2}BDI Visa Clásica:\n {4}• 20% back · Ruta · until Dec 31 · Thu–Sun/);
+  // v1.1.135 (deliberate): grouped by card and rate, a line per merchant with its days
+  assert.match(full.text, /Promotions this week:\n {2}BDI Visa Clásica \(all until Dec 31\):\n {4}20% back\n {6}• Ruta · Thu–Sun/);
   assert.match(full.text, /Transfers to review: none yesterday/, 'still open this month: the section stays');
   assert.ok(full.text.indexOf('Card payments due') < full.text.indexOf('This month') || !/This month/.test(full.text));
 });

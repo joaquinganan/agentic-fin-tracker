@@ -2386,6 +2386,8 @@ function buildCardsSheet(ss, config, inputs) {
   stripe(R.promosFirst, 2, DASH_PROMOS_ROWS, 14);
   sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14).setFontSize(9);
   sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 1).setFontWeight('bold');
+  sheet.getRange(R.promosFirst, 3, DASH_PROMOS_ROWS, 1).setFontWeight('bold');   // v1.1.135: the merchant, as in the email
+  sheet.getRange(R.promosFirst, 7, DASH_PROMOS_ROWS, 1).setFontWeight('bold');   // and its rate (only on its group's first row)
   sheet.getRange(R.promosFirst, 11, DASH_PROMOS_ROWS, 1).setFontColor(T.muted);
   setNamedRangeSafe(ss, DASH_PROMOS_NAME, sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14));
   try { refreshDashboardPromotions(); } catch (error) { Logger.log('Dashboard promotions: ' + error); }

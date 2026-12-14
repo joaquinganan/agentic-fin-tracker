@@ -158,8 +158,9 @@ function promotionSummary(promotions, todayKey, dayKey, items, cards) {
   const today = [];
   activePromotions(promotions, todayKey, cards).slice(0, PROMO_SUMMARY_MAX).forEach(p => {
     let group = today.find(g => g.card === card(p));
-    if (!group) today.push(group = { card: card(p), items: [] });
+    if (!group) today.push(group = { card: card(p), items: [], promos: [] });
     group.items.push(summaryPct(p.rate) + ' back · ' + describePromotion(p));
+    group.promos.push(p);   // v1.1.135: for the grouped email
   });
   const yesterday = activePromotions(promotions, dayKey, cards), tips = [], seen = {};
   (items || []).forEach(it => {

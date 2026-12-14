@@ -96,6 +96,7 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v218.test.js` | v1.1.118: the Dashboard builds over a Year tab left by a stopped run; no freeze cuts a merged cell (the mock refuses it, as Sheets does). |
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
 | `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
+| `v235.test.js` | v1.1.135: promotions grouped by card and rate, a line per merchant (bold) by weekday, shared terms on one line, the end date once per card; today's and the Cards sheet's too. |
 | `v234.test.js` | v1.1.134: recorded groups removed in a few calls (scan only up to the last used row), even position rows at 2K / 4K, the value chart's axis window in US$, crypto's day and 30 days from Coinbase. |
 | `v233.test.js` | v1.1.133: Range.clearNote() (not clearNotes), the clean-up over the used rows, a failing clean-up logged without stopping the build. |
 | `v232.test.js` | v1.1.132: no border of another layout inside a merged card after switching sizes (Holdings, Dashboard, Year, Cards); rates before investments. |

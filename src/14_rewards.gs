@@ -342,6 +342,55 @@ function weekPromotions(promotions, startKey, cards) {
   })).sort((a, b) => b.promo.rate - a.promo.rate);
 }
 
+/**
+ * v1.1.135 (requested, screenshot of the email: one box per promotion, BDI's eight in a column): the promotions grouped
+ * → [{card, until, tiers: [{rate, lines: [{names, terms}]}]}]. By card (in the order given), then by rate, highest first;
+ * one line per merchant or category, those with the same days, dates and terms on one line ("Liquor stores, Toy
+ * stores"), ordered by their first day of the week (Monday first); the date they end goes up to the card when it is the
+ * same for all ("all until Dec 31"). `entries`: [{card, promo, days?}] — `days` the text of the days ("Thu–Sun"; none
+ * for today's). Pure.
+ */
+function groupPromotions(entries) {
+  const out = [];
+  const firstDay = p => Math.min.apply(null, (p.days && p.days.length ? p.days : [1]).map(d => (d + 6) % 7));   // Mon 0 … Sun 6
+  const name = p => p.title || p.merchants.concat(p.categories).join(', ');
+  (entries || []).forEach(e => {
+    let g = out.find(x => x.card === e.card);
+    if (!g) out.push(g = { card: e.card, entries: [] });
+    g.entries.push(e);
+  });
+  return out.map(g => {
+    const untils = g.entries.map(e => e.promo.until || '').filter((u, i, a) => a.indexOf(u) === i);
+    const until = untils.length === 1 && untils[0] ? untils[0] : null;
+    const rates = g.entries.map(e => e.promo.rate).filter((r, i, a) => a.indexOf(r) === i).sort((a, b) => b - a);
+    return { card: g.card, until: until, tiers: rates.map(rate => {
+      const lines = [];
+      g.entries.filter(e => e.promo.rate === rate).sort((a, b) => firstDay(a.promo) - firstDay(b.promo)).forEach(e => {
+        const p = e.promo;
+        const terms = [e.days || '', !until && p.until ? 'until ' + promoShortDay(p.until) : '',
+          p.min ? 'min ' + summaryMoney(p.min) + (p.minPer === 'purchase' ? '' : ' in all') : '', p.cap ? 'cap ' + summaryMoney(p.cap) : '']
+          .filter(Boolean).join(' · ');
+        const same = lines.find(l => l.terms === terms);
+        if (same) same.names.push(name(p)); else lines.push({ names: [name(p)], terms: terms });
+      });
+      return { rate: rate, lines: lines.map(l => ({ names: l.names.join(', '), terms: l.terms })) };
+    }) };
+  });
+}
+
+/** v1.1.135: the grouped promotions as text, for the plain-text email → lines. Pure. */
+function promotionGroupsText(groups) {
+  const out = [];
+  groups.forEach(g => {
+    out.push('  ' + g.card + (g.until ? ' (all until ' + promoShortDay(g.until) + ')' : '') + ':');
+    g.tiers.forEach(t => {
+      out.push('    ' + summaryPct(t.rate) + ' back');
+      t.lines.forEach(l => out.push('      • ' + l.names + (l.terms ? ' · ' + l.terms : '')));
+    });
+  });
+  return out;
+}
+
 /* ---------- v1.1.106: promotions by month — banks publish a month's at a time ---------- */
 const PROMO_DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const PROMO_PLURAL_DAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
@@ -433,9 +482,16 @@ const DASH_PROMOS_ROWS = 20;
 function dashboardPromotionRows(promotions, todayKey, cards, banks) {
   const next = promoMonthEnd(rewardsDayKey(new Date(Number(todayKey.slice(0, 4)), Number(todayKey.slice(5, 7)), 1, 12)));
   const until = Object.keys(banks || {}).some(b => banks[b].published >= next.slice(0, 7)) ? next : promoMonthEnd(todayKey);
-  const list = periodPromotions(promotions, todayKey, until, cards).slice(0, DASH_PROMOS_ROWS);
-  if (!list.length) return [['No promotion of your cards this month', '', '', '', '']];
-  return list.map(w => [w.card, w.promo.title || w.promo.merchants.concat(w.promo.categories).join(', '), w.promo.rate,
+  const found = periodPromotions(promotions, todayKey, until, cards);
+  if (!found.length) return [['No promotion of your cards this month', '', '', '', '']];
+  // v1.1.135: grouped like the email — by card (in the order they first come), rate (highest first), then the first
+  // day of the week; the card and the rate only on the first row of their group
+  const cardOrder = found.map(w => w.card).filter((c, i, a) => a.indexOf(c) === i);
+  const firstDay = p => Math.min.apply(null, (p.days && p.days.length ? p.days : [1]).map(d => (d + 6) % 7));
+  const list = found.slice().sort((a, b) => cardOrder.indexOf(a.card) - cardOrder.indexOf(b.card) || b.promo.rate - a.promo.rate ||
+    firstDay(a.promo) - firstDay(b.promo)).slice(0, DASH_PROMOS_ROWS);
+  return list.map((w, i) => [i && list[i - 1].card === w.card ? '' : w.card, w.promo.title || w.promo.merchants.concat(w.promo.categories).join(', '),
+    i && list[i - 1].card === w.card && list[i - 1].promo.rate === w.promo.rate ? '' : w.promo.rate,
     promoWhen(w.promo, w.first.slice(0, 7) === todayKey.slice(0, 7) ? todayKey : w.first.slice(0, 7) + '-01', promoMonthEnd(w.first)),
     [w.promo.min ? 'min ' + summaryMoney(w.promo.min) + (w.promo.minPer === 'purchase' ? ' a purchase' : '') : '',
       w.promo.cap ? 'cap ' + summaryMoney(w.promo.cap) : ''].filter(Boolean).join(' · ')]);

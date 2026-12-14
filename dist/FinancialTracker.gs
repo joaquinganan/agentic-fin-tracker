@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.134 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.135 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.134"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.135"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -7524,6 +7524,8 @@ function buildCardsSheet(ss, config, inputs) {
   stripe(R.promosFirst, 2, DASH_PROMOS_ROWS, 14);
   sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14).setFontSize(9);
   sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 1).setFontWeight('bold');
+  sheet.getRange(R.promosFirst, 3, DASH_PROMOS_ROWS, 1).setFontWeight('bold');   // v1.1.135: the merchant, as in the email
+  sheet.getRange(R.promosFirst, 7, DASH_PROMOS_ROWS, 1).setFontWeight('bold');   // and its rate (only on its group's first row)
   sheet.getRange(R.promosFirst, 11, DASH_PROMOS_ROWS, 1).setFontColor(T.muted);
   setNamedRangeSafe(ss, DASH_PROMOS_NAME, sheet.getRange(R.promosFirst, 2, DASH_PROMOS_ROWS, 14));
   try { refreshDashboardPromotions(); } catch (error) { Logger.log('Dashboard promotions: ' + error); }
@@ -8413,6 +8415,21 @@ function ekList(rows) {
     summaryEscape(r.right) + '</td></tr>').join('') + '</table>';
 }
 
+/**
+ * v1.1.135: grouped promotions (groupPromotions) — per card its name (and the date they all end), then one box per rate
+ * ("20% back") with a line per merchant: its name in bold, its days and terms in grey.
+ */
+function ekPromotionGroups(groups) {
+  const t = ekTone('good');
+  return groups.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy + ';margin:4px 0 6px">💳 ' + summaryEscape(g.card) +
+    (g.until ? '<span style="font-weight:400;color:' + EK.muted + '"> &middot; all until ' + summaryEscape(promoShortDay(g.until)) + '</span>' : '') + '</div>' +
+    g.tiers.map(tier => '<div style="border-left:4px solid ' + t.fg + ';background:' + t.bg + ';padding:8px 12px;border-radius:6px;margin:0 0 8px">' +
+      '<div style="font-size:14px;font-weight:700;color:' + t.fg + ';margin:0 0 4px">' + t.icon + '&nbsp; ' + summaryEscape(summaryPct(tier.rate)) + ' back</div>' +
+      tier.lines.map(l => '<div style="font-size:14px;line-height:1.45;color:' + EK.text + ';padding:1px 0 1px 22px"><b>' + summaryEscape(l.names) + '</b>' +
+        (l.terms ? '<span style="color:' + EK.muted + ';font-size:13px"> &middot; ' + summaryEscape(l.terms) + '</span>' : '') + '</div>').join('') +
+      '</div>').join('')).join('');
+}
+
 /** Coloured note cards: [{tone, text}] */
 function ekNotes(notes) {
   return notes.map(n => {
@@ -8645,24 +8662,20 @@ function buildDailySummaryEmail(s, opts) {
     }
     // v1.1.104: on Mondays, the week's promotions (with their days) in place of today's
     if ((s.weekPromotions || []).length) {
-      const groups = [];
-      s.weekPromotions.slice(0, PROMO_SUMMARY_MAX * 2).forEach(w => {
-        let g = groups.find(x => x.card === w.card);
-        if (!g) groups.push(g = { card: w.card, items: [] });
-        g.items.push(summaryPct(w.promo.rate) + ' back · ' + describePromotion(w.promo) + ' · ' + w.days);
-      });
+      // v1.1.135: grouped by card and rate, a line per merchant (was a box per promotion)
+      const groups = groupPromotions(s.weekPromotions.slice(0, PROMO_SUMMARY_MAX * 2));
       s.promotionsToday = [];
-      rows.push(ekSection('Promotions this week', groups.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy +
-        ';margin:4px 0 6px">💳 ' + summaryEscape(g.card) + '</div>' + ekNotes(g.items.map(t => ({ tone: 'good', text: t })))).join('')));
-      T.push('', 'Promotions this week:');
-      groups.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
+      rows.push(ekSection('Promotions this week', ekPromotionGroups(groups)));
+      T.push('', 'Promotions this week:', ...promotionGroupsText(groups));
     }
-    if ((s.promotionsToday || []).length) {   // v1.1.101
-      // v1.1.103: one group per card
-      rows.push(ekSection('Promotions today', s.promotionsToday.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy +
+    if ((s.promotionsToday || []).length) {   // v1.1.101; v1.1.103: one group per card; v1.1.135: grouped by rate too
+      const has = g => g.promos && g.promos.length;
+      const groups = groupPromotions([].concat.apply([], s.promotionsToday.filter(has).map(g => g.promos.map(p => ({ card: g.card, promo: p })))));
+      const plain = s.promotionsToday.filter(g => !has(g));   // a group given as text only: as before
+      rows.push(ekSection('Promotions today', ekPromotionGroups(groups) + plain.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy +
         ';margin:4px 0 6px">💳 ' + summaryEscape(g.card) + '</div>' + ekNotes(g.items.map(t => ({ tone: 'good', text: t })))).join('')));
-      T.push('', 'Promotions today:');
-      s.promotionsToday.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
+      T.push('', 'Promotions today:', ...promotionGroupsText(groups));
+      plain.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
     }
     if ((s.progress || []).length) {   // v1.1.104: this month's minimums and caps (v1.1.128: calendar month, not cycle)
       rows.push(ekSection('Card rewards this month', ekNotes(s.progress)));
@@ -13989,8 +14002,9 @@ function promotionSummary(promotions, todayKey, dayKey, items, cards) {
   const today = [];
   activePromotions(promotions, todayKey, cards).slice(0, PROMO_SUMMARY_MAX).forEach(p => {
     let group = today.find(g => g.card === card(p));
-    if (!group) today.push(group = { card: card(p), items: [] });
+    if (!group) today.push(group = { card: card(p), items: [], promos: [] });
     group.items.push(summaryPct(p.rate) + ' back · ' + describePromotion(p));
+    group.promos.push(p);   // v1.1.135: for the grouped email
   });
   const yesterday = activePromotions(promotions, dayKey, cards), tips = [], seen = {};
   (items || []).forEach(it => {
@@ -14419,6 +14433,55 @@ function weekPromotions(promotions, startKey, cards) {
   })).sort((a, b) => b.promo.rate - a.promo.rate);
 }
 
+/**
+ * v1.1.135 (requested, screenshot of the email: one box per promotion, BDI's eight in a column): the promotions grouped
+ * → [{card, until, tiers: [{rate, lines: [{names, terms}]}]}]. By card (in the order given), then by rate, highest first;
+ * one line per merchant or category, those with the same days, dates and terms on one line ("Liquor stores, Toy
+ * stores"), ordered by their first day of the week (Monday first); the date they end goes up to the card when it is the
+ * same for all ("all until Dec 31"). `entries`: [{card, promo, days?}] — `days` the text of the days ("Thu–Sun"; none
+ * for today's). Pure.
+ */
+function groupPromotions(entries) {
+  const out = [];
+  const firstDay = p => Math.min.apply(null, (p.days && p.days.length ? p.days : [1]).map(d => (d + 6) % 7));   // Mon 0 … Sun 6
+  const name = p => p.title || p.merchants.concat(p.categories).join(', ');
+  (entries || []).forEach(e => {
+    let g = out.find(x => x.card === e.card);
+    if (!g) out.push(g = { card: e.card, entries: [] });
+    g.entries.push(e);
+  });
+  return out.map(g => {
+    const untils = g.entries.map(e => e.promo.until || '').filter((u, i, a) => a.indexOf(u) === i);
+    const until = untils.length === 1 && untils[0] ? untils[0] : null;
+    const rates = g.entries.map(e => e.promo.rate).filter((r, i, a) => a.indexOf(r) === i).sort((a, b) => b - a);
+    return { card: g.card, until: until, tiers: rates.map(rate => {
+      const lines = [];
+      g.entries.filter(e => e.promo.rate === rate).sort((a, b) => firstDay(a.promo) - firstDay(b.promo)).forEach(e => {
+        const p = e.promo;
+        const terms = [e.days || '', !until && p.until ? 'until ' + promoShortDay(p.until) : '',
+          p.min ? 'min ' + summaryMoney(p.min) + (p.minPer === 'purchase' ? '' : ' in all') : '', p.cap ? 'cap ' + summaryMoney(p.cap) : '']
+          .filter(Boolean).join(' · ');
+        const same = lines.find(l => l.terms === terms);
+        if (same) same.names.push(name(p)); else lines.push({ names: [name(p)], terms: terms });
+      });
+      return { rate: rate, lines: lines.map(l => ({ names: l.names.join(', '), terms: l.terms })) };
+    }) };
+  });
+}
+
+/** v1.1.135: the grouped promotions as text, for the plain-text email → lines. Pure. */
+function promotionGroupsText(groups) {
+  const out = [];
+  groups.forEach(g => {
+    out.push('  ' + g.card + (g.until ? ' (all until ' + promoShortDay(g.until) + ')' : '') + ':');
+    g.tiers.forEach(t => {
+      out.push('    ' + summaryPct(t.rate) + ' back');
+      t.lines.forEach(l => out.push('      • ' + l.names + (l.terms ? ' · ' + l.terms : '')));
+    });
+  });
+  return out;
+}
+
 /* ---------- v1.1.106: promotions by month — banks publish a month's at a time ---------- */
 const PROMO_DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const PROMO_PLURAL_DAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
@@ -14510,9 +14573,16 @@ const DASH_PROMOS_ROWS = 20;
 function dashboardPromotionRows(promotions, todayKey, cards, banks) {
   const next = promoMonthEnd(rewardsDayKey(new Date(Number(todayKey.slice(0, 4)), Number(todayKey.slice(5, 7)), 1, 12)));
   const until = Object.keys(banks || {}).some(b => banks[b].published >= next.slice(0, 7)) ? next : promoMonthEnd(todayKey);
-  const list = periodPromotions(promotions, todayKey, until, cards).slice(0, DASH_PROMOS_ROWS);
-  if (!list.length) return [['No promotion of your cards this month', '', '', '', '']];
-  return list.map(w => [w.card, w.promo.title || w.promo.merchants.concat(w.promo.categories).join(', '), w.promo.rate,
+  const found = periodPromotions(promotions, todayKey, until, cards);
+  if (!found.length) return [['No promotion of your cards this month', '', '', '', '']];
+  // v1.1.135: grouped like the email — by card (in the order they first come), rate (highest first), then the first
+  // day of the week; the card and the rate only on the first row of their group
+  const cardOrder = found.map(w => w.card).filter((c, i, a) => a.indexOf(c) === i);
+  const firstDay = p => Math.min.apply(null, (p.days && p.days.length ? p.days : [1]).map(d => (d + 6) % 7));
+  const list = found.slice().sort((a, b) => cardOrder.indexOf(a.card) - cardOrder.indexOf(b.card) || b.promo.rate - a.promo.rate ||
+    firstDay(a.promo) - firstDay(b.promo)).slice(0, DASH_PROMOS_ROWS);
+  return list.map((w, i) => [i && list[i - 1].card === w.card ? '' : w.card, w.promo.title || w.promo.merchants.concat(w.promo.categories).join(', '),
+    i && list[i - 1].card === w.card && list[i - 1].promo.rate === w.promo.rate ? '' : w.promo.rate,
     promoWhen(w.promo, w.first.slice(0, 7) === todayKey.slice(0, 7) ? todayKey : w.first.slice(0, 7) + '-01', promoMonthEnd(w.first)),
     [w.promo.min ? 'min ' + summaryMoney(w.promo.min) + (w.promo.minPer === 'purchase' ? ' a purchase' : '') : '',
       w.promo.cap ? 'cap ' + summaryMoney(w.promo.cap) : ''].filter(Boolean).join(' · ')]);

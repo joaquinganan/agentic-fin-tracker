@@ -56,7 +56,9 @@ test('the summary: today\'s promotions, and a purchase that a promotion of anoth
     { merchant: 'TIENDA EJEMPLO CENTRO', bank: 'BANESCO', category: 'Shopping & home', amount: 1000, type: 'Transaction' },
     { merchant: 'OTRA', bank: 'POPULAR', category: 'Groceries', amount: 900, type: 'Transaction' }];
   const r = plain(ctx.promotionSummary(promos, '2026-12-11', '2026-12-10', items, CARDS));
-  assert.deepEqual(r.today, [{ card: 'BANESCO SuperCashback', items: ['20% back · TIENDA EJEMPLO · until Dec 31'] }]);
+  // v1.1.135 (deliberate): each group also carries its promotions, for the email grouped by rate
+  assert.deepEqual(r.today.map(g => ({ card: g.card, items: g.items })), [{ card: 'BANESCO SuperCashback', items: ['20% back · TIENDA EJEMPLO · until Dec 31'] }]);
+  assert.equal(r.today[0].promos.length, 1);
   assert.equal(r.tips.length, 1, 'the store was already paid with the promotion\'s card; groceries have no promotion of yours');
   assert.match(r.tips[0].text, /^RESTAURANTE EJEMPLO \(RD\$4,000 on POPULAR\): a promotion gave 15% back with your BANESCO SuperCashback that day — about RD\$500\.$/);
 });
@@ -72,9 +74,10 @@ test('the email shows them; the sheet is made by the menu, with lists, and Start
 
   const base = h.ctx.computeDailySummary([new Array(15).fill('h')], { today: h.date(2026, 12, 11), rates: { USD: 60, EUR: 65, COP: 0.015 },
     netIncomeDop: 0, cards: CARDS, promotions: h.ctx.readPromotions(mock.ss).promotions });
-  assert.deepEqual(h.plain(base.promotionsToday), [{ card: 'BANESCO SuperCashback', items: ['20% back · TIENDA EJEMPLO · until Dec 31'] }]);
+  assert.deepEqual(h.plain(base.promotionsToday).map(g => ({ card: g.card, items: g.items })), [{ card: 'BANESCO SuperCashback', items: ['20% back · TIENDA EJEMPLO · until Dec 31'] }]);
   const mail = h.ctx.buildDailySummaryEmail(base, { sections: { cashback: true } });
-  assert.match(mail.text, /Promotions today:\n {2}BANESCO SuperCashback:\n {4}• 20% back · TIENDA EJEMPLO · until Dec 31/);
+  // v1.1.135 (deliberate): grouped — the card (and the date they all end), the rate, a line per merchant
+  assert.match(mail.text, /Promotions today:\n {2}BANESCO SuperCashback \(all until Dec 31\):\n {4}20% back\n {6}• TIENDA EJEMPLO/);
   assert.match(mail.html, /&#128179; BANESCO SuperCashback/);
   assert.ok(!/Promotions today/.test(h.ctx.buildDailySummaryEmail(base, { sections: { cashback: false } }).text), 'off with the cashback section');
 });
