@@ -2,6 +2,14 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.140 (Dec 14, 2026) — the monthly email groups its promotions like the daily one
+- **Requested (screenshot of a monthly email sent by hand):** "Promotions in <month>" still had a box per promotion
+  (BDI's eight in a column, each repeating "15% back"), while the daily summary groups them by card and rate since
+  v1.1.135. Now it uses the same `groupPromotions` and `ekPromotionGroups`: per card, one box per rate, a line per
+  merchant in bold with its days or dates and terms in grey; the plain-text part too. A line whose text already says its
+  dates ("Dec 11–13") doesn't add "until Dec 13" (`dated` entries). The daily summary is unchanged.
+- Tests: `tests/v240.test.js`; `tests/v206.test.js` changed on purpose (it fixed the old one-line-per-promotion text).
+
 ### v1.1.139 (Dec 14, 2026) — the programs' terms beside the cards (2K / 4K)
 - **Requested (screenshot of the Cards tab):** the programs' terms sat under "Which card for what", far from the cards.
   At 2K / 4K they go beside "Credit cards", in Q:U ("📜 Terms of each program"): each program's on its card's row

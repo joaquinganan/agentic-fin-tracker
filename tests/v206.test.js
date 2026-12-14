@@ -69,8 +69,9 @@ test('the monthly email of December 1 lists December\'s promotions of your cards
   const m = ctx.computeMonthlySummary([new Array(15).fill('h')], { today: new Date(2026, 11, 1, 9), rates: { USD: 60, EUR: 64, COP: 0.015 },
     netIncomeDop: 0, cards: CARDS, promotions: promos });
   assert.deepEqual(plain(m.monthPromotions).map(x => [x.promo.title, x.when]), [['ruta', 'Thu–Sun'], ['sirena', 'Dec 11–13']]);
+  // v1.1.140: grouped by card and rate, like the daily summary (was one line per promotion with its rate)
   assert.match(ctx.buildMonthlySummaryEmail(m, {}).text,
-    /Promotions in December:\n {2}BDI Visa Clásica:\n {4}• 20% back · ruta · Thu–Sun\n {2}LAFISE Clásica Mastercard:\n {4}• 25% back · sirena · Dec 11–13/);
+    /Promotions in December:\n {2}BDI Visa Clásica \(all until Dec 31\):\n {4}20% back\n {6}• ruta · Thu–Sun\n {2}LAFISE Clásica Mastercard \(all until Dec 13\):\n {4}25% back\n {6}• sirena · Dec 11–13/);
 });
 
 test('the daily summary: "New promotions published" once; the shared list is fetched once per run', () => {

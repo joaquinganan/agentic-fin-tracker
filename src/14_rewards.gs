@@ -355,8 +355,8 @@ function weekPromotions(promotions, startKey, cards) {
  * → [{card, until, tiers: [{rate, lines: [{names, terms}]}]}]. By card (in the order given), then by rate, highest first;
  * one line per merchant or category, those with the same days, dates and terms on one line ("Liquor stores, Toy
  * stores"), ordered by their first day of the week (Monday first); the date they end goes up to the card when it is the
- * same for all ("all until Dec 31"). `entries`: [{card, promo, days?}] — `days` the text of the days ("Thu–Sun"; none
- * for today's). Pure.
+ * same for all ("all until Dec 31"). `entries`: [{card, promo, days?, dated?}] — `days` the text of the days ("Thu–Sun"; none
+ * for today's); `dated` (v1.1.140, the monthly summary) when that text already says the dates ("Dec 11–13"): no "until". Pure.
  */
 function groupPromotions(entries) {
   const out = [];
@@ -375,7 +375,7 @@ function groupPromotions(entries) {
       const lines = [];
       g.entries.filter(e => e.promo.rate === rate).sort((a, b) => firstDay(a.promo) - firstDay(b.promo)).forEach(e => {
         const p = e.promo;
-        const terms = [e.days || '', !until && p.until ? 'until ' + promoShortDay(p.until) : '',
+        const terms = [e.days || '', !until && p.until && !e.dated ? 'until ' + promoShortDay(p.until) : '',
           p.min ? 'min ' + summaryMoney(p.min) + (p.minPer === 'purchase' ? '' : ' in all') : '', p.cap ? 'cap ' + summaryMoney(p.cap) : '']
           .filter(Boolean).join(' · ');
         const same = lines.find(l => l.terms === terms);

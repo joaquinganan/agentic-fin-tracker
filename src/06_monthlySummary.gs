@@ -283,19 +283,13 @@ function buildMonthlySummaryEmail(m, opts) {
     T.push('', 'Subscriptions: ' + summaryMoney(m.subscriptionsTotal) + ' (' + m.subscriptions.map(x => x.merchant).join(', ') + ')');
   }
 
-  // v1.1.106: the promotions of your cards in the month that starts, one group per card
+  // v1.1.106: the promotions of your cards in the month that starts; v1.1.140 (requested): grouped by card and rate like
+  // the daily summary (groupPromotions) — one box per rate, a line per merchant in bold with its days or dates and terms
   if ((m.monthPromotions || []).length) {
-    const groups = [];
-    m.monthPromotions.forEach(w => {
-      let g = groups.find(x => x.card === w.card);
-      if (!g) groups.push(g = { card: w.card, items: [] });
-      g.items.push(summaryPct(w.promo.rate) + ' back · ' + describePromotion(w.promo).replace(/ · until [A-Z][a-z]{2} \d+/, '') + ' · ' + w.when);
-    });
+    const groups = groupPromotions(m.monthPromotions.map(w => ({ card: w.card, promo: w.promo, days: w.when, dated: true })));
     const title = 'Promotions in ' + SUMMARY_MONTHS_FULL[m.nextMonth.getMonth()];
-    rows.push(ekSection(title, groups.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy + ';margin:4px 0 6px">💳 ' +
-      summaryEscape(g.card) + '</div>' + ekNotes(g.items.map(t => ({ tone: 'good', text: t })))).join('')));
-    T.push('', title + ':');
-    groups.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
+    rows.push(ekSection(title, ekPromotionGroups(groups)));
+    T.push('', title + ':', ...promotionGroupsText(groups));
   }
 
   // v1.1.104: charges that repeat every month (any category), new ones and price changes marked

@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.139 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.140 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.139"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.140"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -9319,19 +9319,13 @@ function buildMonthlySummaryEmail(m, opts) {
     T.push('', 'Subscriptions: ' + summaryMoney(m.subscriptionsTotal) + ' (' + m.subscriptions.map(x => x.merchant).join(', ') + ')');
   }
 
-  // v1.1.106: the promotions of your cards in the month that starts, one group per card
+  // v1.1.106: the promotions of your cards in the month that starts; v1.1.140 (requested): grouped by card and rate like
+  // the daily summary (groupPromotions) — one box per rate, a line per merchant in bold with its days or dates and terms
   if ((m.monthPromotions || []).length) {
-    const groups = [];
-    m.monthPromotions.forEach(w => {
-      let g = groups.find(x => x.card === w.card);
-      if (!g) groups.push(g = { card: w.card, items: [] });
-      g.items.push(summaryPct(w.promo.rate) + ' back · ' + describePromotion(w.promo).replace(/ · until [A-Z][a-z]{2} \d+/, '') + ' · ' + w.when);
-    });
+    const groups = groupPromotions(m.monthPromotions.map(w => ({ card: w.card, promo: w.promo, days: w.when, dated: true })));
     const title = 'Promotions in ' + SUMMARY_MONTHS_FULL[m.nextMonth.getMonth()];
-    rows.push(ekSection(title, groups.map(g => '<div style="font-size:13px;font-weight:700;color:' + EK.navy + ';margin:4px 0 6px">💳 ' +
-      summaryEscape(g.card) + '</div>' + ekNotes(g.items.map(t => ({ tone: 'good', text: t })))).join('')));
-    T.push('', title + ':');
-    groups.forEach(g => T.push('  ' + g.card + ':', ...g.items.map(t => '    • ' + t)));
+    rows.push(ekSection(title, ekPromotionGroups(groups)));
+    T.push('', title + ':', ...promotionGroupsText(groups));
   }
 
   // v1.1.104: charges that repeat every month (any category), new ones and price changes marked
@@ -14528,8 +14522,8 @@ function weekPromotions(promotions, startKey, cards) {
  * → [{card, until, tiers: [{rate, lines: [{names, terms}]}]}]. By card (in the order given), then by rate, highest first;
  * one line per merchant or category, those with the same days, dates and terms on one line ("Liquor stores, Toy
  * stores"), ordered by their first day of the week (Monday first); the date they end goes up to the card when it is the
- * same for all ("all until Dec 31"). `entries`: [{card, promo, days?}] — `days` the text of the days ("Thu–Sun"; none
- * for today's). Pure.
+ * same for all ("all until Dec 31"). `entries`: [{card, promo, days?, dated?}] — `days` the text of the days ("Thu–Sun"; none
+ * for today's); `dated` (v1.1.140, the monthly summary) when that text already says the dates ("Dec 11–13"): no "until". Pure.
  */
 function groupPromotions(entries) {
   const out = [];
@@ -14548,7 +14542,7 @@ function groupPromotions(entries) {
       const lines = [];
       g.entries.filter(e => e.promo.rate === rate).sort((a, b) => firstDay(a.promo) - firstDay(b.promo)).forEach(e => {
         const p = e.promo;
-        const terms = [e.days || '', !until && p.until ? 'until ' + promoShortDay(p.until) : '',
+        const terms = [e.days || '', !until && p.until && !e.dated ? 'until ' + promoShortDay(p.until) : '',
           p.min ? 'min ' + summaryMoney(p.min) + (p.minPer === 'purchase' ? '' : ' in all') : '', p.cap ? 'cap ' + summaryMoney(p.cap) : '']
           .filter(Boolean).join(' · ');
         const same = lines.find(l => l.terms === terms);
