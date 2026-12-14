@@ -2293,6 +2293,29 @@ const CARDS_SHEET = 'Cards';
 // v1.1.138: the Cards tab's promotions at 2K / 4K — Q card · R promotion · S % · T when · U terms, V the margin. With B:P
 // (1,402 px) the visible columns add up to 2,190 px (at most 2,360 at 2560, 100 %: tests/v226)
 const CARDS_PROMOS_WIDE = { c1: 17, widths: [150, 230, 56, 104, 230], margin: 22 };
+const CARDS_TERMS_BESIDE_EXTRA = 2;   // v1.1.139: the other notes that fit under the cards' rows (two lines each)
+
+/**
+ * v1.1.139 (requested): at 2K / 4K each program's terms beside its card's row in "Credit cards" → { beside: [note per
+ * card row], under: [up to CARDS_TERMS_BESIDE_EXTRA more, under them], below: [the rest, under the matrix as before] }.
+ * A card row gets its program's note (CARD_PROGRAMS[product].notes[0]); a program on two rows, once. Only when the rows
+ * are the configured cards (an older Dashboard's table can't be matched: everything stays below). Pure.
+ */
+function cardTermsLayout(config, cardRows, notes) {
+  const cards = config && Array.isArray(config.cards) ? resolveCards(config.cards) : [];
+  if (!cards.length || cards.length !== cardRows.length) return { beside: cardRows.map(() => ''), under: [], below: notes.slice() };
+  const used = {};
+  const beside = cards.map(c => {
+    const note = CARD_PROGRAMS[c.product] && (CARD_PROGRAMS[c.product].notes || [])[0];
+    if (!note || used[note] || notes.indexOf(note) === -1) return '';
+    used[note] = true;
+    return note;
+  });
+  if (!beside.some(Boolean)) return { beside: beside, under: [], below: notes.slice() };   // nothing to put beside: as before
+  const rest = notes.filter(n => !used[n]);
+  return rest.length <= CARDS_TERMS_BESIDE_EXTRA ? { beside: beside, under: rest, below: [] } : { beside: beside, under: [], below: rest };
+}
+
 function buildCardsSheet(ss, config, inputs) {
   let sheet = ss.getSheetByName(CARDS_SHEET);
   if (!sheet) sheet = ss.insertSheet(CARDS_SHEET);
@@ -2331,7 +2354,10 @@ function buildCardsSheet(ss, config, inputs) {
     R.mxHead = R.promosLast + 2;
   }
   R.mxCols = R.mxHead + 1; R.mxFirst = R.mxCols + 1; R.mxLast = R.mxFirst + mx.rows.length - 1;
-  R.notesFirst = R.mxLast + 2; R.notesLast = R.notesFirst + mx.notes.length - 1;
+  // v1.1.139: at 2K / 4K the programs' terms beside their cards (Q:U); what doesn't fit stays under the matrix
+  const terms = wide ? cardTermsLayout(config, cardRows, mx.notes) : { beside: [], under: [], below: mx.notes };
+  const notesBelow = terms.below;
+  R.notesFirst = R.mxLast + 2; R.notesLast = R.notesFirst + Math.max(notesBelow.length, 1) - 1;
   const bottom = Math.max(R.notesLast, R.promosLast);
   ensureRowCapacity(sheet, bottom + 2);
   ensureColumnCapacity(sheet, lastCol);
@@ -2390,11 +2416,29 @@ function buildCardsSheet(ss, config, inputs) {
   if (mxCards) sheet.getRange(R.mxFirst, 4, mx.rows.length, 2 * mxCards).setFontSize(9).setWrap(true).setHorizontalAlignment('center');
   sheet.getRange(R.mxFirst, bestCol, mx.rows.length, 1).setFontSize(9).setWrap(true).setFontWeight('bold').setFontColor(T.navy);
   sheet.setRowHeights(R.mxFirst, mx.rows.length, 32);
-  sheet.getRange(R.notesFirst, 2, mx.notes.length, 14).mergeAcross();
-  sheet.getRange(R.notesFirst, 2, mx.notes.length, 1).setValues(mx.notes.map(t => ['•  ' + t]));
-  sheet.getRange(R.notesFirst, 2, mx.notes.length, 14).setWrap(true).setFontSize(8)
-    .setFontStyle('italic').setFontColor(T.muted);
-  sheet.setRowHeights(R.notesFirst, mx.notes.length, 32);
+  if (notesBelow.length) {
+    sheet.getRange(R.notesFirst, 2, notesBelow.length, 14).mergeAcross();
+    sheet.getRange(R.notesFirst, 2, notesBelow.length, 1).setValues(notesBelow.map(t => ['•  ' + t]));
+    sheet.getRange(R.notesFirst, 2, notesBelow.length, 14).setWrap(true).setFontSize(8)
+      .setFontStyle('italic').setFontColor(T.muted);
+    sheet.setRowHeights(R.notesFirst, notesBelow.length, 32);
+  }
+  if (wide && terms.beside.some(Boolean)) {
+    // v1.1.139: the terms of each card's program on its row (36 px, two lines of 8 pt); the general notes under them, clipped
+    const c1 = P.c1;
+    section(R.cardsHead, c1, c1 + 4, '📜  Terms of each program');
+    tableHead(R.cardsCols, c1, ['Terms', '', '', '', '']);
+    sheet.getRange(R.cardsCols, c1, 1, 5).merge();
+    sheet.getRange(R.cardsFirst, c1, cardRows.length, 5).mergeAcross();
+    sheet.getRange(R.cardsFirst, c1, cardRows.length, 1).setValues(terms.beside.map(t => [t]));
+    stripe(R.cardsFirst, c1, cardRows.length, 5);
+    sheet.getRange(R.cardsFirst, c1, cardRows.length, 5).setWrap(true).setFontSize(8).setFontStyle('italic').setFontColor(T.muted);
+    // two lines each (the general note is ~170 characters): their rows 30 px — the left side there is a hint and a gap
+    terms.under.forEach((t, i) => {
+      sheet.getRange(R.cardsHint + i, c1, 1, 5).merge().setValue('•  ' + t).setFontSize(8).setFontStyle('italic').setFontColor(T.muted).setWrap(true);
+      sheet.setRowHeight(R.cardsHint + i, 30);
+    });
+  }
 
   // ---- promotions (v1.1.104; by month v1.1.106): B card · C:F promotion · G % · H:J when · K:O terms
   const promosTitle = '🏷️  Promotions of your cards this month, and the next once published (BANESCO, BDI and LAFISE by themselves; others in 🏷️ Promotions)';

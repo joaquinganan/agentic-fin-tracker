@@ -2,6 +2,15 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.139 (Dec 14, 2026) — the programs' terms beside the cards (2K / 4K)
+- **Requested (screenshot of the Cards tab):** the programs' terms sat under "Which card for what", far from the cards.
+  At 2K / 4K they go beside "Credit cards", in Q:U ("📜 Terms of each program"): each program's on its card's row
+  (two lines of 8 pt in the row's 36 px), a program on two rows once; the general notes (paid by MCC, and the like) on
+  the rows under the cards, up to two. Matched by product, not by order (a BANESCO note beside LAFISE's row would mislead):
+  `cardTermsLayout` (pure). A table that isn't the configured cards (an older Dashboard's), no program note, or more
+  general notes than fit: they stay under the matrix, as before. FHD unchanged.
+- Tests: `tests/v239.test.js`.
+
 ### v1.1.138 (Dec 14, 2026) — the Cards tab at 2K / 4K
 - **Requested:** with 🖥️ Display size on 2K / 4K, the Cards tab used B:O only and everything piled up below. The
   promotions now go to the right, in Q:U (card · promotion · % · when · terms), beside "Which card for what" — its rows
