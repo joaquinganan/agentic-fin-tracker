@@ -2631,11 +2631,15 @@ function extractBANESCOIncomingTransactions(text) {
  *   Cuenta de origen Titular: <HOLDER> … Cuenta destino Titular: <NAME> … Concepto: <text> Monto: 12,500.00 DOP
  *   … Resultado Estado: <status> Referencia: <n>
  * A failed one ("Estado: Error") never gets here: isDeclinedTransactionEmail filters it. To your own name, it's Exclude.
+ * v1.1.148: and "Aviso de transferencia entre cuentas propias" (real sample): the same fields, the currency BEFORE the
+ * amount ("Monto: USD 25.00") and, between currencies, "Tasa de cambio: 60.00". The amount was not found here, so it
+ * was saved as "LAFISE Transfer (ref: …)" with no category.
  * ====================================================================== */
 function extractLAFISELocalBankTransfer(text) {
   const flat = flatText(text);
   if (!/Aviso de transferencia/i.test(flat)) return [];
-  const amt = flat.match(/Monto:\s*([\d,]+\.\d{2})\s*(DOP|USD|EUR)\b/i);
+  const before = flat.match(/Monto:\s*(DOP|USD|EUR)\s*([\d,]+\.\d{2})(?!\d)/i);   // v1.1.148
+  const amt = before ? [before[0], before[2], before[1]] : flat.match(/Monto:\s*([\d,]+\.\d{2})\s*(DOP|USD|EUR)\b/i);
   if (!amt) return [];
   const origin = ((flat.match(/Cuenta de origen\s+Titular:\s*(.+?)\s+N[úu]mero de cuenta:/i) || [])[1] || '').trim();
   const dest = ((flat.match(/Cuenta destino\s+Titular:\s*(.+?)\s+N[úu]mero de cuenta:/i) || [])[1] || '').trim();

@@ -25,6 +25,11 @@ const SUMMARY_MIN_HISTORY_DAYS = 7;
 // drifted from this one (Electricity was a bill here but variable there)
 function isBillCategory(cat) { return isFixedCategory(cat); }
 const SUMMARY_ABOVE_USUAL = 1.05;   // v1.1.26: only flag a category once it's 5%+ over its usual month
+// v1.1.148 (reported: one RD$250 parking, "above your usual month (RD$83)"): and by at least this many RD$
+const SUMMARY_ABOVE_USUAL_MIN = 500;
+function isAboveUsual(mtd, usual) {
+  return usual > 0 && mtd > usual * SUMMARY_ABOVE_USUAL && mtd - usual >= SUMMARY_ABOVE_USUAL_MIN;
+}
 // v1.1.64: yesterday is compared with a "typical day" — the median of the day-to-day totals of the last 60 days (days
 // with nothing spent count as RD$0) — instead of the 30-day average, which one tank of fuel or one big purchase turned
 // into "+730%". A day is flagged only when it ranks among the highest of those days (above the 90th percentile), and
@@ -291,7 +296,7 @@ function summaryRecommendations(s) {
   Object.keys(s.mtdByCategory)
     .filter(c => !isBillCategory(c))
     .map(c => ({ cat: c, mtd: s.mtdByCategory[c], usual: s.usualByCategory[c] || 0 }))
-    .filter(x => x.usual > 0 && x.mtd > x.usual * SUMMARY_ABOVE_USUAL)
+    .filter(x => isAboveUsual(x.mtd, x.usual))
     .sort((a, b) => b.mtd / b.usual - a.mtd / a.usual)
     .slice(0, 2)
     .forEach(x => out.push({ icon: '🟠', text: x.cat + ': ' + summaryMoney(x.mtd) +
@@ -683,7 +688,7 @@ function buildDailySummaryEmail(s, opts) {
   if (sec.vsAverage && s.mtdTop.length) {
     const max = Math.max.apply(null, s.mtdTop.map(c => Math.max(c.mtd, c.usual || 0)).concat([1]));
     rows.push(ekSection('Where this month is going', s.mtdTop.map(c => {
-      const over = c.usual > 0 && c.mtd > c.usual * SUMMARY_ABOVE_USUAL;
+      const over = isAboveUsual(c.mtd, c.usual);
       const sub = c.usual > 0 ? (over ? '<span style="color:' + ekTone('warn').fg + '">above usual ' +
         summaryEscape(summaryMoneyShort(c.usual)) + '</span>' : 'usual ' + summaryEscape(summaryMoneyShort(c.usual))) : '';
       return ekBar(c.cat, c.mtd / max, over ? ekTone('warn').fg : EK.accent, summaryMoney(c.mtd), sub);

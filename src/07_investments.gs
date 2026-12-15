@@ -1110,6 +1110,7 @@ function runInvestmentsStep(range, opts) {
   }
   const holdings = refreshHoldings(timeLap);
   return { parsed: capture.parsed, skipped: capture.skipped, unparsed: capture.unparsed, deposits: deposits.length,
+    unreadIds: capture.unrecognized.concat(funds.unrecognized).map(e => e.id),   // v1.1.148
     saved: saved.saved, duplicates: saved.duplicates, positions: holdings.positions.length, warnings: ibkrWarnings.concat(holdings.warnings),
     unrecognized: capture.unrecognized.concat(ibkr ? ibkr.unrecognized : [], funds.unrecognized), readIds: capture.readIds.concat(ibkr ? ibkr.readIds : [], funds.readIds),
     statements: funds.parsed,   // v1.1.108

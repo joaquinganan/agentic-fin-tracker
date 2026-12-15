@@ -96,6 +96,7 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v218.test.js` | v1.1.118: the Dashboard builds over a Year tab left by a stopped run; no freeze cuts a merged cell (the mock refuses it, as Sheets does). |
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
 | `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
+| `v248.test.js` | v1.1.148: an ignored email doesn't count as unread; LAFISE transfers between your own accounts are Exclude; "above your usual month" needs RD$500 of difference. |
 | `v247.test.js` | v1.1.147: a usual month on the Dashboard leaves the month on show out; the chart's zero "RD$0". |
 | `v246.test.js` | v1.1.146: the Dashboard — the email's pace, the month running against a usual month by this day, "In progress", chart labels in thousands, the income's currency, a card's month earnings, one cell for a uniform matrix column. |
 | `v245.test.js` | v1.1.145: the daily email — one chip for the typical day, the cashback tile, "This month" against the month before at the same day, plurals. |

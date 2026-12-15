@@ -2,6 +2,22 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.148 (Dec 15, 2026) — ignored emails stop counting as unread, LAFISE transfers between your own accounts, no alerts over small amounts
+- **Reported (a daily email):**
+  - **"1 email couldn't be read (left unread in Gmail)"** with nothing open in Unrecognized. An email that can't be read
+    is tried again on every run of its month, and the count didn't look at its Status: one set to **Ignore** (an empty
+    statement PDF the bank had already resent) would be announced every morning until the month ended. Ignored emails are
+    now left out of that count, in the daily email and in the run's summary (`unreadEmailCounts`). They are still
+    tried, so a later version that can read one still does.
+  - **"Public transport & parking: RD$250 so far this month, already above your usual month (RD$83)"** — one parking.
+    The only condition was 5% over the usual month; now also at least RD$500 over it (`SUMMARY_ABOVE_USUAL_MIN`), in the
+    recommendations and in the bars of "Where this month is going" (one function, `isAboveUsual`).
+- **Found while checking it: LAFISE's "Aviso de transferencia entre cuentas propias"** (a new template) writes the
+  currency before the amount ("Monto: USD 25.00"; "Aviso de transferencia en banco local" writes it after). The notice's
+  reader didn't find the amount, and an older one saved it as "LAFISE Transfer (ref: …)" with no category. Both orders
+  are read now: between your own accounts, it is *Exclude*; a failed one is filtered.
+- Tests: `tests/v248.test.js`, with a fixture of invented data.
+
 ### v1.1.147 (Dec 14, 2026) — a usual month leaves the month on show out
 - **Reported (screenshot of the Dashboard after v1.1.146):** a usual month (hidden M, the grey part of each bar, "vs.
   usual", "Variable in a usual month") was the average of every month of the year with spending — the month on show

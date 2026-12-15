@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.147"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.148"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -1223,14 +1223,15 @@ function runGmailMonitorCore(search, config, opts) {
   }
 
   // v1.1.26: the summary emails report whether the morning update ran and how it went
+  const unread = unreadEmailCounts(stats.unrecognized, investments ? investments.unreadIds : []);   // v1.1.148: without the ignored ones
   recordLastRun({ at: new Date().toISOString(), saved: results.success, duplicates: results.duplicates,
-    failed: results.failed, unparsed: stats.amountNotFound + stats.parseErrors + (investments ? investments.unparsed : 0),
+    failed: results.failed, unparsed: unread.bank + unread.broker,
     errors: errors.length, unrecognized: unrecognizedOpen || 0, partial: !!stopped, deferred: deferred });   // v1.1.76: deferred
   safeToast("Done.", "📊 Financial Tracker", 3);
   safeAlert(buildRunSummary({ search: search, threads: threads, transactions: transactions, stats: stats,
                               results: results, marked: marked, recatChanged: recatChanged, errors: errors,
                               investments: investments, unrecognizedOpen: unrecognizedOpen, stopped: stopped, deferred: deferred,
-                              rides: rides }));
+                              rides: rides, unread: unread }));
 }
 
 /** v1.1.19 (E7): run summary text — pure, so tests/ can check it. */
@@ -1257,7 +1258,7 @@ function buildRunSummary(r) {
   if (s.declined) skipped.push("declined " + s.declined);
   if (s.notOwnBank) skipped.push("other senders " + s.notOwnBank);
   if (skipped.length) lines.push("🧹 Skipped on purpose: " + skipped.join(" · "));
-  const unparsed = s.amountNotFound + s.parseErrors;
+  const unparsed = r.unread ? r.unread.bank : s.amountNotFound + s.parseErrors;   // v1.1.148: without the ignored ones
   if (unparsed) {
     lines.push("⚠️ Could not parse: " + unparsed + " email(s) — left UNREAD in Gmail; details in View > Executions");
   }
@@ -1269,7 +1270,8 @@ function buildRunSummary(r) {
   if (inv && (inv.parsed || inv.deposits || inv.unparsed || inv.saved)) {
     lines.push("📈 Investments: " + inv.saved + " new ledger row(s) (" + inv.parsed + " from broker emails, " +
       inv.deposits + " deposit(s) from bank transfers" + (inv.ibkr ? ", " + inv.ibkr.saved + " from IBKR" : "") + ") · duplicates " + inv.duplicates);
-    if (inv.unparsed) lines.push("⚠️ Broker emails not read: " + inv.unparsed + " — left UNREAD; details in View > Executions");
+    const brokerUnread = r.unread ? r.unread.broker : inv.unparsed;   // v1.1.148
+    if (brokerUnread) lines.push("⚠️ Broker emails not read: " + brokerUnread + " — left UNREAD; details in View > Executions");
   }
   if (inv && inv.ibkr) ibkrRunLine(inv.ibkr).forEach(l => lines.push(l));   // v1.1.80
   if (inv && inv.warnings && inv.warnings.length) lines.push("⚠️ Holdings: " + inv.warnings.join(" · "));

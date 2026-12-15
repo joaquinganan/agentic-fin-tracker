@@ -1,0 +1,25 @@
+[image: ICBanking]
+Aviso de transferencia entre cuentas propias
+Cuenta de origen
+Titular: MARIA ELENA GOMEZ DIAZ
+Número de cuenta: DO00BCCE00000000011111111111
+Moneda: USD
+Tipo: Cuenta de Ahorro
+Cuenta destino
+Titular: MARIA ELENA GOMEZ DIAZ
+Número de cuenta: DO00BCCE00000000033333333333
+Moneda: DOP
+Tipo: Cuenta de Ahorro
+Datos de la operación
+Operador: MARIA ELENA GOMEZ DIAZ
+Concepto: Transferencia entre cuentas
+Monto: USD 1,250.00
+Tasa de cambio: 60.00
+Fecha: 10/DIC/2026 09:15:00 AM
+Resultado
+Estado: Exitoso
+Referencia: 100000002
+Puede escribirnos o llamarnos en:
+Rep. Dominicana: (809) 541 4100
+Como protección a su privacidad le recordamos que Banco LAFISE nunca le solicitará información confidencial por
+correo electrónico o por teléfono.

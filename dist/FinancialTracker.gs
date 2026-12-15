@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.147 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.148 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.147"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.148"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -1236,14 +1236,15 @@ function runGmailMonitorCore(search, config, opts) {
   }
 
   // v1.1.26: the summary emails report whether the morning update ran and how it went
+  const unread = unreadEmailCounts(stats.unrecognized, investments ? investments.unreadIds : []);   // v1.1.148: without the ignored ones
   recordLastRun({ at: new Date().toISOString(), saved: results.success, duplicates: results.duplicates,
-    failed: results.failed, unparsed: stats.amountNotFound + stats.parseErrors + (investments ? investments.unparsed : 0),
+    failed: results.failed, unparsed: unread.bank + unread.broker,
     errors: errors.length, unrecognized: unrecognizedOpen || 0, partial: !!stopped, deferred: deferred });   // v1.1.76: deferred
   safeToast("Done.", "📊 Financial Tracker", 3);
   safeAlert(buildRunSummary({ search: search, threads: threads, transactions: transactions, stats: stats,
                               results: results, marked: marked, recatChanged: recatChanged, errors: errors,
                               investments: investments, unrecognizedOpen: unrecognizedOpen, stopped: stopped, deferred: deferred,
-                              rides: rides }));
+                              rides: rides, unread: unread }));
 }
 
 /** v1.1.19 (E7): run summary text — pure, so tests/ can check it. */
@@ -1270,7 +1271,7 @@ function buildRunSummary(r) {
   if (s.declined) skipped.push("declined " + s.declined);
   if (s.notOwnBank) skipped.push("other senders " + s.notOwnBank);
   if (skipped.length) lines.push("🧹 Skipped on purpose: " + skipped.join(" · "));
-  const unparsed = s.amountNotFound + s.parseErrors;
+  const unparsed = r.unread ? r.unread.bank : s.amountNotFound + s.parseErrors;   // v1.1.148: without the ignored ones
   if (unparsed) {
     lines.push("⚠️ Could not parse: " + unparsed + " email(s) — left UNREAD in Gmail; details in View > Executions");
   }
@@ -1282,7 +1283,8 @@ function buildRunSummary(r) {
   if (inv && (inv.parsed || inv.deposits || inv.unparsed || inv.saved)) {
     lines.push("📈 Investments: " + inv.saved + " new ledger row(s) (" + inv.parsed + " from broker emails, " +
       inv.deposits + " deposit(s) from bank transfers" + (inv.ibkr ? ", " + inv.ibkr.saved + " from IBKR" : "") + ") · duplicates " + inv.duplicates);
-    if (inv.unparsed) lines.push("⚠️ Broker emails not read: " + inv.unparsed + " — left UNREAD; details in View > Executions");
+    const brokerUnread = r.unread ? r.unread.broker : inv.unparsed;   // v1.1.148
+    if (brokerUnread) lines.push("⚠️ Broker emails not read: " + brokerUnread + " — left UNREAD; details in View > Executions");
   }
   if (inv && inv.ibkr) ibkrRunLine(inv.ibkr).forEach(l => lines.push(l));   // v1.1.80
   if (inv && inv.warnings && inv.warnings.length) lines.push("⚠️ Holdings: " + inv.warnings.join(" · "));
@@ -5034,11 +5036,15 @@ function extractBANESCOIncomingTransactions(text) {
  *   Cuenta de origen Titular: <HOLDER> … Cuenta destino Titular: <NAME> … Concepto: <text> Monto: 12,500.00 DOP
  *   … Resultado Estado: <status> Referencia: <n>
  * A failed one ("Estado: Error") never gets here: isDeclinedTransactionEmail filters it. To your own name, it's Exclude.
+ * v1.1.148: and "Aviso de transferencia entre cuentas propias" (real sample): the same fields, the currency BEFORE the
+ * amount ("Monto: USD 25.00") and, between currencies, "Tasa de cambio: 60.00". The amount was not found here, so it
+ * was saved as "LAFISE Transfer (ref: …)" with no category.
  * ====================================================================== */
 function extractLAFISELocalBankTransfer(text) {
   const flat = flatText(text);
   if (!/Aviso de transferencia/i.test(flat)) return [];
-  const amt = flat.match(/Monto:\s*([\d,]+\.\d{2})\s*(DOP|USD|EUR)\b/i);
+  const before = flat.match(/Monto:\s*(DOP|USD|EUR)\s*([\d,]+\.\d{2})(?!\d)/i);   // v1.1.148
+  const amt = before ? [before[0], before[2], before[1]] : flat.match(/Monto:\s*([\d,]+\.\d{2})\s*(DOP|USD|EUR)\b/i);
   if (!amt) return [];
   const origin = ((flat.match(/Cuenta de origen\s+Titular:\s*(.+?)\s+N[úu]mero de cuenta:/i) || [])[1] || '').trim();
   const dest = ((flat.match(/Cuenta destino\s+Titular:\s*(.+?)\s+N[úu]mero de cuenta:/i) || [])[1] || '').trim();
@@ -7772,6 +7778,29 @@ const UNRECOGNIZED_SHEET = 'Unrecognized';
 const UNRECOGNIZED_HEADERS = ['Date', 'Bank', 'Subject', 'Reason', 'What the email says', 'Gmail', 'Status', 'First seen', 'Last seen', 'Id'];
 const UNRECOGNIZED_STATUSES = ['New', 'Ignore'];
 
+/** v1.1.148: the ids of the emails whose Status is "Ignore" in Unrecognized. */
+function ignoredEmailIds() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return new Set();
+  const width = UNRECOGNIZED_HEADERS.length;
+  return new Set(sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues()
+    .filter(r => r[6] === 'Ignore').map(r => String(r[width - 1])));
+}
+
+/**
+ * v1.1.148 (reported: "1 email couldn't be read" every morning for an empty statement the bank had already resent): how
+ * many emails of the run were not read, without the ones set to Ignore — { bank, broker }. An unreadable email is read
+ * again on every run of its month, so the count came back daily. One saved with an unreadable merchant was read.
+ */
+function unreadEmailCounts(bankEntries, brokerIds) {
+  let ignored = new Set();
+  try { ignored = ignoredEmailIds(); } catch (error) { Logger.log('Could not read the Ignore marks: ' + error); }
+  return {
+    bank: (bankEntries || []).filter(e => !/^Saved/.test(e.reason || '') && !ignored.has(String(e.id))).length,
+    broker: (brokerIds || []).filter(id => !ignored.has(String(id))).length
+  };
+}
+
 /** Merges this run's entries into the sheet; removes emails now read cleanly. Returns how many are still New. */
 function recordUnrecognized(entries, readIds, now) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -8156,6 +8185,11 @@ const SUMMARY_MIN_HISTORY_DAYS = 7;
 // drifted from this one (Electricity was a bill here but variable there)
 function isBillCategory(cat) { return isFixedCategory(cat); }
 const SUMMARY_ABOVE_USUAL = 1.05;   // v1.1.26: only flag a category once it's 5%+ over its usual month
+// v1.1.148 (reported: one RD$250 parking, "above your usual month (RD$83)"): and by at least this many RD$
+const SUMMARY_ABOVE_USUAL_MIN = 500;
+function isAboveUsual(mtd, usual) {
+  return usual > 0 && mtd > usual * SUMMARY_ABOVE_USUAL && mtd - usual >= SUMMARY_ABOVE_USUAL_MIN;
+}
 // v1.1.64: yesterday is compared with a "typical day" — the median of the day-to-day totals of the last 60 days (days
 // with nothing spent count as RD$0) — instead of the 30-day average, which one tank of fuel or one big purchase turned
 // into "+730%". A day is flagged only when it ranks among the highest of those days (above the 90th percentile), and
@@ -8422,7 +8456,7 @@ function summaryRecommendations(s) {
   Object.keys(s.mtdByCategory)
     .filter(c => !isBillCategory(c))
     .map(c => ({ cat: c, mtd: s.mtdByCategory[c], usual: s.usualByCategory[c] || 0 }))
-    .filter(x => x.usual > 0 && x.mtd > x.usual * SUMMARY_ABOVE_USUAL)
+    .filter(x => isAboveUsual(x.mtd, x.usual))
     .sort((a, b) => b.mtd / b.usual - a.mtd / a.usual)
     .slice(0, 2)
     .forEach(x => out.push({ icon: '🟠', text: x.cat + ': ' + summaryMoney(x.mtd) +
@@ -8814,7 +8848,7 @@ function buildDailySummaryEmail(s, opts) {
   if (sec.vsAverage && s.mtdTop.length) {
     const max = Math.max.apply(null, s.mtdTop.map(c => Math.max(c.mtd, c.usual || 0)).concat([1]));
     rows.push(ekSection('Where this month is going', s.mtdTop.map(c => {
-      const over = c.usual > 0 && c.mtd > c.usual * SUMMARY_ABOVE_USUAL;
+      const over = isAboveUsual(c.mtd, c.usual);
       const sub = c.usual > 0 ? (over ? '<span style="color:' + ekTone('warn').fg + '">above usual ' +
         summaryEscape(summaryMoneyShort(c.usual)) + '</span>' : 'usual ' + summaryEscape(summaryMoneyShort(c.usual))) : '';
       return ekBar(c.cat, c.mtd / max, over ? ekTone('warn').fg : EK.accent, summaryMoney(c.mtd), sub);
@@ -10744,6 +10778,7 @@ function runInvestmentsStep(range, opts) {
   }
   const holdings = refreshHoldings(timeLap);
   return { parsed: capture.parsed, skipped: capture.skipped, unparsed: capture.unparsed, deposits: deposits.length,
+    unreadIds: capture.unrecognized.concat(funds.unrecognized).map(e => e.id),   // v1.1.148
     saved: saved.saved, duplicates: saved.duplicates, positions: holdings.positions.length, warnings: ibkrWarnings.concat(holdings.warnings),
     unrecognized: capture.unrecognized.concat(ibkr ? ibkr.unrecognized : [], funds.unrecognized), readIds: capture.readIds.concat(ibkr ? ibkr.readIds : [], funds.readIds),
     statements: funds.parsed,   // v1.1.108

@@ -2612,6 +2612,29 @@ const UNRECOGNIZED_SHEET = 'Unrecognized';
 const UNRECOGNIZED_HEADERS = ['Date', 'Bank', 'Subject', 'Reason', 'What the email says', 'Gmail', 'Status', 'First seen', 'Last seen', 'Id'];
 const UNRECOGNIZED_STATUSES = ['New', 'Ignore'];
 
+/** v1.1.148: the ids of the emails whose Status is "Ignore" in Unrecognized. */
+function ignoredEmailIds() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
+  if (!sheet || sheet.getLastRow() < 2) return new Set();
+  const width = UNRECOGNIZED_HEADERS.length;
+  return new Set(sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues()
+    .filter(r => r[6] === 'Ignore').map(r => String(r[width - 1])));
+}
+
+/**
+ * v1.1.148 (reported: "1 email couldn't be read" every morning for an empty statement the bank had already resent): how
+ * many emails of the run were not read, without the ones set to Ignore — { bank, broker }. An unreadable email is read
+ * again on every run of its month, so the count came back daily. One saved with an unreadable merchant was read.
+ */
+function unreadEmailCounts(bankEntries, brokerIds) {
+  let ignored = new Set();
+  try { ignored = ignoredEmailIds(); } catch (error) { Logger.log('Could not read the Ignore marks: ' + error); }
+  return {
+    bank: (bankEntries || []).filter(e => !/^Saved/.test(e.reason || '') && !ignored.has(String(e.id))).length,
+    broker: (brokerIds || []).filter(id => !ignored.has(String(id))).length
+  };
+}
+
 /** Merges this run's entries into the sheet; removes emails now read cleanly. Returns how many are still New. */
 function recordUnrecognized(entries, readIds, now) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
