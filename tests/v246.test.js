@@ -51,11 +51,11 @@ test('the pace counts fixed costs once and extrapolates the rest (as the daily e
 test('while the month runs, a variable category against its usual month by this day; a fixed one, the whole month', () => {
   const { ev, rowOf } = build();
   const groceries = rowOf(v => /Groceries$/.test(v)), rent = rowOf(v => /Rent & housing$/.test(v)), total = rowOf(v => v === 'TOTAL spent');
-  const usualGroceries = (3 * 10000 + 4000) / 4;   // M: the months with spending (this one too)
+  const usualGroceries = 10000;   // M: the other months with spending (v1.1.147: December left out)
   assert.equal(Math.round(ev.cellValue(groceries, 6) * 1000), Math.round((4000 / (usualGroceries * 14 / 31) - 1) * 1000),
-    'Groceries +4% by this day (it said ▼53% against the whole month)');
+    'Groceries against its usual month by this day (it said ▼53% against the whole month)');
   assert.equal(ev.cellValue(rent, 6), 0, 'the rent, paid: = its usual month');
-  const usualTotal = (3 * 30000 + 24000) / 4;
+  const usualTotal = 30000;   // v1.1.147: December left out
   assert.equal(Math.round(ev.cellValue(total, 6) * 1000), Math.round(((20000 + 4000 / 14 * 31) / usualTotal - 1) * 1000), 'the TOTAL by its pace');
 });
 
@@ -75,7 +75,7 @@ test('the month table: December "In progress", compared by its pace with the oth
 test('the chart\'s labels in thousands; the gross income with its currency', () => {
   const { dash } = build();
   const series = dash.styles.find(x => x.m === 'setNumberFormat' && x.rect.c1 === 15 && x.rect.c2 === 16 && x.rect.r2 - x.rect.r1 === 11);
-  assert.equal(series.v, '"RD$"#,##0,"K"', 'the chart\'s two series (hidden O:P)');
+  assert.equal(series.v, '"RD$"#,##0,"K";-"RD$"#,##0,"K";"RD$0"', 'the chart\'s two series (hidden O:P); v1.1.147: zero "RD$0"');
   const gross = [...dash.cells.values()].filter(v => typeof v === 'string' && /gross "\s*&/.test(v));   // the amount after "gross "
   assert.ok(gross.length >= 1 && gross.every(v => v.includes('"US$"')), gross.join('\n'));   // FHD: the panel's title (wide: its card too)
 });

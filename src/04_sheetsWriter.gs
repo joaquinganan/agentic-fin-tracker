@@ -1701,7 +1701,7 @@ function categoriesOnlyInTransactions(named) {
  * A group with no category is left out. Pure.
  */
 // v1.1.146: the month chart's labels in thousands ("RD$112K": full amounts overlapped); the income's currency before it
-const DASH_CHART_LABEL_FMT = '"RD$"#,##0,"K"';
+const DASH_CHART_LABEL_FMT = '"RD$"#,##0,"K";-"RD$"#,##0,"K";"RD$0"';   // v1.1.147: the axis's zero "RD$0" (was "RD$0K")
 const DASH_INCOME_PREFIX = 'IF(CFG_INCOME_CURRENCY="DOP","RD$",IF(CFG_INCOME_CURRENCY="USD","US$",IF(CFG_INCOME_CURRENCY="EUR","€",CFG_INCOME_CURRENCY&" ")))';
 
 function dashboardLines(categories) {
@@ -2014,6 +2014,10 @@ function buildOrRefreshDashboard() {
   sheet.getRange('L3').setFormula(`=IF(${curYear},${curOf(Y.fixed)}+MAX(0,$N$3-${curOf(Y.fixed)})+` +
     `${curOf(Y.variable)}/DAY(TODAY())*DAY(EOMONTH(TODAY(),0)),"")`);
   const PACE = '$L$3';
+  // v1.1.147 (reported: "Restaurants ▲80%" where the email said about +40%): a usual month is the average of the year's
+  // OTHER months with spending — the month on show (half of it, while it runs) lowered it
+  const usualOf = range => `IFERROR((SUMIF(${range},">0")-MAX(0,INDEX(${range},1,${MONTH_NUM})))/` +
+    `(COUNTIF(${range},">0")-IF(INDEX(${range},1,${MONTH_NUM})>0,1,0)),0)`;
 
   // ---- 7-10 KPI cards: B · C · D:F · H · I:K
   const gt = Y.total;
@@ -2044,7 +2048,7 @@ function buildOrRefreshDashboard() {
       value: `=SPARKLINE({${fixedCell},${varCell}},{"charttype","bar";"max",MAX(${fixedCell}+${varCell},1);"color1","${T.navy}";"color2","${T.accent}"})`,
       note: `="Fixed RD$"&TEXT(${fixedCell},"#,##0")&" · "&TEXT(IFERROR(${fixedCell}/(${fixedCell}+${varCell}),0),"0%")&"   ·   Variable RD$"&` +
         `TEXT(${varCell},"#,##0")&" · "&TEXT(IFERROR(${varCell}/(${fixedCell}+${varCell}),0),"0%")`,
-      note2: `="Variable in a usual month: RD$"&TEXT(IFERROR(AVERAGEIF(${yr(Y.variable)},">0"),0),"#,##0")` });
+      note2: `="Variable in a usual month: RD$"&TEXT(${usualOf(yr(Y.variable))},"#,##0")` });
     kpis.push({ c1: 22, c2: 24, label: 'INCOME & DEDUCTIONS', fmt: '@',
       value: `="gross "&${DASH_INCOME_PREFIX}&TEXT(CFG_MONTHLY_INCOME,"#,##0")&"  →  net RD$"&TEXT(${NET_DOP},"#,##0")`,   // v1.1.146: currencies
       note: `="ARS "&TEXT(D${R.income + 1},"#,##0")&" · AFP "&TEXT(D${R.income + 2},"#,##0")&" · "&IF(CFG_INCOME_CURRENCY="DOP","ISR","tax")&" "&` +
@@ -2085,7 +2089,7 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.catFirst, 2, leftRows.length, 1).setValues(leftRows.map(x => [x.label]));
   sheet.getRange(R.catFirst, 4, leftRows.length, 2).setFormulas(leftRows.map((x, i) =>
     [`=${ofMonth(x.g)}`, `=IFERROR(D${R.catFirst + i}/$D$${R.total},0)`]));
-  sheet.getRange(R.catFirst, 13, leftRows.length, 1).setFormulas(leftRows.map(x => [`=IFERROR(AVERAGEIF(${yr(x.g)},">0"),0)`]));
+  sheet.getRange(R.catFirst, 13, leftRows.length, 1).setFormulas(leftRows.map(x => [`=${usualOf(yr(x.g))}`]));
   // v1.1.113: a category's bar in two parts — this month up to the smaller of it and its usual month, then grey up to the
   // usual month (under it) or red past it (over it): a bar can't draw the mock's marker line
   sheet.getRange(R.catFirst, 3, leftRows.length, 1).setFormulas(leftRows.map((x, i) => {
@@ -2097,7 +2101,7 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.total, 2).setValue('TOTAL spent');
   // v1.1.70: the grid's TOTAL for the month (groups + transfers) — a SUM of this column would count each group twice
   sheet.getRange(R.total, 4, 1, 2).setFormulas([[`=${ofMonth(gt)}`, `=IF(D${R.total}>0,1,0)`]]);
-  sheet.getRange(R.total, 13).setFormula(`=IFERROR(AVERAGEIF(${yr(gt)},">0"),0)`);
+  sheet.getRange(R.total, 13).setFormula(`=${usualOf(yr(gt))}`);
   // v1.1.111: this month against its usual month (▲ red, ▼ green by the rules below); nothing when either is 0.
   // v1.1.146 (reported: "Groceries ▼63%" with the month 45% gone): while the month runs, against what a usual month has
   // spent by now — a fixed category its whole usual month (paid once), any other its usual month × the month gone (H3,
@@ -2216,7 +2220,7 @@ function buildOrRefreshDashboard() {
     .setFontWeight('bold').setFontColor(T.navy);
   sheet.getRange(R.fvText, 10, 1, 2).merge().setFormula(`="Variable RD$"&TEXT(${varCell},"#,##0")&"  ·  "&TEXT(IFERROR(${varCell}/(${fixedCell}+${varCell}),0),"0%")`)
     .setFontWeight('bold').setFontColor(T.accent).setHorizontalAlignment('right');
-  sheet.getRange(R.fvUsual, 8, 1, 4).merge().setFormula(`="Variable in a usual month: RD$"&TEXT(IFERROR(AVERAGEIF(${yr(Y.variable)},">0"),0),"#,##0")`)
+  sheet.getRange(R.fvUsual, 8, 1, 4).merge().setFormula(`="Variable in a usual month: RD$"&TEXT(${usualOf(yr(Y.variable))},"#,##0")`)
     .setFontSize(8).setFontColor(T.muted);
   sheet.getRange(R.fvBar, 8, 3, 4).setBackground(T.panel);
   }

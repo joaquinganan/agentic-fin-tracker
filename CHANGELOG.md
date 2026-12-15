@@ -2,6 +2,15 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.147 (Dec 14, 2026) — a usual month leaves the month on show out
+- **Reported (screenshot of the Dashboard after v1.1.146):** a usual month (hidden M, the grey part of each bar, "vs.
+  usual", "Variable in a usual month") was the average of every month of the year with spending — the month on show
+  too, half of it while it runs. That lowered it and exaggerated the rises: a category at about +40% by this day (as
+  the daily email counts it) showed ▲80%. Now the average of the year's OTHER months with spending (`usualOf`). A past
+  month on show is compared with the others, the running one included.
+- The month chart's axis said "RD$0K" at zero: its format has a zero section, "RD$0".
+- Tests: `tests/v247.test.js`; `tests/v211` and `v246` changed on purpose (the usual month's formula and values).
+
 ### v1.1.146 (Dec 14, 2026) — the Dashboard: the daily email's pace, the month running compared fairly, shorter chart labels
 - **Requested (screenshots of the Dashboard and the Cards tab):**
   - **Pace:** "pace RD$…" was linear (so far ÷ days × days in the month), so a rent paid on day 2 counted as if paid
