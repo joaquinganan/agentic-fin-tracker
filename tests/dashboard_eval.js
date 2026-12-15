@@ -35,6 +35,10 @@ function evaluator(ss, today, sheetName) {
   const ERR = { error: '#VALUE!' }, isErr = v => v === ERR;
   const toNumber = v => typeof v === 'number' ? v : v === '' || v === null || v === undefined ? 0
     : typeof v === 'string' && v.trim() !== '' && !isNaN(Number(v)) ? Number(v) : ERR;
+  const isRange = v => !!v && typeof v === 'object' && (Array.isArray(v.array) || 'r1' in v);
+  const values = v => Array.isArray(v.array) ? v.array : (() => { const out = [];
+    for (let r = v.r1; r <= v.r2; r++) for (let c = v.c1; c <= v.c2; c++) { const x = valueOn(v.sheet, r, c); out.push(typeof x === 'number' ? x : x === '' || x === null || x === undefined ? 0 : x); }
+    return out; })();
   function evaluate(src) {
     let i = 0;
     const peek = () => src[i], ws = () => { while (src[i] === ' ') i++; };
@@ -47,11 +51,18 @@ function evaluator(ss, today, sheetName) {
       const w = concat(); ws();
       if (isErr(v) || isErr(w)) return ERR;
       const o = m[1];
-      return o === '>=' ? v >= w : o === '<=' ? v <= w : o === '>' ? v > w : o === '<' ? v < w : o === '=' ? v === w : v !== w;
+      const cmp = (x, y) => o === '>=' ? x >= y : o === '<=' ? x <= y : o === '>' ? x > y : o === '<' ? x < y : o === '=' ? x === y : x !== y;
+      if (isRange(v)) return { array: values(v).map(x => cmp(x, w)) };   // v1.1.146: (P5:P30="Fixed") in SUMPRODUCT
+      return cmp(v, w);
     };
     const concat = () => { let v = add(); ws(); while (peek() === '&') { i++; v = String(v) + String(add()); ws(); } return v; };
     const add = () => { let v = mul(); ws(); while (peek() === '+' || peek() === '-') { const o = src[i++]; const w = mul(); v = isErr(v) || isErr(w) ? ERR : o === '+' ? v + w : v - w; ws(); } return v; };
-    const mul = () => { let v = atom(); ws(); while (peek() === '*' || peek() === '/') { const o = src[i++]; const w = atom(); v = o === '*' ? v * w : v / w; ws(); } return v; };
+    const mul = () => { let v = atom(); ws(); while (peek() === '*' || peek() === '/') { const o = src[i++]; const w = atom();
+      if (isRange(v) || isRange(w)) {   // v1.1.146: element by element (SUMPRODUCT)
+        const a = values(v), b = values(w);
+        v = { array: a.map((x, k) => o === '*' ? Number(x) * Number(b[k]) : Number(x) / Number(b[k])) };
+      } else v = o === '*' ? v * w : v / w;
+      ws(); } return v; };
     function atom() {
       ws();
       if (peek() === '-' && !/\d/.test(src[i + 1])) {   // v1.1.95: unary minus (-- turns a text year into a number)
@@ -118,11 +129,27 @@ function evaluator(ss, today, sheetName) {
         }
         return t;
       }
+      // v1.1.146: SUMIF / COUNTIF on a range with ">0" (the usual months), MAX of values
+      if (fn === 'SUMIF' || fn === 'COUNTIF') {
+        if (a[1] !== '>0') throw new Error('evaluator: only ">0" in ' + fn);
+        let t = 0, n = 0; const g = a[0];
+        for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) { const v = valueOn(g.sheet, r, c); if (typeof v === 'number' && v > 0) { t += v; n++; } }
+        return fn === 'SUMIF' ? t : n;
+      }
+      if (fn === 'TEXT' && a[1] === 'yyyymm') { const d = new Date(Date.UTC(1899, 11, 30) + a[0] * 86400000); return d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, '0'); }   // v1.1.146
+      if (fn === 'SUMPRODUCT') return values(a[0]).reduce((t, x) => t + (Number(x) || 0), 0);
+      if (fn === 'AVERAGEIF') {
+        if (a[1] !== '>0') throw new Error('evaluator: only ">0" in AVERAGEIF');
+        const v = values(a[0]).filter(x => typeof x === 'number' && x > 0);
+        return v.length ? v.reduce((t, x) => t + x, 0) / v.length : ERR;
+      }
+      if (fn === 'MAX') return a.some(isErr) ? ERR : Math.max.apply(null, a);
       if (fn === 'IFERROR') return isErr(a[0]) ? a[1] : a[0];
       if (fn === 'INDEX') { const g = a[0], r = a[1], c = a[2]; return valueOn(g.sheet, g.r1 + r - 1, g.c1 + c - 1); }
       // v1.1.95: the Year helper (E3)
       if (fn === 'IF') return isErr(a[0]) ? ERR : a[0] ? a[1] : a[2];
       if (fn === 'AND') return a.some(isErr) ? ERR : a.every(Boolean);
+      if (fn === 'OR') return a.some(isErr) ? ERR : a.some(Boolean);   // v1.1.146
       if (fn === 'TODAY') return serial(today ? today() : new Date());
       if (fn === 'MONTH') { const d = new Date(Date.UTC(1899, 11, 30) + a[0] * 86400000); return d.getUTCMonth() + 1; }
       if (fn === 'MATCH') { const k = a[1].list.findIndex(x => String(x).toUpperCase() === String(a[0]).toUpperCase()); return k === -1 ? ERR : k + 1; }

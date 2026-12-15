@@ -1700,6 +1700,10 @@ function categoriesOnlyInTransactions(named) {
  * categories: [{group, cats}] and [{category, group}]. A category of your own goes under Other, before Unclassified.
  * A group with no category is left out. Pure.
  */
+// v1.1.146: the month chart's labels in thousands ("RD$112K": full amounts overlapped); the income's currency before it
+const DASH_CHART_LABEL_FMT = '"RD$"#,##0,"K"';
+const DASH_INCOME_PREFIX = 'IF(CFG_INCOME_CURRENCY="DOP","RD$",IF(CFG_INCOME_CURRENCY="USD","US$",IF(CFG_INCOME_CURRENCY="EUR","€",CFG_INCOME_CURRENCY&" ")))';
+
 function dashboardLines(categories) {
   const byGroup = {};
   categories.forEach(c => { const g = categoryGroup(c); (byGroup[g] = byGroup[g] || []).push(c); });
@@ -1996,6 +2000,20 @@ function buildOrRefreshDashboard() {
   const Y = buildYearSheet(ss, lines, `Dashboard!${NET_DOP}`);
   const yr = r => `Year!$C$${r}:$N$${r}`;
   const ofMonth = r => `INDEX(${yr(r)},1,${MONTH_NUM})`;
+  // v1.1.146: the current calendar month's pace and the usual months without it (hidden row 3: L pace, M the month
+  // table's average of the other months, N the usual fixed costs). Fixed costs count once (and those of a usual month
+  // not paid yet are added); only the rest is extrapolated — the daily email's pace (v1.1.65). It was linear: a rent
+  // paid on day 1 counted as if paid every day.
+  const curYear = `$E$3=YEAR(TODAY())`;
+  const withoutCurrent = (range, column) => {   // a row of 12 months (Year), or a column (the month table)
+    const cur = column ? `INDEX(${range},MONTH(TODAY()),1)` : `INDEX(${range},1,MONTH(TODAY()))`;
+    return `IFERROR((SUMIF(${range},">0")-IF(${curYear},MAX(0,${cur}),0))/(COUNTIF(${range},">0")-IF(AND(${curYear},${cur}>0),1,0)),0)`;
+  };
+  const curOf = r => `INDEX(${yr(r)},1,MONTH(TODAY()))`;
+  sheet.getRange('N3').setFormula(`=${withoutCurrent(yr(Y.fixed))}`);
+  sheet.getRange('L3').setFormula(`=IF(${curYear},${curOf(Y.fixed)}+MAX(0,$N$3-${curOf(Y.fixed)})+` +
+    `${curOf(Y.variable)}/DAY(TODAY())*DAY(EOMONTH(TODAY(),0)),"")`);
+  const PACE = '$L$3';
 
   // ---- 7-10 KPI cards: B · C · D:F · H · I:K
   const gt = Y.total;
@@ -2008,7 +2026,7 @@ function buildOrRefreshDashboard() {
     { c1: 3, c2: 3, label: `="SPENT  ·  " & UPPER(TEXT(${PERIOD},"mmm yyyy"))`, value: `=$D$${R.total}`, fmt: moneyFmt,
       // v1.1.116: while the month runs, against the same days of the month before, and its pace
       note: `=IF(${thisMonth},"vs. "&TEXT(EDATE(${PERIOD},-1),"mmm")&" at day "&DAY(TODAY())&": "&IFERROR(TEXT($F$3/$G$3-1,"▲ 0%;▼ 0%;= 0%"),"—")&` +
-        `"  ·  pace RD$"&TEXT($D$${R.total}/DAY(TODAY())*DAY(EOMONTH(TODAY(),0)),"#,##0"),` +
+        `"  ·  pace RD$"&TEXT(${PACE},"#,##0"),` +
         `IF(${MONTH_NUM}=1,"vs. previous month: n/a",IFERROR("vs. previous month: "&TEXT(INDEX(${yr(gt)},1,${MONTH_NUM})/INDEX(${yr(gt)},1,${MONTH_NUM}-1)-1,"▲ 0%;▼ 0%;= 0%"),"vs. previous month: —")))` },
     { c1: 4, c2: 6, label: '% OF INCOME SPENT', value: `=IFERROR($D$${R.total}/${NET_DOP},0)`, fmt: '0%',
       // the spent part, then grey up to how much of the month has gone (under it) or orange past it (over it)
@@ -2028,7 +2046,7 @@ function buildOrRefreshDashboard() {
         `TEXT(${varCell},"#,##0")&" · "&TEXT(IFERROR(${varCell}/(${fixedCell}+${varCell}),0),"0%")`,
       note2: `="Variable in a usual month: RD$"&TEXT(IFERROR(AVERAGEIF(${yr(Y.variable)},">0"),0),"#,##0")` });
     kpis.push({ c1: 22, c2: 24, label: 'INCOME & DEDUCTIONS', fmt: '@',
-      value: `="gross "&TEXT(CFG_MONTHLY_INCOME,"#,##0")&"  →  net "&TEXT(${NET_DOP},"#,##0")`,
+      value: `="gross "&${DASH_INCOME_PREFIX}&TEXT(CFG_MONTHLY_INCOME,"#,##0")&"  →  net RD$"&TEXT(${NET_DOP},"#,##0")`,   // v1.1.146: currencies
       note: `="ARS "&TEXT(D${R.income + 1},"#,##0")&" · AFP "&TEXT(D${R.income + 2},"#,##0")&" · "&IF(CFG_INCOME_CURRENCY="DOP","ISR","tax")&" "&` +
         `TEXT(D${R.income + 3},"#,##0")&" · other +"&TEXT(D${R.income + 5},"#,##0")&" / −"&TEXT(D${R.income + 6},"#,##0")`,
       note2: 'the lines: + at the left, under the panels' });
@@ -2080,9 +2098,25 @@ function buildOrRefreshDashboard() {
   // v1.1.70: the grid's TOTAL for the month (groups + transfers) — a SUM of this column would count each group twice
   sheet.getRange(R.total, 4, 1, 2).setFormulas([[`=${ofMonth(gt)}`, `=IF(D${R.total}>0,1,0)`]]);
   sheet.getRange(R.total, 13).setFormula(`=IFERROR(AVERAGEIF(${yr(gt)},">0"),0)`);
-  // v1.1.111: this month against its usual month (▲ red, ▼ green by the rules below); nothing when either is 0
-  sheet.getRange(R.catFirst, 6, leftRows.length + 1, 1).setFormulas(leftRows.map((x, i) => R.catFirst + i).concat([R.total]).map(r =>
-    [`=IF(OR(D${r}=0,M${r}=0),"",D${r}/M${r}-1)`])).setNumberFormat('"▲ "0%;"▼ "0%;"= "0%').setFontSize(9).setHorizontalAlignment('right');
+  // v1.1.111: this month against its usual month (▲ red, ▼ green by the rules below); nothing when either is 0.
+  // v1.1.146 (reported: "Groceries ▼63%" with the month 45% gone): while the month runs, against what a usual month has
+  // spent by now — a fixed category its whole usual month (paid once), any other its usual month × the month gone (H3,
+  // 1 for a past month); a group, the sum of its categories'; the TOTAL, its pace against its usual month.
+  const expected = leftRows.map((x, i) => {
+    const r = R.catFirst + i;
+    return x.kind === 'cat' ? (isFixedCategory(lines[i].category) ? `M${r}` : `(M${r}*${ELAPSED})`) : x.kind === 'transfers' ? `(M${r}*${ELAPSED})` : null;
+  });
+  leftRows.forEach((x, i) => {
+    if (x.kind !== 'group') return;
+    const parts = [];
+    for (let k = i + 1; k < leftRows.length && leftRows[k].kind === 'cat'; k++) parts.push(expected[k]);
+    expected[i] = parts.length ? '(' + parts.join('+') + ')' : `(M${R.catFirst + i}*${ELAPSED})`;
+  });
+  sheet.getRange(R.catFirst, 6, leftRows.length + 1, 1).setFormulas(leftRows.map((x, i) => {
+    const r = R.catFirst + i;
+    return [`=IF(OR(D${r}=0,M${r}=0),"",IFERROR(D${r}/${expected[i]}-1,""))`];
+  }).concat([[`=IF(OR(D${R.total}=0,M${R.total}=0),"",IF(AND(${thisMonth},${PACE}<>""),${PACE},D${R.total})/M${R.total}-1)`]]))
+    .setNumberFormat('"▲ "0%;"▼ "0%;"= "0%').setFontSize(9).setHorizontalAlignment('right');
   stripe(R.catFirst, 2, leftRows.length, 5);
   leftRows.forEach((x, i) => {
     if (x.kind === 'group') sheet.getRange(R.catFirst + i, 2, 1, 5).setFontWeight('bold').setBackground(T.soft)
@@ -2092,13 +2126,13 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.catFirst, 5, leftRows.length + 1, 1).setNumberFormat('0%').setHorizontalAlignment('right');
   sheet.getRange(R.transfers, 2, 1, 5).setFontStyle('italic');
   totalRow(R.total, 2, 5);
-  sheet.getRange(R.legend, 2, 1, 5).merge().setValue('Bar: grey up to the usual month, red past it  ·  a category with nothing this month is grey.')
+  sheet.getRange(R.legend, 2, 1, 5).merge().setValue('Bar: grey up to the usual month, red past it  ·  vs. usual: while the month runs, against a usual month by this day (fixed costs: the whole month).')
     .setFontSize(8).setFontColor(T.muted).setBackground(T.panel);
 
   // ---- left, under the categories: income & deductions — v1.1.109: a group of rows, folded; v1.1.116: its title has
   // every line, so it reads without opening it
   const D = k => 'D' + (R.income + k);
-  section(R.incHead, 2, 6, `="Income & deductions  ·  gross " & TEXT(CFG_MONTHLY_INCOME,"#,##0") & " · ARS " & TEXT(${D(1)},"#,##0") & ` +
+  section(R.incHead, 2, 6, `="Income & deductions  ·  gross " & ${DASH_INCOME_PREFIX} & TEXT(CFG_MONTHLY_INCOME,"#,##0") & " · ARS " & TEXT(${D(1)},"#,##0") & ` +
     `" · AFP " & TEXT(${D(2)},"#,##0") & " · " & IF(CFG_INCOME_CURRENCY="DOP","ISR","tax") & " " & TEXT(${D(3)},"#,##0") & ` +
     `" · other +" & TEXT(${D(5)},"#,##0") & " / −" & TEXT(${D(6)},"#,##0") & "  →  net RD$" & TEXT(${NET_DOP},"#,##0")`);
   const incomeRows = [
@@ -2201,12 +2235,14 @@ function buildOrRefreshDashboard() {
     const r = R.monthsFirst + m;
     return [
       `=TEXT(DATE($E$3,${m + 1},1),"mmm")`,
-      `=IF(${S}${r}>0,"Logged",IF(DATE($E$3,${m + 1},1)>TODAY(),"Upcoming","No data"))`,
+      // v1.1.146: the month running is "In progress", compared by its pace with the other months' average (M3)
+      `=IF(AND(${curYear},${m + 1}=MONTH(TODAY())),"In progress",IF(${S}${r}>0,"Logged",IF(DATE($E$3,${m + 1},1)>TODAY(),"Upcoming","No data")))`,
       `=INDEX(${yr(gt)},1,${m + 1})`,
       `=IFERROR(${S}${r}/${NET_DOP},0)`,
-      `=IF(${S}${r}=0,"",IFERROR(${S}${r}/AVERAGEIF($${S}$${R.monthsFirst}:$${S}$${R.monthsLast},">0")-1,""))`
+      `=IF(OR(${S}${r}=0,$M$3=0),"",IF(AND(${curYear},${m + 1}=MONTH(TODAY())),${PACE},${S}${r})/$M$3-1)`
     ];
   }));
+  sheet.getRange('M3').setFormula(`=${withoutCurrent(`$${S}$${R.monthsFirst}:$${S}$${R.monthsLast}`, true)}`);
   sheet.getRange(R.monthsFirst, MT.c1 + 2, 12, 1).setNumberFormat(moneyFmt);
   sheet.getRange(R.monthsFirst, MT.c1 + 3, 12, 1).setNumberFormat('0.0%');
   sheet.getRange(R.monthsFirst, MT.c1 + 4, 12, 1).setNumberFormat('"▲ "0%;"▼ "0%;0%');
@@ -2218,7 +2254,8 @@ function buildOrRefreshDashboard() {
     const r = R.monthsFirst + m;
     return [`=IF(${m + 1}=${MONTH_NUM},NA(),${S}${r})`, `=IF(${m + 1}=${MONTH_NUM},${S}${r},NA())`];
   }));
-  sheet.getRange(R.monthsFirst, 15, 12, 2).setNumberFormat(moneyFmt);   // v1.1.122: the chart's labels and axis in RD$
+  // v1.1.122: the chart's labels and axis in RD$; v1.1.146 (reported: "RD$101,250RD$104,800" overlapped), in thousands
+  sheet.getRange(R.monthsFirst, 15, 12, 2).setNumberFormat(DASH_CHART_LABEL_FMT);
   sheet.insertChart(sheet.newChart()
     .setChartType(Charts.ChartType.COLUMN)
     .addRange(sheet.getRange(R.monthsCols, MT.c1, 13, 1))
@@ -2261,6 +2298,7 @@ function buildOrRefreshDashboard() {
     cf().whenFormulaSatisfied(`=ROW()-${R.monthsFirst - 1}=$C$3`).setBackground(T.input).setBold(true)
       .setRanges([rng(R.monthsFirst, MT.c1, 12, 5)]).build(),
     cf().whenTextEqualTo('Logged').setFontColor(T.good).setRanges([rng(R.monthsFirst, MT.c1 + 1, 12, 1)]).build(),
+    cf().whenTextEqualTo('In progress').setFontColor(T.accent).setRanges([rng(R.monthsFirst, MT.c1 + 1, 12, 1)]).build(),
     cf().whenTextEqualTo('No data').setFontColor(T.warn).setRanges([rng(R.monthsFirst, MT.c1 + 1, 12, 1)]).build(),
     cf().whenTextEqualTo('Upcoming').setFontColor(T.grey).setRanges([rng(R.monthsFirst, MT.c1 + 1, 12, 1)]).build(),
     // v1.1.111: above its usual month red, below green; a category with nothing this month in grey
@@ -2416,6 +2454,15 @@ function buildCardsSheet(ss, config, inputs) {
   if (mxCards) sheet.getRange(R.mxFirst, 4, mx.rows.length, 2 * mxCards).setFontSize(9).setWrap(true).setHorizontalAlignment('center');
   sheet.getRange(R.mxFirst, bestCol, mx.rows.length, 1).setFontSize(9).setWrap(true).setFontWeight('bold').setFontColor(T.navy);
   sheet.setRowHeights(R.mxFirst, mx.rows.length, 32);
+  // v1.1.146 (requested: BDI's column said "15–20% on set days and merchants" on all 18 rows): a card that pays the same
+  // on every kind of spending says it once, in one cell down its column
+  mx.columns.forEach((c, k) => {
+    const texts = mx.rows.map(row => row.cells[k]);
+    if (texts.length < 2 || texts.some(t => t !== texts[0])) return;
+    const block = sheet.getRange(R.mxFirst, 4 + 2 * k, mx.rows.length, 2);
+    block.breakApart().merge().setValue(texts[0] + (c.promotionsOnly ? '\n\n— which ones, when: this month\'s promotions' : '\n\n(every kind of spending)'))
+      .setBackground('#FFFFFF').setVerticalAlignment('middle').setHorizontalAlignment('center').setWrap(true).setFontSize(9).setFontStyle('italic');
+  });
   if (notesBelow.length) {
     sheet.getRange(R.notesFirst, 2, notesBelow.length, 14).mergeAcross();
     sheet.getRange(R.notesFirst, 2, notesBelow.length, 1).setValues(notesBelow.map(t => ['•  ' + t]));

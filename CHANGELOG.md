@@ -2,6 +2,27 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.146 (Dec 14, 2026) — the Dashboard: the daily email's pace, the month running compared fairly, shorter chart labels
+- **Requested (screenshots of the Dashboard and the Cards tab):**
+  - **Pace:** "pace RD$…" was linear (so far ÷ days × days in the month), so a rent paid on day 2 counted as if paid
+    every day — the Dashboard said about a third more than the daily email. Now the email's method (v1.1.65): fixed
+    costs once, plus a usual month's not paid yet, and only the rest extrapolated (hidden L3; N3 the usual fixed costs,
+    without the month running).
+  - **The month running against whole months:** "Groceries ▼63%" with 45% of the month gone. While the month runs, a
+    variable category is compared with its usual month × the month gone, a fixed one with its whole usual month, a group
+    with the sum of its categories', the TOTAL by its pace. The month table says **"In progress"** for it and compares
+    it by its pace with the average of the other months (M3), which no longer counts the partial month. The legend says so.
+  - **Chart labels** in thousands ("RD$112K"): the full amounts overlapped. The table under it has them.
+  - **"gross 3,400"** → "gross US$3,400" (the income's currency), and "net RD$…".
+  - **"Your cards"** said "—" for cards with no minimum to track: now what each earned this month ("RD$… back this
+    month", by the same rules as the summaries) or, for a miles card, "≈ … miles this month" at the Dashboard's rate
+    (`milesPerUsd` in `CARD_PROGRAMS`). Not for two cards of one bank (which one was used isn't saved).
+  - **Cards › "Which card for what":** a card that pays the same on every row (BDI's "15–20% on set days and
+    merchants", POPULAR's miles) says it once, in one cell down its column.
+- Found by the new tests: the first draft wrote `D/M*H3` (no parentheses) for the prorated comparison.
+- Tests: `tests/v246.test.js` (the test evaluator learned SUMIF, COUNTIF, SUMPRODUCT, AVERAGEIF, OR, MAX and
+  `TEXT(…,"yyyymm")`); `tests/v211`, `v225` and `integration` changed on purpose (the formulas, one more format rule).
+
 ### v1.1.145 (Dec 14, 2026) — the daily email: one chip for the typical day, the month's cashback so far
 - **Requested (screenshot of the daily email):**
   - **The typical day once:** it was in a chip ("Above a typical day, not unusual"), a line ("+35% vs. a typical day

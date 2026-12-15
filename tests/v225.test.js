@@ -45,7 +45,8 @@ test('wide: the month chart and its table in S:X from row 12, the table open; th
   const jan = find(sheet, /^=TEXT\(DATE\(\$E\$3,1,1\),"mmm"\)$/)[0];
   assert.equal(jan[1], 19);
   assert.equal(sheet.getRowGroupDepth(jan[0]), 0, 'not folded');
-  assert.equal(sheet.getRange(jan[0], 20).getValue(), `=IF(U${jan[0]}>0,"Logged",IF(DATE($E$3,1,1)>TODAY(),"Upcoming","No data"))`);
+  // v1.1.146 (on purpose): the month running says "In progress"
+  assert.equal(sheet.getRange(jan[0], 20).getValue(), `=IF(AND($E$3=YEAR(TODAY()),1=MONTH(TODAY())),"In progress",IF(U${jan[0]}>0,"Logged",IF(DATE($E$3,1,1)>TODAY(),"Upcoming","No data")))`);
   assert.equal(chart.ranges[0].getRow(), jan[0] - 1);
   assert.equal(chart.ranges[0].getColumn(), 19);
   assert.ok(sheet.cfRules.some(rule => rule.ranges && rule.ranges.some(g => g.getColumn() === 19 && g.getRow() === jan[0])), 'the month on show highlighted');

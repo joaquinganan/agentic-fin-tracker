@@ -66,14 +66,14 @@ const CARD_PROGRAMS = {
     { kind: 'Tiendas Corripio', merchants: ['CORRIPIO'], rate: 0.06, text: '6% (incl. 3% off at checkout)' }
   ], notes: ['BHD Visa Mi País — from the product page: caps, minimums and the value of BHD Stars are not stated there. ' +
     'Only purchases with the credit card count (the Visa Débito Intl earns nothing).'] },
-  BHD_LIFEMILES: { header: 'BHD Visa LifeMiles', rest: 'Miles', rules: [] },
+  BHD_LIFEMILES: { header: 'BHD Visa LifeMiles', rest: 'Miles', rules: [], milesPerUsd: 1 },   // v1.1.146: 1 per US$1 outside airlines
   // v1.1.108: no base cashback — 15–20% on set days at specific merchants (its yearly program and monthly promotions,
   // in the promotions block): shown, never the pick
   BDI_VISA_CLASICA: { header: 'BDI Visa Clásica', rest: '15–20% on set days and merchants', restPick: false, rules: [],
     notes: ['BDI Visa Clásica — no base cashback: 15–20% back on set days at specific merchants (BDI Beneficios, minimum per ' +
       'purchase, caps per month). Which ones, when: the promotions block below.'] },
   // v1.1.107: miles on everything, no cashback
-  POPULAR_MILEAGEPLUS: { header: 'POPULAR MileagePlus', rest: 'Miles (1 per US$1)', rules: [],
+  POPULAR_MILEAGEPLUS: { header: 'POPULAR MileagePlus', rest: 'Miles (1 per US$1)', rules: [], milesPerUsd: 1,
     notes: ['POPULAR Mastercard MileagePlus — 1 United MileagePlus mile per US$1 (or its RD$ equivalent) on every purchase; ' +
       '2,000 miles with the first use. Miles, not cashback: the pick names a cashback card where one pays.'] },
   SCOTIABANK_AMEX_GOLD: { header: 'Scotiabank Amex Gold', rest: 'Points', rules: [] },
@@ -612,7 +612,7 @@ function cardMatrix(config) {
     .concat(cardsWithout.length ? [cardsWithout.join(', ') + ': no program in the tracker (no base cashback, or one not known) — ' +
       'its promotions are in the block below.'] : [])
     .concat([CARD_MATRIX_MCC_NOTE]);
-  return { columns: columns.map(c => ({ label: c.label, header: c.program.header, bank: c.bank })), rows: rows, notes: notes };
+  return { columns: columns.map(c => ({ label: c.label, header: c.program.header, bank: c.bank, promotionsOnly: c.program.restPick === false })), rows: rows, notes: notes };
 }
 
 /* ---------- Dashboard: "Your cards" — v1.1.109 ---------- */
@@ -622,8 +622,10 @@ const DASH_CARDSUM_ROWS = 6;
 /**
  * One row per card you set up → [[card and its days, what it needs now]]: a payment due (the statement's amount, or the
  * day), how far this month is from a minimum or a cap, or its best promotion running today. Pure.
+ * v1.1.146 (requested: three cards said only "—"): with nothing of that, what the card earned this month — its cashback
+ * (as the summaries count it), or about how many miles at `usdRate` (a miles program). Only for one card of its bank.
  */
-function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey) {
+function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey, usdRate) {
   if (!(cards || []).length) return [['No card set up', '', 'Add your cards in 📊 Tracker › Setup Wizard.', '', '']];
   const seen = {};
   return cards.filter(c => (seen[c.bank + '|' + c.name] ? false : (seen[c.bank + '|' + c.name] = true))).slice(0, DASH_CARDSUM_ROWS).map(c => {
@@ -632,12 +634,27 @@ function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey)
     const progress = cycleProgress(rows, [c], todayKey)[0];
     const promo = activePromotions(promotions || [], todayKey, [c])[0];
     const now = due ? '⚠ ' + due.text.replace(/^\S+ card payment /, 'Payment ') : progress ? progress.text.replace(/^.*? · /, '')
-      : promo ? 'Today: ' + summaryPct(promo.rate) + ' back · ' + describePromotion(promo) : '—';
+      : promo ? 'Today: ' + summaryPct(promo.rate) + ' back · ' + describePromotion(promo) : cardMonthEarned(c, cards, rows, promotions, todayKey, usdRate) || '—';
     // v1.1.116: [name, its days, what it needs now, the month's progress toward a minimum (0–1) or '']; v1.1.127: the
     // progress as a short line, and the whole sentence (the cell's note) last
     const line = !due && progress && progress.short ? progress.short : now;
     return [c.bank + (c.name ? ' ' + c.name : ''), days, line, !due && progress && progress.share >= 0 ? Math.min(1, progress.share) : '', now];
   });
+}
+
+/** v1.1.146: "RD$… back this month" or "≈ … miles this month" for a card, from its bank's purchases; '' when nothing. */
+function cardMonthEarned(card, cards, rows, promotions, todayKey, usdRate) {
+  if ((cards || []).filter(c => c.bank === card.bank).length > 1) return '';   // which card was used isn't saved
+  const month = todayKey.slice(0, 7);
+  const mine = (rows || []).filter(r => r.bank === card.bank && r.type === 'Transaction' && r.amount > 0 && r.day.slice(0, 7) === month && r.day <= todayKey);
+  if (!mine.length) return '';
+  const program = card.product ? CARD_PROGRAMS[card.product] : null;
+  if (program && program.milesPerUsd) {
+    const miles = usdRate > 0 ? Math.round(mine.reduce((a, r) => a + r.amount, 0) / usdRate * program.milesPerUsd) : 0;
+    return miles > 0 ? '≈ ' + miles.toLocaleString('en-US') + ' miles this month' : '';
+  }
+  const earned = missedCashback(mine, [card], promotions || []).earned;
+  return earned >= 1 ? summaryMoney(earned) + ' back this month' : '';
 }
 
 /** Writes "Your cards" (the Dashboard build and every daily run). Nothing when the Dashboard has no block yet. */
@@ -662,7 +679,7 @@ function refreshDashboardCards() {
   const payments = rows.filter(r => r.type === 'Card Payment').map(r => ({ day: r.day, bank: r.bank, amount: Math.abs(r.amount) }));
   let promotions = [];
   try { promotions = allPromotions(ss); } catch (error) { promotions = []; }
-  const out = dashboardCardSummary(cards, rows, readCardDues(), payments, promotions, todayKey);
+  const out = dashboardCardSummary(cards, rows, readCardDues(), payments, promotions, todayKey, rates.USD);
   const sheet = range.getSheet(), first = range.getRow(), col = range.getColumn(), slots = range.getNumRows();
   // v1.1.116: two rows a card — its name and days; what it needs now and the month's progress (each value in the first
   // cell of its merge)
