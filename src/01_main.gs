@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.148"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.151"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -416,7 +416,7 @@ function openSetupWizard() {
           <div class="form-group">
             <label for="pdfPassword">Password of your PDF statements (optional)</label>
             <input type="password" id="pdfPassword" maxlength="100" autocomplete="new-password" placeholder="${hasPdfPassword ? 'A password is saved — leave empty to keep it' : 'Your cédula, digits only'}">
-            <div class="hint">Some banks (BDI, Popular) send statements locked with your cédula. Kept in your own private
+            <div class="hint">Some banks (BDI, BHD, Popular) send statements locked with your cédula. Kept in your own private
               script properties, never in a sheet or an email: only your Google account can read it.</div>
             ${hasPdfPassword ? '<div class="checkbox-item" style="margin-top:8px"><input type="checkbox" id="pdfPasswordRemove"><label for="pdfPasswordRemove">Delete the saved password</label></div>' : ''}
           </div>

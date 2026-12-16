@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.148 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.151 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.148"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.151"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -429,7 +429,7 @@ function openSetupWizard() {
           <div class="form-group">
             <label for="pdfPassword">Password of your PDF statements (optional)</label>
             <input type="password" id="pdfPassword" maxlength="100" autocomplete="new-password" placeholder="${hasPdfPassword ? 'A password is saved — leave empty to keep it' : 'Your cédula, digits only'}">
-            <div class="hint">Some banks (BDI, Popular) send statements locked with your cédula. Kept in your own private
+            <div class="hint">Some banks (BDI, BHD, Popular) send statements locked with your cédula. Kept in your own private
               script properties, never in a sheet or an email: only your Google account can read it.</div>
             ${hasPdfPassword ? '<div class="checkbox-item" style="margin-top:8px"><input type="checkbox" id="pdfPasswordRemove"><label for="pdfPasswordRemove">Delete the saved password</label></div>' : ''}
           </div>
@@ -2506,7 +2506,9 @@ const BANK_PATTERNS = {
   BHD: {
     name: 'BHD',
     fromDomain: 'bhd.com.do',
-    searchQuery: 'from:Alertas@bhd.com.do',
+    // v1.1.150: the credit card statement (a PDF locked with the cédula) comes from another address, only that subject
+    searchQuery: 'from:Alertas@bhd.com.do OR (from:servicios@bhd.com.do subject:"Estado de cuenta de tu cuenta tarjeta de credito")',
+    statement: { subject: /Estado de cuenta de tu (?:cuenta )?tarjeta de cr[ée]dito/i, parse: parseBHDCardStatement },
     extractors: { consumo: extractBHDConsumoTransactions, transfer: extractBHDTransferTransactions },
     keywords: ['BHD', 'BANCO HOTELES DOMINICANA'],
     merchantPattern: /(?:en|en el)([^\n]{10,50})/i
@@ -4419,6 +4421,70 @@ function parseBDICardStatement(text) {
   if (payBy && closing) {
     out.due = { cut: out.cut, due: payBy[3] + '-' + payBy[2] + '-' + payBy[1], closing: num(closing[1]), minimum: minimum ? num(minimum[1]) : null };
   }
+  return out;
+}
+
+/**
+ * v1.1.150: BHD credit card statement (text of its PDF, locked with the cédula) → { cut, rows, entries, problems }, the same
+ * entries as QIK's. The first page has no labels in its text: after the line that ends with the cut and payment dates come
+ * four lines "<RD$> <US$>": previous balance, credits, debits, balance at the cut. A row is "dd/mm dd/mm [card's last 4]
+ * <concept> <amount>" (no year: the cut's, or the one before for a later month), and each currency ends with "** TOTAL
+ * TRANSACCIONES EN RD$ PESOS ** <debits> <credits>". One amount per row, in either column: a purchase has the card's last 4;
+ * a row without them is known by its concept — "PAGO …" the card payment, "AHORRO MI PAIS" the program's cashback, interest
+ * and charges → Bank fees & taxes — and an unknown one sends the statement to Unrecognized. The rows must match the total
+ * line, the first page and the balance chain, or nothing is taken. One sample, without rows in dollars. Pure.
+ */
+const BHD_CARD_ROW_RE = /^(\d{2})\/(\d{2}) \d{2}\/\d{2} (?:(\d{4}) )?(.+?) ([\d,]+\.\d{2})$/;
+const BHD_CARD_TOTAL_RE = /^\W*TOTAL TRANSACCIONES EN (RD|US)\$[^\d]*([\d,]+\.\d{2}) ([\d,]+\.\d{2})$/i;
+function parseBHDCardStatement(text) {
+  const lines = String(text || '').replace(/\u00a0/g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim());
+  const out = { holder: '', currency: 'DOP', cut: '', rows: [], incoming: [], entries: [], problems: [] };
+  const num = s => Number(String(s).replace(/,/g, '')), near = (a, b) => Math.abs(a - b) < 0.01;
+  const at = lines.findIndex(l => /\d{2}\/\d{2}\/\d{4} \d{2}\/\d{2}\/\d{4}$/.test(l));
+  const dates = at === -1 ? null : lines[at].match(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2})\/(\d{2})\/(\d{4})$/);
+  const top = at === -1 ? [] : lines.slice(at + 1, at + 5).map(l => l.match(/^(-?[\d,]+\.\d{2}) (-?[\d,]+\.\d{2})$/));
+  if (!dates) out.problems.push('the statement\'s cut date was not found');
+  else if (top.length !== 4 || top.some(m => !m)) out.problems.push('the summary (balances, credits, debits) was not found');
+  if (out.problems.length) return out;
+  out.cut = dates[3] + '-' + dates[2] + '-' + dates[1];
+  const summary = {};
+  ['DOP', 'USD'].forEach((c, i) => { const v = top.map(m => num(m[i + 1])); summary[c] = { previous: v[0], credits: v[1], debits: v[2], closing: v[3] }; });
+  const kindOf = (card, d) => card ? 'purchase' : /^(?:SU )?(?:PAGO|ABONO)\b/i.test(d) ? 'payment' : /^AHORRO MI PA[IÍ]S\b|CASH\s?BACK/i.test(d) ? 'cashback' :
+    /^(?:INTER[EÉ]S(?:ES)?|CARGOS?|COMISI[OÓ]N(?:ES)?|MORA|SEGURO)\b/i.test(d) ? 'fee' : /^(?:DEVOLUCI[OÓ]N|REEMBOLSO|REVERSO)\b/i.test(d) ? 'refund' : '';
+  const sum = (rows, d) => +rows.filter(r => r.direction === d).reduce((s, r) => s + r.amount, 0).toFixed(2);
+  let pending = [];
+  lines.forEach(line => {
+    let m = line.match(BHD_CARD_ROW_RE);
+    if (m) {
+      const kind = kindOf(m[3], m[4]), year = Number(dates[3]) - (m[2] > dates[2] ? 1 : 0);
+      if (!kind) out.problems.push('a row of an unknown kind: "' + m[4] + '"');
+      pending.push({ day: year + '-' + m[2] + '-' + m[1], description: m[4].replace(/-[A-Z]{2}$/, ''), amount: num(m[5]), currency: '',
+        direction: kind === 'purchase' || kind === 'fee' ? 'debit' : 'credit', kind: kind });
+      return;
+    }
+    m = line.match(BHD_CARD_TOTAL_RE);
+    if (!m) return;
+    const currency = m[1].toUpperCase() === 'US' ? 'USD' : 'DOP', debits = sum(pending, 'debit'), credits = sum(pending, 'credit');
+    if (!near(debits, num(m[2])) || !near(credits, num(m[3]))) {
+      out.problems.push(currency + ' rows add up to ' + debits.toFixed(2) + ' in debits and ' + credits.toFixed(2) + ' in credits, the statement says ' + m[2] + ' and ' + m[3]);
+    }
+    pending.forEach(r => { r.currency = currency; out.rows.push(r); });
+    pending = [];
+  });
+  if (pending.length) out.problems.push(pending.length + ' row(s) without a total');
+  // a month without movements has no rows: right only when the first page says 0 too
+  Object.keys(summary).forEach(c => {
+    const s = summary[c], rows = out.rows.filter(r => r.currency === c), debits = sum(rows, 'debit'), credits = sum(rows, 'credit');
+    if (!near(debits, s.debits) || !near(credits, s.credits)) {
+      out.problems.push(c + ' rows add up to ' + debits.toFixed(2) + ' in debits and ' + credits.toFixed(2) + ' in credits, the first page says ' +
+        s.debits.toFixed(2) + ' and ' + s.credits.toFixed(2));
+    }
+    if (!near(s.previous + s.debits - s.credits, s.closing)) out.problems.push(c + ' balances do not follow: ' + s.previous.toFixed(2) + ' to ' + s.closing.toFixed(2));
+  });
+  if (out.problems.length) return out;
+  out.entries = cardStatementEntries(out.cut, out.rows, 'BHD cashback (statement)', true);
+  // the minimum payment is not told apart by the text (no labels): only the balance and its date
+  out.due = { cut: out.cut, due: dates[6] + '-' + dates[5] + '-' + dates[4], closing: summary.DOP.closing, minimum: null };
   return out;
 }
 
@@ -8298,6 +8364,8 @@ function computeDailySummary(values, opts) {
   const dayTotals = {};
   const dayToDayTotals = {};                  // v1.1.64: day-to-day spending per day, for the typical day
   const rewardRows = [], rewardsFrom = shiftKey(-62);   // v1.1.104
+  const credits = [];   // v1.1.149: cashback the tracker learned of since the last summary
+  const creditsSince = opts.cashbackSince ? new Date(opts.cashbackSince).getTime() : NaN;
 
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
@@ -8313,6 +8381,11 @@ function computeDailySummary(values, opts) {
     const item = { merchant: String(r[TX_COL.MERCHANT] || ''), bank: String(r[TX_COL.BANK] || ''), category: cat, amount: amt, type: type };
     // v1.1.104: the last ~2 months, for the month's progress (v1.1.128: calendar month) and the card payments
     if (key >= rewardsFrom && key <= dayKey) rewardRows.push(Object.assign({ day: key }, item));
+
+    // v1.1.149: by when the row was saved, not by its date — a statement arrives days after the credit
+    if (type === 'Cashback' && key >= rewardsFrom && new Date(r[TX_COL.TIMESTAMP]).getTime() >= creditsSince) {
+      credits.push({ day: key, bank: item.bank, amount: Math.abs(amt), statement: /:STMT:/.test(String(r[TX_COL.TX_REF] || '')) });
+    }
 
     if (spend && (s.firstKey === null || key < s.firstKey)) s.firstKey = key;
     // v1.1.80: money received toward a category (negative: a roommate's share, a split part) still reduces the month,
@@ -8410,6 +8483,7 @@ function computeDailySummary(values, opts) {
     s.cashbackEarned = back.earned;
     s.cashbackMissed = back.total;
   }
+  s.cashbackCredits = groupCashbackCredits(credits);   // v1.1.149
   s.prevMonthName = SUMMARY_MONTHS[(day.getMonth() + 11) % 12];
   // v1.1.101: the Promotions sheet — today's, and a promotion yesterday's purchase missed (one tip per merchant)
   const promo = promotionSummary(opts.promotions || [], normalizeDateForCompare(today), dayKey, s.items, opts.cards || []);
@@ -8424,6 +8498,22 @@ function computeDailySummary(values, opts) {
   // v1.1.106: a bank that published a new month's promotions, said once
   s.publications = publicationNotes(newlyPublished(opts.sharedBanks || {}, opts.publishedSeen || {}, todayKey), opts.promotions || [], opts.cards || []);
   return s;
+}
+
+/**
+ * v1.1.149: [{day, bank, amount, statement}] → one line per bank [{bank, amount, text}], the largest first. A statement can
+ * bring several (BANESCO credits each kind of purchase apart): their sum, and the days they were credited. Pure.
+ */
+function groupCashbackCredits(credits) {
+  const by = {};
+  credits.forEach(c => { (by[c.bank] = by[c.bank] || []).push(c); });
+  return Object.keys(by).map(bank => {
+    const list = by[bank], days = list.map(c => c.day).sort(), first = days[0], last = days[days.length - 1];
+    const on = key => { const d = keyToDate(key); return SUMMARY_MONTHS[d.getMonth()] + ' ' + d.getDate(); };
+    return { bank: bank, amount: list.reduce((sum, c) => sum + c.amount, 0),
+      text: 'credited ' + on(first) + (last !== first ? ' – ' + on(last) : '') + (list.length > 1 ? ' · ' + list.length + ' credits' : '') +
+        (list.some(c => c.statement) ? ' · from the card statement' : '') };
+  }).sort((a, b) => b.amount - a.amount);
 }
 
 /** Fixed rules → [{icon, text}]. */
@@ -8805,7 +8895,7 @@ function buildDailySummaryEmail(s, opts) {
       tone: s.projectedPct !== null && s.dayOfMonth >= 5 ? (s.projectedPct > 1 ? 'bad' : s.projectedPct > 0.85 ? 'warn' : null) : null });
     // v1.1.145: the month's cashback so far (the typical day is in the chip above); without cards, the typical day as before
     if (s.hasCards) {
-      tiles.push({ label: 'Cashback', value: summaryMoneyShort(s.cashbackEarned),
+      tiles.push({ label: 'Cashback (est.)', value: summaryMoneyShort(s.cashbackEarned),
         sub: s.cashbackMissed >= 50 ? '≈ ' + summaryMoneyShort(s.cashbackMissed) + ' missed' : 'this month so far', tone: s.cashbackEarned > 0 ? 'good' : null });
     } else {
       tiles.push({ label: 'Typical day', value: s.typicalDay !== null ? summaryMoneyShort(s.typicalDay) : '—',
@@ -8822,9 +8912,15 @@ function buildDailySummaryEmail(s, opts) {
     rows.push(ekSection('This month', inner));
     T.push('', 'This month so far: ' + summaryMoney(s.mtd) + (s.mtdPct !== null ? ' (' + summaryPct(s.mtdPct) + ' of net income)' : '') +
       (s.prevMonthAny ? ' · ' + prevSame + ': ' + summaryMoney(s.prevMtd) : ''));
-    if (s.hasCards) T.push('Cashback this month: ' + summaryMoney(s.cashbackEarned) + (s.cashbackMissed >= 50 ? ' (≈ ' + summaryMoney(s.cashbackMissed) + ' missed)' : ''));
+    if (s.hasCards) T.push('Cashback this month (estimated): ' + summaryMoney(s.cashbackEarned) + (s.cashbackMissed >= 50 ? ' (≈ ' + summaryMoney(s.cashbackMissed) + ' missed)' : ''));
     if (s.dayOfMonth >= 5) T.push('At this pace: ' + summaryMoney(s.projected) + (s.projectedPct !== null ? ' (' + summaryPct(s.projectedPct) + ' of net income)' : '') + ' by month-end');
     if (s.typicalDay === null) T.push('Typical day: not enough history yet (needs ' + SUMMARY_MIN_HISTORY_DAYS + ' days).');
+  }
+
+  // ---- v1.1.149: what a bank actually credited (the tile above is an estimate from your purchases)
+  if (sec.cashback && (s.cashbackCredits || []).length) {
+    rows.push(ekSection('Cashback credited', ekList(s.cashbackCredits.map(c => ({ title: c.bank, meta: c.text, right: summaryMoney(c.amount), rightTone: 'good' })))));
+    T.push('', 'Cashback credited:', ...s.cashbackCredits.map(c => '  • ' + c.bank + ' — ' + summaryMoney(c.amount) + ' — ' + c.text));
   }
 
   // ---- last 7 days + purchases
@@ -9091,10 +9187,22 @@ function summaryNotSentNotice(prev, now) {
       '(Extensions › Apps Script › Executions): its "⏱ summary" lines say which step took the time.' };
 }
 
+/**
+ * v1.1.149: when the last summary that WAS sent started — what was saved after it is news. Its start, not its end: a row
+ * saved while it was being built was not in it. A failed or cut-off summary carries the one before it (lastSent).
+ * v1.1.151: only a summary that could say it counts (`cashback` in its record, v1.1.151 on): after one from an older
+ * version, or with none, the last week — the cashback read before that older summary was never announced. Pure.
+ */
+const CASHBACK_FIRST_DAYS = 7;
+function lastSummarySentAt(prev, now) {
+  const at = prev && prev.cashback && (prev.sent ? prev.started : prev.lastSent);
+  return at && !isNaN(new Date(at).getTime()) ? at : new Date(now.getTime() - CASHBACK_FIRST_DAYS * 86400000).toISOString();
+}
+
 /** Builds and sends the email. Returns { to, subject }. */
 function deliverDailySummary(now) {
   const previous = readSummaryRun();   // v1.1.90: read before this one replaces it
-  const run = { started: new Date().toISOString(), step: '' };
+  const run = { started: new Date().toISOString(), step: '', cashback: true, lastSent: lastSummarySentAt(previous, new Date()) };   // v1.1.149: lastSent
   const lap = lapTimer('summary');
   const step = name => { run.step = name; recordSummaryRun(run); };
   try {
@@ -9122,6 +9230,7 @@ function deliverDailySummary(now) {
       promotions: (() => { try { return allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); return []; } })(),   // v1.1.101-102
       sharedBanks: fetchSharedList().banks, publishedSeen: readPublishedSeen(),   // v1.1.106 (the list is fetched once)
       cardDues: readCardDues(),   // v1.1.104
+      cashbackSince: run.lastSent,   // v1.1.149
       ibkrToken: ibkrTokenWarning(now || new Date()),   // v1.1.89
       notSent: summaryNotSentNotice(previous, now || new Date())   // v1.1.90
     });
@@ -9133,7 +9242,7 @@ function deliverDailySummary(now) {
     const to = config.notifyEmail || config.email;
     GmailApp.sendEmail(to, mail.subject, mail.text, { htmlBody: mail.html, name: 'Financial Tracker' });
     lap('send');
-    recordSummaryRun({ started: run.started, sent: new Date().toISOString() });
+    recordSummaryRun({ started: run.started, sent: new Date().toISOString(), cashback: true });
     rememberPublished(fetchSharedList().banks);   // v1.1.106: announced once — and the first time, only noted
     Logger.log('📬 Daily summary sent to ' + to + ' — ' + mail.subject);
     return { to: to, subject: mail.subject };

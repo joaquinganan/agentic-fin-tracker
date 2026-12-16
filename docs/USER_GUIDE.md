@@ -368,15 +368,15 @@ email of the 1st lists the month that starts, the daily email says once when a b
 Dashboard shows them to the end of the month, or of the next one once published.
 
 **Your cards in the summaries** (v1.1.104): the daily email lists **card payments** due within 3 days (the amount from
-BDI's and BANESCO's statements; for others, the day in the Setup Wizard), how far each category is from its
-**minimum** of the calendar month (v1.1.128) (LAFISE pays nothing below it) or which **cap** is reached, the **card tips** — a purchase another of your cards pays more for, by its program (v1.1.129) — and on Mondays the week's promotions. The monthly
+BDI's, BANESCO's and BHD's statements; for others, the day in the Setup Wizard), how far each category is from its
+**minimum** of the calendar month (v1.1.128) (LAFISE pays nothing below it) or which **cap** is reached, the **card tips** — a purchase another of your cards pays more for, by its program (v1.1.129) — and on Mondays the week's promotions. When a statement brings cashback, the next daily email says so in **Cashback credited** (v1.1.149); the "Cashback (est.)" tile is an estimate from your purchases, not what the bank paid. The monthly
 email works out the **cashback left on the table** purchase by purchase and lists **recurring charges**, new ones and
 price rises marked. The Dashboard shows the week's promotions under "Which card for what".
 
-Locked statements — BDI (card and accounts) and POPULAR (account), v1.1.97: these PDFs open with your cédula. Type it once in **📊
+Locked statements — BDI (card and accounts) and POPULAR (account), v1.1.97, and BHD (card), v1.1.150: these PDFs open with your cédula. Type it once in **📊
 Tracker › Setup Wizard › 🔐 PDF Statements**. It is kept in private properties only your Google account can read, never in
 the sheet or an email; tick *Delete the saved password* and save to remove it. When it is missing or doesn't open the PDF,
-the email shows in Unrecognized and the next update tries again. BDI's card adds the purchases without an alert; the accounts', the
+the email shows in Unrecognized and the next update tries again. BDI's card adds the purchases without an alert; BHD's, also the payment and the cashback ("Ahorro Mi País"); the accounts', the
 transfers, card payments, withdrawals and the 0.15% tax (one row per month). What is already saved is not saved again.
 
 A category typed in Incoming Transfers or Bank Transfers applies at once (the Dashboard doesn't wait for the next

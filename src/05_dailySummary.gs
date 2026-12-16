@@ -138,6 +138,8 @@ function computeDailySummary(values, opts) {
   const dayTotals = {};
   const dayToDayTotals = {};                  // v1.1.64: day-to-day spending per day, for the typical day
   const rewardRows = [], rewardsFrom = shiftKey(-62);   // v1.1.104
+  const credits = [];   // v1.1.149: cashback the tracker learned of since the last summary
+  const creditsSince = opts.cashbackSince ? new Date(opts.cashbackSince).getTime() : NaN;
 
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
@@ -153,6 +155,11 @@ function computeDailySummary(values, opts) {
     const item = { merchant: String(r[TX_COL.MERCHANT] || ''), bank: String(r[TX_COL.BANK] || ''), category: cat, amount: amt, type: type };
     // v1.1.104: the last ~2 months, for the month's progress (v1.1.128: calendar month) and the card payments
     if (key >= rewardsFrom && key <= dayKey) rewardRows.push(Object.assign({ day: key }, item));
+
+    // v1.1.149: by when the row was saved, not by its date — a statement arrives days after the credit
+    if (type === 'Cashback' && key >= rewardsFrom && new Date(r[TX_COL.TIMESTAMP]).getTime() >= creditsSince) {
+      credits.push({ day: key, bank: item.bank, amount: Math.abs(amt), statement: /:STMT:/.test(String(r[TX_COL.TX_REF] || '')) });
+    }
 
     if (spend && (s.firstKey === null || key < s.firstKey)) s.firstKey = key;
     // v1.1.80: money received toward a category (negative: a roommate's share, a split part) still reduces the month,
@@ -250,6 +257,7 @@ function computeDailySummary(values, opts) {
     s.cashbackEarned = back.earned;
     s.cashbackMissed = back.total;
   }
+  s.cashbackCredits = groupCashbackCredits(credits);   // v1.1.149
   s.prevMonthName = SUMMARY_MONTHS[(day.getMonth() + 11) % 12];
   // v1.1.101: the Promotions sheet — today's, and a promotion yesterday's purchase missed (one tip per merchant)
   const promo = promotionSummary(opts.promotions || [], normalizeDateForCompare(today), dayKey, s.items, opts.cards || []);
@@ -264,6 +272,22 @@ function computeDailySummary(values, opts) {
   // v1.1.106: a bank that published a new month's promotions, said once
   s.publications = publicationNotes(newlyPublished(opts.sharedBanks || {}, opts.publishedSeen || {}, todayKey), opts.promotions || [], opts.cards || []);
   return s;
+}
+
+/**
+ * v1.1.149: [{day, bank, amount, statement}] → one line per bank [{bank, amount, text}], the largest first. A statement can
+ * bring several (BANESCO credits each kind of purchase apart): their sum, and the days they were credited. Pure.
+ */
+function groupCashbackCredits(credits) {
+  const by = {};
+  credits.forEach(c => { (by[c.bank] = by[c.bank] || []).push(c); });
+  return Object.keys(by).map(bank => {
+    const list = by[bank], days = list.map(c => c.day).sort(), first = days[0], last = days[days.length - 1];
+    const on = key => { const d = keyToDate(key); return SUMMARY_MONTHS[d.getMonth()] + ' ' + d.getDate(); };
+    return { bank: bank, amount: list.reduce((sum, c) => sum + c.amount, 0),
+      text: 'credited ' + on(first) + (last !== first ? ' – ' + on(last) : '') + (list.length > 1 ? ' · ' + list.length + ' credits' : '') +
+        (list.some(c => c.statement) ? ' · from the card statement' : '') };
+  }).sort((a, b) => b.amount - a.amount);
 }
 
 /** Fixed rules → [{icon, text}]. */
@@ -645,7 +669,7 @@ function buildDailySummaryEmail(s, opts) {
       tone: s.projectedPct !== null && s.dayOfMonth >= 5 ? (s.projectedPct > 1 ? 'bad' : s.projectedPct > 0.85 ? 'warn' : null) : null });
     // v1.1.145: the month's cashback so far (the typical day is in the chip above); without cards, the typical day as before
     if (s.hasCards) {
-      tiles.push({ label: 'Cashback', value: summaryMoneyShort(s.cashbackEarned),
+      tiles.push({ label: 'Cashback (est.)', value: summaryMoneyShort(s.cashbackEarned),
         sub: s.cashbackMissed >= 50 ? '≈ ' + summaryMoneyShort(s.cashbackMissed) + ' missed' : 'this month so far', tone: s.cashbackEarned > 0 ? 'good' : null });
     } else {
       tiles.push({ label: 'Typical day', value: s.typicalDay !== null ? summaryMoneyShort(s.typicalDay) : '—',
@@ -662,9 +686,15 @@ function buildDailySummaryEmail(s, opts) {
     rows.push(ekSection('This month', inner));
     T.push('', 'This month so far: ' + summaryMoney(s.mtd) + (s.mtdPct !== null ? ' (' + summaryPct(s.mtdPct) + ' of net income)' : '') +
       (s.prevMonthAny ? ' · ' + prevSame + ': ' + summaryMoney(s.prevMtd) : ''));
-    if (s.hasCards) T.push('Cashback this month: ' + summaryMoney(s.cashbackEarned) + (s.cashbackMissed >= 50 ? ' (≈ ' + summaryMoney(s.cashbackMissed) + ' missed)' : ''));
+    if (s.hasCards) T.push('Cashback this month (estimated): ' + summaryMoney(s.cashbackEarned) + (s.cashbackMissed >= 50 ? ' (≈ ' + summaryMoney(s.cashbackMissed) + ' missed)' : ''));
     if (s.dayOfMonth >= 5) T.push('At this pace: ' + summaryMoney(s.projected) + (s.projectedPct !== null ? ' (' + summaryPct(s.projectedPct) + ' of net income)' : '') + ' by month-end');
     if (s.typicalDay === null) T.push('Typical day: not enough history yet (needs ' + SUMMARY_MIN_HISTORY_DAYS + ' days).');
+  }
+
+  // ---- v1.1.149: what a bank actually credited (the tile above is an estimate from your purchases)
+  if (sec.cashback && (s.cashbackCredits || []).length) {
+    rows.push(ekSection('Cashback credited', ekList(s.cashbackCredits.map(c => ({ title: c.bank, meta: c.text, right: summaryMoney(c.amount), rightTone: 'good' })))));
+    T.push('', 'Cashback credited:', ...s.cashbackCredits.map(c => '  • ' + c.bank + ' — ' + summaryMoney(c.amount) + ' — ' + c.text));
   }
 
   // ---- last 7 days + purchases
@@ -931,10 +961,22 @@ function summaryNotSentNotice(prev, now) {
       '(Extensions › Apps Script › Executions): its "⏱ summary" lines say which step took the time.' };
 }
 
+/**
+ * v1.1.149: when the last summary that WAS sent started — what was saved after it is news. Its start, not its end: a row
+ * saved while it was being built was not in it. A failed or cut-off summary carries the one before it (lastSent).
+ * v1.1.151: only a summary that could say it counts (`cashback` in its record, v1.1.151 on): after one from an older
+ * version, or with none, the last week — the cashback read before that older summary was never announced. Pure.
+ */
+const CASHBACK_FIRST_DAYS = 7;
+function lastSummarySentAt(prev, now) {
+  const at = prev && prev.cashback && (prev.sent ? prev.started : prev.lastSent);
+  return at && !isNaN(new Date(at).getTime()) ? at : new Date(now.getTime() - CASHBACK_FIRST_DAYS * 86400000).toISOString();
+}
+
 /** Builds and sends the email. Returns { to, subject }. */
 function deliverDailySummary(now) {
   const previous = readSummaryRun();   // v1.1.90: read before this one replaces it
-  const run = { started: new Date().toISOString(), step: '' };
+  const run = { started: new Date().toISOString(), step: '', cashback: true, lastSent: lastSummarySentAt(previous, new Date()) };   // v1.1.149: lastSent
   const lap = lapTimer('summary');
   const step = name => { run.step = name; recordSummaryRun(run); };
   try {
@@ -962,6 +1004,7 @@ function deliverDailySummary(now) {
       promotions: (() => { try { return allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); return []; } })(),   // v1.1.101-102
       sharedBanks: fetchSharedList().banks, publishedSeen: readPublishedSeen(),   // v1.1.106 (the list is fetched once)
       cardDues: readCardDues(),   // v1.1.104
+      cashbackSince: run.lastSent,   // v1.1.149
       ibkrToken: ibkrTokenWarning(now || new Date()),   // v1.1.89
       notSent: summaryNotSentNotice(previous, now || new Date())   // v1.1.90
     });
@@ -973,7 +1016,7 @@ function deliverDailySummary(now) {
     const to = config.notifyEmail || config.email;
     GmailApp.sendEmail(to, mail.subject, mail.text, { htmlBody: mail.html, name: 'Financial Tracker' });
     lap('send');
-    recordSummaryRun({ started: run.started, sent: new Date().toISOString() });
+    recordSummaryRun({ started: run.started, sent: new Date().toISOString(), cashback: true });
     rememberPublished(fetchSharedList().banks);   // v1.1.106: announced once — and the first time, only noted
     Logger.log('📬 Daily summary sent to ' + to + ' — ' + mail.subject);
     return { to: to, subject: mail.subject };

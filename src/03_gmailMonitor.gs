@@ -101,7 +101,9 @@ const BANK_PATTERNS = {
   BHD: {
     name: 'BHD',
     fromDomain: 'bhd.com.do',
-    searchQuery: 'from:Alertas@bhd.com.do',
+    // v1.1.150: the credit card statement (a PDF locked with the cédula) comes from another address, only that subject
+    searchQuery: 'from:Alertas@bhd.com.do OR (from:servicios@bhd.com.do subject:"Estado de cuenta de tu cuenta tarjeta de credito")',
+    statement: { subject: /Estado de cuenta de tu (?:cuenta )?tarjeta de cr[ée]dito/i, parse: parseBHDCardStatement },
     extractors: { consumo: extractBHDConsumoTransactions, transfer: extractBHDTransferTransactions },
     keywords: ['BHD', 'BANCO HOTELES DOMINICANA'],
     merchantPattern: /(?:en|en el)([^\n]{10,50})/i
@@ -2014,6 +2016,70 @@ function parseBDICardStatement(text) {
   if (payBy && closing) {
     out.due = { cut: out.cut, due: payBy[3] + '-' + payBy[2] + '-' + payBy[1], closing: num(closing[1]), minimum: minimum ? num(minimum[1]) : null };
   }
+  return out;
+}
+
+/**
+ * v1.1.150: BHD credit card statement (text of its PDF, locked with the cédula) → { cut, rows, entries, problems }, the same
+ * entries as QIK's. The first page has no labels in its text: after the line that ends with the cut and payment dates come
+ * four lines "<RD$> <US$>": previous balance, credits, debits, balance at the cut. A row is "dd/mm dd/mm [card's last 4]
+ * <concept> <amount>" (no year: the cut's, or the one before for a later month), and each currency ends with "** TOTAL
+ * TRANSACCIONES EN RD$ PESOS ** <debits> <credits>". One amount per row, in either column: a purchase has the card's last 4;
+ * a row without them is known by its concept — "PAGO …" the card payment, "AHORRO MI PAIS" the program's cashback, interest
+ * and charges → Bank fees & taxes — and an unknown one sends the statement to Unrecognized. The rows must match the total
+ * line, the first page and the balance chain, or nothing is taken. One sample, without rows in dollars. Pure.
+ */
+const BHD_CARD_ROW_RE = /^(\d{2})\/(\d{2}) \d{2}\/\d{2} (?:(\d{4}) )?(.+?) ([\d,]+\.\d{2})$/;
+const BHD_CARD_TOTAL_RE = /^\W*TOTAL TRANSACCIONES EN (RD|US)\$[^\d]*([\d,]+\.\d{2}) ([\d,]+\.\d{2})$/i;
+function parseBHDCardStatement(text) {
+  const lines = String(text || '').replace(/\u00a0/g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim());
+  const out = { holder: '', currency: 'DOP', cut: '', rows: [], incoming: [], entries: [], problems: [] };
+  const num = s => Number(String(s).replace(/,/g, '')), near = (a, b) => Math.abs(a - b) < 0.01;
+  const at = lines.findIndex(l => /\d{2}\/\d{2}\/\d{4} \d{2}\/\d{2}\/\d{4}$/.test(l));
+  const dates = at === -1 ? null : lines[at].match(/(\d{2})\/(\d{2})\/(\d{4}) (\d{2})\/(\d{2})\/(\d{4})$/);
+  const top = at === -1 ? [] : lines.slice(at + 1, at + 5).map(l => l.match(/^(-?[\d,]+\.\d{2}) (-?[\d,]+\.\d{2})$/));
+  if (!dates) out.problems.push('the statement\'s cut date was not found');
+  else if (top.length !== 4 || top.some(m => !m)) out.problems.push('the summary (balances, credits, debits) was not found');
+  if (out.problems.length) return out;
+  out.cut = dates[3] + '-' + dates[2] + '-' + dates[1];
+  const summary = {};
+  ['DOP', 'USD'].forEach((c, i) => { const v = top.map(m => num(m[i + 1])); summary[c] = { previous: v[0], credits: v[1], debits: v[2], closing: v[3] }; });
+  const kindOf = (card, d) => card ? 'purchase' : /^(?:SU )?(?:PAGO|ABONO)\b/i.test(d) ? 'payment' : /^AHORRO MI PA[IÍ]S\b|CASH\s?BACK/i.test(d) ? 'cashback' :
+    /^(?:INTER[EÉ]S(?:ES)?|CARGOS?|COMISI[OÓ]N(?:ES)?|MORA|SEGURO)\b/i.test(d) ? 'fee' : /^(?:DEVOLUCI[OÓ]N|REEMBOLSO|REVERSO)\b/i.test(d) ? 'refund' : '';
+  const sum = (rows, d) => +rows.filter(r => r.direction === d).reduce((s, r) => s + r.amount, 0).toFixed(2);
+  let pending = [];
+  lines.forEach(line => {
+    let m = line.match(BHD_CARD_ROW_RE);
+    if (m) {
+      const kind = kindOf(m[3], m[4]), year = Number(dates[3]) - (m[2] > dates[2] ? 1 : 0);
+      if (!kind) out.problems.push('a row of an unknown kind: "' + m[4] + '"');
+      pending.push({ day: year + '-' + m[2] + '-' + m[1], description: m[4].replace(/-[A-Z]{2}$/, ''), amount: num(m[5]), currency: '',
+        direction: kind === 'purchase' || kind === 'fee' ? 'debit' : 'credit', kind: kind });
+      return;
+    }
+    m = line.match(BHD_CARD_TOTAL_RE);
+    if (!m) return;
+    const currency = m[1].toUpperCase() === 'US' ? 'USD' : 'DOP', debits = sum(pending, 'debit'), credits = sum(pending, 'credit');
+    if (!near(debits, num(m[2])) || !near(credits, num(m[3]))) {
+      out.problems.push(currency + ' rows add up to ' + debits.toFixed(2) + ' in debits and ' + credits.toFixed(2) + ' in credits, the statement says ' + m[2] + ' and ' + m[3]);
+    }
+    pending.forEach(r => { r.currency = currency; out.rows.push(r); });
+    pending = [];
+  });
+  if (pending.length) out.problems.push(pending.length + ' row(s) without a total');
+  // a month without movements has no rows: right only when the first page says 0 too
+  Object.keys(summary).forEach(c => {
+    const s = summary[c], rows = out.rows.filter(r => r.currency === c), debits = sum(rows, 'debit'), credits = sum(rows, 'credit');
+    if (!near(debits, s.debits) || !near(credits, s.credits)) {
+      out.problems.push(c + ' rows add up to ' + debits.toFixed(2) + ' in debits and ' + credits.toFixed(2) + ' in credits, the first page says ' +
+        s.debits.toFixed(2) + ' and ' + s.credits.toFixed(2));
+    }
+    if (!near(s.previous + s.debits - s.credits, s.closing)) out.problems.push(c + ' balances do not follow: ' + s.previous.toFixed(2) + ' to ' + s.closing.toFixed(2));
+  });
+  if (out.problems.length) return out;
+  out.entries = cardStatementEntries(out.cut, out.rows, 'BHD cashback (statement)', true);
+  // the minimum payment is not told apart by the text (no labels): only the balance and its date
+  out.due = { cut: out.cut, due: dates[6] + '-' + dates[5] + '-' + dates[4], closing: summary.DOP.closing, minimum: null };
   return out;
 }
 

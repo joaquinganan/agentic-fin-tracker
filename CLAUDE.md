@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.148** (15 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.151** (16 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -23,12 +23,12 @@
 Un sistema en **Google Apps Script** pegado a una hoja de Google Sheets. Lee las alertas bancarias de Gmail (bancos
 dominicanos), registra cada consumo y transferencia en la hoja **Transactions**, categoriza, arma un **Dashboard**, y
 envía un resumen diario y otro mensual por correo. También lleva inversiones (órdenes y dividendos de HAPI desde sus
-correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas— y la cuenta de Popular) y tiene un panel **📘 Start here** que
+correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.148)
+## 2. Estado actual (v1.1.151)
 
-- **733 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **745 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -61,7 +61,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 |---|---|---|
 | LAFISE | Consumos (tres plantillas; "Voucher Digital por Consumo" solo HTML), pagos de tarjeta, transferencias enviadas (app "¡Transferencia exitosa!", solo HTML; "Aviso de transferencia en banco local" y, desde v1.1.148, "… entre cuentas propias", con la moneda antes del monto: los fallidos se descartan; a una cuenta propia, Exclude), recibidas (Pagos al Instante; "¡Nuevo depósito!", solo HTML), **estado de cuenta de la tarjeta en PDF** (dólares y pesos) | bancolafise.com, digital@ y bancanet@notificaciones.lafise.com, notificacioneslafisedo@lafise.com.do, PagosAlInstanteMT103@lafise.com, info@lafise.com.do (solo el estado de cuenta) |
 | BANESCO | Consumos, transferencias enviadas y recibidas (el correo no nombra al remitente; dos plantillas, la nueva desde `canalesdigitales@`), **estado de cuenta de ahorros en PDF** (créditos y débitos; el impuesto de 0.15 % en una fila por mes) y **de la tarjeta** (`cardStatement`) | notificaciones@banesco.com.do, estadodecuenta@banesco.com.do, canalesdigitales@banesco.com.do (solo asuntos con "transferencia") |
-| BHD | Consumos (tabla con varias filas; "Denegada- …" es rechazada), transferencias | bhd.com.do |
+| BHD | Consumos (tabla con varias filas; "Denegada- …" es rechazada), transferencias, **estado de la tarjeta en PDF** (con contraseña; "AHORRO MI PAIS" es el cashback) | Alertas@bhd.com.do, servicios@bhd.com.do (solo el estado de la tarjeta) |
 | POPULAR | Consumos (el comercio puede caer en la línea siguiente: el texto se corta a ~76 columnas), Código Cash, **estado de la cuenta corriente en PDF** (con contraseña) | notificaciones@popularenlinea.com, estados@popularenlinea.com (solo "Cuenta: XXXX-…") |
 | BDI | Consumos (solo filas APROBADA), transferencias interbancarias enviadas y recibidas, pago de tarjeta desde la cuenta, transferencia a otra cuenta BDI (a menudo un cambio de moneda), **estados de la tarjeta y de las cuentas en PDF** (con contraseña) | bdi.com.do |
 | SCOTIABANK | Autorizaciones con tarjeta, Pagos al Instante recibidos, transferencias enviadas (a cuentas propias: a la tarjeta, pago de tarjeta; a un préstamo, gasto; a otra cuenta, Exclude) | alertas@scotiabank.com |
@@ -310,7 +310,7 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   (tarjetas y topes; usan *object streams*, que `09_pdfText.gs` no lee) y usarlas en "Which card for what".
 - **Programas de tarjeta (v1.1.105):** una tarjeta nueva del catálogo con cashback necesita su entrada en `CARD_PROGRAMS`
   (y, si paga un tipo de gasto nuevo, una fila en `SPENDING_KINDS`): de ahí salen la tabla y los cálculos de los resúmenes.
-- **Pagos de tarjeta (v1.1.104):** el monto y la fecha salen del estado de BDI y BANESCO; LAFISE y QIK dan solo el día
+- **Pagos de tarjeta (v1.1.104):** el monto y la fecha salen del estado de BDI, BANESCO y BHD; LAFISE y QIK dan solo el día
   del Setup Wizard (su PDF separa etiquetas y valores). Al agregar un lector de estado de tarjeta, que devuelva `due`.
 - **Escala del ISR de 2027:** `DR_PAYROLL_PARAMS` (`01_main.gs`) solo tiene 2026. La Ley 30-26 cambia la escala desde
   2027 (exención hasta RD$480,000, un tramo nuevo de 27 %); mientras no haya entrada 2027, el modo automático usa la de
@@ -341,6 +341,8 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
 - **IBKR:** un dividendo con su retención y una venta reales (v1.1.80; hoy según la documentación).
 - **BDI, estado de la tarjeta:** uno con un pago, cashback o consumos en US$ (v1.1.97; el texto no dice en qué columna va
   cada monto: los créditos se reconocen por el concepto y, si no cuadra, va a Unrecognized).
+- **BHD, estado de la tarjeta (v1.1.150):** uno con filas en US$, intereses o cargos, o una devolución (los conceptos son supuestos; uno
+  desconocido va a Unrecognized), y cuál de los montos es el pago mínimo (el texto no trae etiquetas).
 - **Otros sin muestra:** bienvenida de BDI (hoy se filtra por palabras), consumos de Scotiabank en DOP, consumos con
   débito de Banreservas y otros recibos de su app, correos de BHD con varias transacciones agrupadas, consumos de BHD
   sin comercio y transferencias recibidas en Popular leídas como enviadas (ambos vistos en otro archivo, oct. 2026), un

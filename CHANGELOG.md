@@ -2,6 +2,37 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.151 (Dec 16, 2026) — cashback read just before the update is announced too
+- **Reported:** a LAFISE statement with cashback was read by the morning run, that morning's summary came from a version
+  without **Cashback credited**, and after the update the section left it out: it started from the last summary sent,
+  whichever version sent it. Now only a summary that could say it counts (its record is marked); otherwise the section
+  looks back a week. On the first summary after this update, cashback already announced by v1.1.149–150 can appear once more.
+- Tests: `tests/v251.test.js`; `tests/v249` adjusted to the marked record.
+
+### v1.1.150 (Dec 16, 2026) — BHD's credit card statement, with the cashback of Mi País
+- **Requested, with a real sample:** BHD emails the card's statement from another address (`servicios@bhd.com.do`), as a
+  PDF locked with the cédula, and the tracker didn't look for it. It is read now with the password saved in the Setup
+  Wizard (`parseBHDCardStatement`): purchases without an alert, the card payment, and "AHORRO MI PAIS", the program's
+  cashback, which the daily email then announces in **Cashback credited** (v1.1.149).
+- The PDF's text has no labels for its first page and one amount per row. A purchase is known by the card's last 4 digits
+  and the rest by their concept; a concept not known sends the statement to Unrecognized. Rows, the total line, the
+  first page and the balances must all agree, in both currencies, or nothing is taken.
+- **Card payments due** gets BHD's balance and date (not the minimum: the text doesn't say which amount it is).
+- Not seen yet: rows in dollars, interest or charges, a refund.
+- Tests: `tests/v250.test.js`, with a fixture of invented data.
+
+### v1.1.149 (Dec 16, 2026) — the daily email says when a bank credited cashback
+- **Requested:** know from the daily email that a bank paid cashback. Banks send no alert for it: the tracker learns of it
+  from the card's statement, days after the credit, so "credited yesterday" would almost never show anything. The new
+  section **Cashback credited** lists, per bank, the cashback rows *saved* since the last summary that was sent, with the
+  day the bank credited them. It only appears when there is something new.
+  - A summary that fails or is cut off doesn't lose it: the record of the run keeps when the last one was sent
+    (`lastSent`, `lastSummarySentAt`), and the next summary starts there.
+  - Cashback dated more than about two months back (a *Monitor by Date Range* over past months) is not announced.
+  - It is information only: cashback is still neither income nor less spending.
+- The month's tile is now **Cashback (est.)**: it is worked out from your purchases and each card's program, not what a bank paid.
+- Tests: `tests/v249.test.js`; `tests/v245` changed on purpose (the tile's name).
+
 ### v1.1.148 (Dec 15, 2026) — ignored emails stop counting as unread, LAFISE transfers between your own accounts, no alerts over small amounts
 - **Reported (a daily email):**
   - **"1 email couldn't be read (left unread in Gmail)"** with nothing open in Unrecognized. An email that can't be read

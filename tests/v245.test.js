@@ -53,9 +53,9 @@ test('"This month" against the month before at the same day; the cashback so far
   assert.equal(s.prevMtd, 7 * 600 + 6 * 1400, 'Nov 1–13');
   assert.equal(Math.round(s.cashbackEarned), Math.round((12000 + 1350) * 0.02));
   assert.match(mail.html, />Nov 1&#8211;13: RD\$13K</);
-  assert.match(mail.html, />Cashback<\/div>/);
+  assert.match(mail.html, />Cashback \(est\.\)<\/div>/);
   assert.doesNotMatch(mail.html, />Typical day<\/div>/);
-  assert.match(mail.text, /This month so far: RD\$13,350 \(13% of net income\) · Nov 1–13: RD\$12,600\nCashback this month: RD\$267/);
+  assert.match(mail.text, /This month so far: RD\$13,350 \(13% of net income\) · Nov 1–13: RD\$12,600\nCashback this month \(estimated\): RD\$267/);
 });
 
 test('without cards the third tile stays the typical day; without last month, the share of net income', () => {
