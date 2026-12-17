@@ -11,8 +11,12 @@ const START_HERE_STALE_BALANCE_DAYS = 45;
 const START_HERE_STALE_RUN_HOURS = 36;
 // the only functions the sidebar's buttons may call, and the only tabs it may open
 const START_HERE_ACTIONS = ['openSetupWizard', 'openDateRangeDialog', 'openValuationDialog', 'refreshInvestmentsNow', 'openSheetByName',
-  'openPortfolioPasteDialog', 'openIbkrDialog', 'sendDailySummaryNow'];   // v1.1.90: a summary not sent
-const START_HERE_SHEETS = ['Unrecognized', 'Transactions', 'Bank Transfers', 'Incoming Transfers', 'Investment Ledger', 'Holdings', 'Custom Rules', 'Dashboard'];
+  'openPortfolioPasteDialog', 'openIbkrDialog', 'sendDailySummaryNow', 'setDisplaySizeWide'];   // v1.1.90: a summary not sent; v1.1.161: the screen's size
+const START_HERE_SHEETS = ['Unrecognized', 'Transactions', 'Bank Transfers', 'Incoming Transfers', 'Investment Ledger', 'Holdings', 'Custom Rules', 'Dashboard',
+  'Promotions'];   // v1.1.161: its button did nothing — the tab wasn't on the list
+
+// v1.1.161: the banks whose statements come as a PDF locked with the cédula
+const START_HERE_LOCKED_PDF_BANKS = ['BDI', 'BHD', 'POPULAR'];
 
 function openStartHere() {
   SpreadsheetApp.getUi().showSidebar(HtmlService.createHtmlOutput(startHereHtml()).setTitle('📘 Start here'));
@@ -69,6 +73,19 @@ function startHereStatus(now) {
     add('Setup', 'monthlyEmail', 'Monthly summary email', ok ? 'done' : 'error',
       ok ? 'Sent on the 1st of every month.' : 'Turned on but not scheduled — save the Setup Wizard again.',
       ok ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
+  }
+
+  // v1.1.161: before the first locked statement arrives, not only after one fails (the 'pdfPassword' step below)
+  const lockedBanks = banks.filter(b => START_HERE_LOCKED_PDF_BANKS.indexOf(b) !== -1);
+  if (configured && (lockedBanks.length || pdfPassword())) {
+    add('Setup', 'pdfSaved', pdfPassword() ? 'Password for locked PDF statements' : 'Locked PDF statements: save their password', pdfPassword() ? 'done' : 'optional',
+      pdfPassword() ? 'Saved where only your Google account can read it. Change or delete it in the Setup Wizard (PDF Statements).'
+        : lockedBanks.join(', ') + ' (and AFP Popular and BHD Fondos) email PDF statements that open with your cédula. Type it once in the Setup Wizard ' +
+          '(PDF Statements) and they are read when they arrive.', pdfPassword() ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
+  }
+  if (configured && !displaySizeChosen()) {
+    add('Setup', 'display', 'A screen wider than 1920?', 'optional', 'The Dashboard and Holdings have a wider layout for 2K / 4K, with more in view. ' +
+      'Any other screen: choose FHD under Display size, in the 📊 Tracker menu, and this step goes away.', { label: 'Use 2K / 4K', fn: 'setDisplaySizeWide' });
   }
 
   // ---- Your data
@@ -210,12 +227,19 @@ function startHereStatus(now) {
         'reminded ' + IBKR_TOKEN_WARN_DAYS + ' days before.', { label: 'Connect IBKR', fn: 'openIbkrDialog' });
     }
   }
+  const connectIbkr = () => {   // v1.1.161
+    if (!isIbkrConnected()) add('Investments (optional)', 'ibkr', 'Interactive Brokers: not connected', 'optional',
+      'If you have an account there, its report is read with every daily update. The token it needs can only read reports.',
+      { label: 'Connect IBKR', fn: 'openIbkrDialog' });
+  };
   const ledger = ss.getSheetByName(INVESTMENT_LEDGER_SHEET);
   const values = ledger ? ledger.getDataRange().getValues() : [];
   if (!ledger || values.length < 2) {
     add('Investments (optional)', 'investments', 'Track your investments', 'optional',
-      'Broker orders and dividends are read from their emails (HAPI today). Start by pasting your positions from the broker\'s screen.',
+      'HAPI: orders and dividends are read from its emails; start by pasting your positions from its screen. AFP Popular and BHD Fondos: their ' +
+      'emailed statements are read by themselves. Any other fund or pension: 📊 Tracker › ➕ Add Balance or Deposit.',
       { label: 'Paste broker positions', fn: 'openPortfolioPasteDialog' });
+    connectIbkr();
   } else {
     const rows = values.slice(1).filter(r => String(r[LG.ACCOUNT] || '').trim());
     const accounts = [...new Set(rows.map(r => String(r[LG.ACCOUNT]).trim()))];
@@ -246,6 +270,21 @@ function startHereStatus(now) {
           : "It starts at the snapshot. To measure the year, add the account's value on its opening date (from the broker's statement) as a balance.",
         fromStart ? null : { label: 'Add a balance', fn: 'openValuationDialog' });
     });
+    connectIbkr();
+    // v1.1.161: a price that looks like a split (Holdings sets it aside until the Split row is there)
+    const splits = startHereSplitHints(ss);
+    if (splits.length) {
+      add('Investments (optional)', 'splitHint', splits.length + ' possible stock split(s)', 'warn', splits.slice(0, 5).join('; ') + '.',
+        open('Open the Investment Ledger', 'Investment Ledger'));
+    }
+    // v1.1.161: sales the year's realized P/L leaves out — nothing to fix, so never a warning
+    let noCost = 0;
+    try { noCost = computeHoldings(values, { year: day(now).slice(0, 4) }).totals.salesBeforeSnapshotYtd; } catch (error) { noCost = 0; }
+    if (noCost) {
+      add('Investments (optional)', 'salesNoCost', noCost + ' sale(s) this year with no known cost', 'optional',
+        'Made before the Snapshot, and nothing in the Investment Ledger says what they cost: Realized P/L leaves them out. Performance includes them if ' +
+        'it starts before them.');
+    }
     const undated = rows.filter(r => !r[LG.DATE] && r[LG.TYPE]).length;
     if (undated) {
       add('Investments (optional)', 'undated', undated + ' ledger row(s) without a date', 'error',
@@ -264,8 +303,13 @@ function startHereStatus(now) {
         .map(r => normalizeDateForCompare(r[LG.DATE])).sort().pop();
       if (!latest) return;
       const age = daysBetween(latest, day(now));
+      // v1.1.161: AFP Popular and BHD Fondos, whose emailed statements are read since v1.1.108
+      const byItself = rows.some(r => String(r[LG.ACCOUNT]).trim() === a && String(r[LG.SOURCE]) === 'statement');
+      const recent = byItself ? 'Read from its emailed statements.' : 'Recent enough. Add each new statement when it arrives.';
+      const old = byItself ? age + ' days ago — its statements are read when they arrive. Look for the last one in Unrecognized, or add the balance by hand.'
+        : age + ' days ago — add the latest statement.';
       add('Investments (optional)', 'balance-' + a, a + ': balance of ' + latest, age > START_HERE_STALE_BALANCE_DAYS ? 'warn' : 'done',
-        age > START_HERE_STALE_BALANCE_DAYS ? age + ' days ago — add the latest statement.' : 'Recent enough. Add each new statement when it arrives.',
+        age > START_HERE_STALE_BALANCE_DAYS ? old : recent,
         age > START_HERE_STALE_BALANCE_DAYS ? { label: 'Add a balance', fn: 'openValuationDialog' } : null);
     });
   }
@@ -274,6 +318,16 @@ function startHereStatus(now) {
   return { version: SCRIPT_VERSION, checkedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'),
     steps: steps, done: counted.filter(s => s.status === 'done').length, total: counted.length,
     problems: steps.filter(s => s.status === 'error').length };
+}
+
+/** v1.1.161: the positions whose Holdings price looks like a split, as the run's summary words them. */
+function startHereSplitHints(ss) {
+  try {
+    const sheet = ss.getSheetByName(HOLDINGS_SHEET);
+    if (!sheet || sheet.getLastRow() < 10 || sheet.getMaxColumns() < HC.sourceRaw) return [];
+    const rows = sheet.getRange(1, 1, sheet.getLastRow(), HC.sourceRaw).getValues();
+    return splitHintWarnings(rows.map(r => ({ ticker: r[HC.ticker - 1], account: r[HC.account - 1] })), rows.map(r => r[HC.sourceRaw - 1]));
+  } catch (error) { return []; }
 }
 
 function startHereHtml() {
@@ -337,6 +391,8 @@ function startHereHtml() {
     else if (a.fn === 'openSheetByName') run.openSheetByName(a.arg);
     else if (a.fn === 'openPortfolioPasteDialog') run.openPortfolioPasteDialog();
     else if (a.fn === 'openIbkrDialog') run.openIbkrDialog();
+    else if (a.fn === 'sendDailySummaryNow') run.sendDailySummaryNow();
+    else if (a.fn === 'setDisplaySizeWide') run.setDisplaySizeWide();
   }
   load();
 </script></body></html>`;

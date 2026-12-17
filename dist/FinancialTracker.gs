@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.156 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.163 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.156"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.163"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -48,23 +48,29 @@ function onOpen() {
   const ui = SpreadsheetApp.getUi();
   ui.createMenu("📊 Tracker")
     .addItem("📘 Start here", "openStartHere")   // v1.1.47
-    .addItem("🔧 Setup Wizard", "openSetupWizard")
+    .addSeparator()   // v1.1.161: in groups — emails and rows, sheets, investments, summary emails, settings. No submenus: the
+    // guides and every message give an option's path in this menu
     .addItem("🔄 Monitor Gmail Now", "runGmailMonitor")
     .addItem("📅 Monitor by Date Range", "openDateRangeDialog")
-    .addItem("📊 Dashboard", "openDashboard")
     .addItem("🔁 Recategorize Saved Transactions", "recategorizeAllTransactionsPrompt")
     .addItem("✂️ Split Transaction", "openSplitDialog")   // v1.1.80
+    .addSeparator()
+    .addItem("📊 Dashboard", "openDashboard")
     .addItem("🏷️ Promotions", "openPromotions")   // v1.1.101
-    .addItem("📬 Send Daily Summary Now", "sendDailySummaryNow")
-    .addItem("🗓️ Send Monthly Summary Now", "sendMonthlySummaryNow")
+    .addSeparator()
     .addItem("📈 Refresh Investments", "refreshInvestmentsNow")
     .addItem("➕ Add Balance or Deposit", "openValuationDialog")
     .addItem("📋 Paste Broker Positions", "openPortfolioPasteDialog")   // v1.1.48
     .addItem("🔗 Connect IBKR", "openIbkrDialog")   // v1.1.80
-    .addItem("🙈 Show / Hide Settings Tabs", "toggleSettingsTabs")
+    .addSeparator()
+    .addItem("📬 Send Daily Summary Now", "sendDailySummaryNow")
+    .addItem("🗓️ Send Monthly Summary Now", "sendMonthlySummaryNow")
+    .addSeparator()
+    .addItem("🔧 Setup Wizard", "openSetupWizard")
     .addSubMenu(ui.createMenu("🖥️ Display size")   // v1.1.124
       .addItem("FHD — 1920 wide", "setDisplaySizeFHD")
       .addItem("2K / 4K — 2560 wide", "setDisplaySizeWide"))
+    .addItem("🙈 Show / Hide Settings Tabs", "toggleSettingsTabs")
     .addItem("⚙️ View Config", "viewConfig")
     .addSeparator()
     .addItem("🗑️ Reset System", "resetSystem")
@@ -797,6 +803,10 @@ const DISPLAY_SIZE_PROPERTY = 'DISPLAY_SIZE';
 function displaySize() {
   try { return PropertiesService.getScriptProperties().getProperty(DISPLAY_SIZE_PROPERTY) === 'WIDE' ? 'WIDE' : 'FHD'; }
   catch (error) { return 'FHD'; }
+}
+/** v1.1.161: whether a size was ever chosen (📘 Start here asks until then). */
+function displaySizeChosen() {
+  try { return !!PropertiesService.getScriptProperties().getProperty(DISPLAY_SIZE_PROPERTY); } catch (error) { return true; }
 }
 function setDisplaySizeFHD() { setDisplaySize('FHD'); }
 function setDisplaySizeWide() { setDisplaySize('WIDE'); }
@@ -7257,8 +7267,10 @@ function buildOrRefreshDashboard() {
   const PACE = '$L$3';
   // v1.1.147 (reported: "Restaurants ▲80%" where the email said about +40%): a usual month is the average of the year's
   // OTHER months with spending — the month on show (half of it, while it runs) lowered it
+  // v1.1.163: over every other month with any spending, as the emails do — over the category's own months, a yearly trip was
+  // "usual" every month, and the categories' usual months added up to more than the average month
   const usualOf = range => `IFERROR((SUMIF(${range},">0")-MAX(0,INDEX(${range},1,${MONTH_NUM})))/` +
-    `(COUNTIF(${range},">0")-IF(INDEX(${range},1,${MONTH_NUM})>0,1,0)),0)`;
+    `(COUNTIF(${yr(Y.total)},">0")-IF(INDEX(${yr(Y.total)},1,${MONTH_NUM})>0,1,0)),0)`;
 
   // ---- 7-10 KPI cards: B · C · D:F · H · I:K
   const gt = Y.total;
@@ -7274,9 +7286,10 @@ function buildOrRefreshDashboard() {
         `"  ·  pace RD$"&TEXT(${PACE},"#,##0"),` +
         `IF(${MONTH_NUM}=1,"vs. previous month: n/a",IFERROR("vs. previous month: "&TEXT(INDEX(${yr(gt)},1,${MONTH_NUM})/INDEX(${yr(gt)},1,${MONTH_NUM}-1)-1,"▲ 0%;▼ 0%;= 0%"),"vs. previous month: —")))` },
     { c1: 4, c2: 6, label: '% OF INCOME SPENT', value: `=IFERROR($D$${R.total}/${NET_DOP},0)`, fmt: '0%',
-      // the spent part, then grey up to how much of the month has gone (under it) or orange past it (over it)
-      note: `=SPARKLINE({MIN(MAX($D$8,0),${ELAPSED}),MIN(ABS(MAX($D$8,0)-${ELAPSED}),1-MIN(MAX($D$8,0),${ELAPSED}))},{"charttype","bar";"max",1;` +
-        `"color1",IF($D$8<=${ELAPSED},"${T.good}","${T.accent}");"color2",IF($D$8<=${ELAPSED},"${T.mark}","${T.warn}")})`,
+      // v1.1.161 (reported: the bar stayed at one side): the spent part of the income, then grey up to all of it — the whole
+      // width. It ended at how much of the month has gone, which the line under it says. Orange when that line warns
+      note: `=SPARKLINE({MIN(MAX($D$8,0),1),1-MIN(MAX($D$8,0),1)},{"charttype","bar";"max",1;` +
+        `"color1",IF(IF(${ELAPSED}<1,$D$8<=${ELAPSED}+0.05,$D$8<=1),"${T.good}","${T.warn}");"color2","${T.usual}"})`,
       note2: `=IF(${ELAPSED}<1,"month "&TEXT(${ELAPSED},"0%")&" gone  ·  "&IF($D$8<=${ELAPSED}+0.05,"✓ on track","⚠ ahead of the month"),` +
         `IF($D$8<=1,"✓ within the income","⚠ over the income"))` },
     { c1: 8, c2: 8, label: 'REMAINING', value: `=${NET_DOP}-$D$${R.total}`, fmt: moneyFmt, note: 'Net income − spending this month' },
@@ -7304,7 +7317,7 @@ function buildOrRefreshDashboard() {
     const w = k.c2 - k.c1 + 1;
     const block = sheet.getRange(R.kpiLabel, k.c1, 4, w);
     if (w > 1) block.mergeAcross();   // never merge a single column
-    block.setBackground(T.panel).setHorizontalAlignment('left')
+    block.setBackground(T.panel).setHorizontalAlignment('center')   // v1.1.160 (requested): as the cards of Holdings
       .setBorder(null, true, null, true, null, null, T.page, border.SOLID_THICK);
     sheet.getRange(R.kpiLabel, k.c1, 1, w).setBorder(true, null, null, null, null, null, T.accent, border.SOLID_THICK);
     put(sheet.getRange(R.kpiLabel, k.c1), k.label);
@@ -10475,7 +10488,7 @@ const HC = {
 // their formulas from the start, and nothing writes in a merged card once Sheets has drawn it
 const HOLDINGS_LATE = { whereValue: 3, whereNote: 4, returnValue: 5, returnNote: 6 };
 const HOLDINGS_WIDTHS = { 1: 14, 2: 92, 3: 110, 4: 120, 5: 52, 6: 90, 7: 100, 8: 90, 9: 104, 10: 112, 11: 140, 12: 74, 13: 104, 14: 74, 15: 130, 16: 120, 17: 14 };
-const HOLDINGS_TEAL = '#0F5257';
+const HOLDINGS_TEAL = '#0F5257', HOLDINGS_CARD_TINT = '#EAF3F4';
 // v1.1.124: the wide layout (2K / 4K, 2560 wide; the mock approved): every column open, and the right panel in X:AC — past
 // the hidden helpers R:W, so on screen it sits right beside the positions. Other accounts (at the panel's top),
 // Performance and the value over time; "where it is" becomes a card.
@@ -10689,13 +10702,16 @@ function buildHoldingsSheet(h, prices) {
     kpis.push({ c: 28, w: 2, label: 'WHERE IT IS', value: late('whereValue', '—'), fmt: '@', note: late('whereNote', 'by account, after the refresh') });
   }
   sheet.setRowHeight(R.kpiLabel, 22); sheet.setRowHeight(R.kpiValue, 38); sheet.setRowHeight(R.kpiNote, 22);
-  // v1.1.155 (reported: a grey line inside the return card, L|M): a card draws only its left side — the next card or the grey
-  // margin closes it.
+  // v1.1.159 (reported: grey lines inside two cards, gone on reloading the tab, back as the prices change): the browser misplaces
+  // a merged card's side borders, so the cards have none. Their background tells them apart: white and a light teal in turns
+  const shade = {};
+  [c => c < HC.sourceRaw, c => c > HC.returnNum].forEach(side => kpis.map(k => k.c).filter(side).sort((a, b) => a - b)
+    .forEach((c, i) => { shade[c] = i % 2 ? HOLDINGS_CARD_TINT : T.panel; }));
   sheet.getRange(R.kpiLabel, 1, 3, HL.margin).setBorder(false, false, false, false, false, false);
   kpis.forEach(k => {
     const block = sheet.getRange(R.kpiLabel, k.c, 3, k.w);
     block.mergeAcross();
-    block.setBackground(T.panel).setHorizontalAlignment('left').setBorder(null, true, null, null, null, null, T.page, border.SOLID_THICK);
+    block.setBackground(shade[k.c]).setHorizontalAlignment('center');   // v1.1.157 (requested): centered
     sheet.getRange(R.kpiLabel, k.c, 1, k.w).setBorder(true, null, null, null, null, null, HOLDINGS_TEAL, border.SOLID_THICK);
     sheet.getRange(R.kpiLabel, k.c).setValue(k.label).setFontSize(8).setFontWeight('bold').setFontColor(T.muted);
     // v1.1.119 (reported: "US$12,345.6…" cut): whole dollars, 18 pt
@@ -12280,8 +12296,12 @@ const START_HERE_STALE_BALANCE_DAYS = 45;
 const START_HERE_STALE_RUN_HOURS = 36;
 // the only functions the sidebar's buttons may call, and the only tabs it may open
 const START_HERE_ACTIONS = ['openSetupWizard', 'openDateRangeDialog', 'openValuationDialog', 'refreshInvestmentsNow', 'openSheetByName',
-  'openPortfolioPasteDialog', 'openIbkrDialog', 'sendDailySummaryNow'];   // v1.1.90: a summary not sent
-const START_HERE_SHEETS = ['Unrecognized', 'Transactions', 'Bank Transfers', 'Incoming Transfers', 'Investment Ledger', 'Holdings', 'Custom Rules', 'Dashboard'];
+  'openPortfolioPasteDialog', 'openIbkrDialog', 'sendDailySummaryNow', 'setDisplaySizeWide'];   // v1.1.90: a summary not sent; v1.1.161: the screen's size
+const START_HERE_SHEETS = ['Unrecognized', 'Transactions', 'Bank Transfers', 'Incoming Transfers', 'Investment Ledger', 'Holdings', 'Custom Rules', 'Dashboard',
+  'Promotions'];   // v1.1.161: its button did nothing — the tab wasn't on the list
+
+// v1.1.161: the banks whose statements come as a PDF locked with the cédula
+const START_HERE_LOCKED_PDF_BANKS = ['BDI', 'BHD', 'POPULAR'];
 
 function openStartHere() {
   SpreadsheetApp.getUi().showSidebar(HtmlService.createHtmlOutput(startHereHtml()).setTitle('📘 Start here'));
@@ -12338,6 +12358,19 @@ function startHereStatus(now) {
     add('Setup', 'monthlyEmail', 'Monthly summary email', ok ? 'done' : 'error',
       ok ? 'Sent on the 1st of every month.' : 'Turned on but not scheduled — save the Setup Wizard again.',
       ok ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
+  }
+
+  // v1.1.161: before the first locked statement arrives, not only after one fails (the 'pdfPassword' step below)
+  const lockedBanks = banks.filter(b => START_HERE_LOCKED_PDF_BANKS.indexOf(b) !== -1);
+  if (configured && (lockedBanks.length || pdfPassword())) {
+    add('Setup', 'pdfSaved', pdfPassword() ? 'Password for locked PDF statements' : 'Locked PDF statements: save their password', pdfPassword() ? 'done' : 'optional',
+      pdfPassword() ? 'Saved where only your Google account can read it. Change or delete it in the Setup Wizard (PDF Statements).'
+        : lockedBanks.join(', ') + ' (and AFP Popular and BHD Fondos) email PDF statements that open with your cédula. Type it once in the Setup Wizard ' +
+          '(PDF Statements) and they are read when they arrive.', pdfPassword() ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
+  }
+  if (configured && !displaySizeChosen()) {
+    add('Setup', 'display', 'A screen wider than 1920?', 'optional', 'The Dashboard and Holdings have a wider layout for 2K / 4K, with more in view. ' +
+      'Any other screen: choose FHD under Display size, in the 📊 Tracker menu, and this step goes away.', { label: 'Use 2K / 4K', fn: 'setDisplaySizeWide' });
   }
 
   // ---- Your data
@@ -12479,12 +12512,19 @@ function startHereStatus(now) {
         'reminded ' + IBKR_TOKEN_WARN_DAYS + ' days before.', { label: 'Connect IBKR', fn: 'openIbkrDialog' });
     }
   }
+  const connectIbkr = () => {   // v1.1.161
+    if (!isIbkrConnected()) add('Investments (optional)', 'ibkr', 'Interactive Brokers: not connected', 'optional',
+      'If you have an account there, its report is read with every daily update. The token it needs can only read reports.',
+      { label: 'Connect IBKR', fn: 'openIbkrDialog' });
+  };
   const ledger = ss.getSheetByName(INVESTMENT_LEDGER_SHEET);
   const values = ledger ? ledger.getDataRange().getValues() : [];
   if (!ledger || values.length < 2) {
     add('Investments (optional)', 'investments', 'Track your investments', 'optional',
-      'Broker orders and dividends are read from their emails (HAPI today). Start by pasting your positions from the broker\'s screen.',
+      'HAPI: orders and dividends are read from its emails; start by pasting your positions from its screen. AFP Popular and BHD Fondos: their ' +
+      'emailed statements are read by themselves. Any other fund or pension: 📊 Tracker › ➕ Add Balance or Deposit.',
       { label: 'Paste broker positions', fn: 'openPortfolioPasteDialog' });
+    connectIbkr();
   } else {
     const rows = values.slice(1).filter(r => String(r[LG.ACCOUNT] || '').trim());
     const accounts = [...new Set(rows.map(r => String(r[LG.ACCOUNT]).trim()))];
@@ -12515,6 +12555,21 @@ function startHereStatus(now) {
           : "It starts at the snapshot. To measure the year, add the account's value on its opening date (from the broker's statement) as a balance.",
         fromStart ? null : { label: 'Add a balance', fn: 'openValuationDialog' });
     });
+    connectIbkr();
+    // v1.1.161: a price that looks like a split (Holdings sets it aside until the Split row is there)
+    const splits = startHereSplitHints(ss);
+    if (splits.length) {
+      add('Investments (optional)', 'splitHint', splits.length + ' possible stock split(s)', 'warn', splits.slice(0, 5).join('; ') + '.',
+        open('Open the Investment Ledger', 'Investment Ledger'));
+    }
+    // v1.1.161: sales the year's realized P/L leaves out — nothing to fix, so never a warning
+    let noCost = 0;
+    try { noCost = computeHoldings(values, { year: day(now).slice(0, 4) }).totals.salesBeforeSnapshotYtd; } catch (error) { noCost = 0; }
+    if (noCost) {
+      add('Investments (optional)', 'salesNoCost', noCost + ' sale(s) this year with no known cost', 'optional',
+        'Made before the Snapshot, and nothing in the Investment Ledger says what they cost: Realized P/L leaves them out. Performance includes them if ' +
+        'it starts before them.');
+    }
     const undated = rows.filter(r => !r[LG.DATE] && r[LG.TYPE]).length;
     if (undated) {
       add('Investments (optional)', 'undated', undated + ' ledger row(s) without a date', 'error',
@@ -12533,8 +12588,13 @@ function startHereStatus(now) {
         .map(r => normalizeDateForCompare(r[LG.DATE])).sort().pop();
       if (!latest) return;
       const age = daysBetween(latest, day(now));
+      // v1.1.161: AFP Popular and BHD Fondos, whose emailed statements are read since v1.1.108
+      const byItself = rows.some(r => String(r[LG.ACCOUNT]).trim() === a && String(r[LG.SOURCE]) === 'statement');
+      const recent = byItself ? 'Read from its emailed statements.' : 'Recent enough. Add each new statement when it arrives.';
+      const old = byItself ? age + ' days ago — its statements are read when they arrive. Look for the last one in Unrecognized, or add the balance by hand.'
+        : age + ' days ago — add the latest statement.';
       add('Investments (optional)', 'balance-' + a, a + ': balance of ' + latest, age > START_HERE_STALE_BALANCE_DAYS ? 'warn' : 'done',
-        age > START_HERE_STALE_BALANCE_DAYS ? age + ' days ago — add the latest statement.' : 'Recent enough. Add each new statement when it arrives.',
+        age > START_HERE_STALE_BALANCE_DAYS ? old : recent,
         age > START_HERE_STALE_BALANCE_DAYS ? { label: 'Add a balance', fn: 'openValuationDialog' } : null);
     });
   }
@@ -12543,6 +12603,16 @@ function startHereStatus(now) {
   return { version: SCRIPT_VERSION, checkedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'),
     steps: steps, done: counted.filter(s => s.status === 'done').length, total: counted.length,
     problems: steps.filter(s => s.status === 'error').length };
+}
+
+/** v1.1.161: the positions whose Holdings price looks like a split, as the run's summary words them. */
+function startHereSplitHints(ss) {
+  try {
+    const sheet = ss.getSheetByName(HOLDINGS_SHEET);
+    if (!sheet || sheet.getLastRow() < 10 || sheet.getMaxColumns() < HC.sourceRaw) return [];
+    const rows = sheet.getRange(1, 1, sheet.getLastRow(), HC.sourceRaw).getValues();
+    return splitHintWarnings(rows.map(r => ({ ticker: r[HC.ticker - 1], account: r[HC.account - 1] })), rows.map(r => r[HC.sourceRaw - 1]));
+  } catch (error) { return []; }
 }
 
 function startHereHtml() {
@@ -12606,6 +12676,8 @@ function startHereHtml() {
     else if (a.fn === 'openSheetByName') run.openSheetByName(a.arg);
     else if (a.fn === 'openPortfolioPasteDialog') run.openPortfolioPasteDialog();
     else if (a.fn === 'openIbkrDialog') run.openIbkrDialog();
+    else if (a.fn === 'sendDailySummaryNow') run.sendDailySummaryNow();
+    else if (a.fn === 'setDisplaySizeWide') run.setDisplaySizeWide();
   }
   load();
 </script></body></html>`;
@@ -13662,6 +13734,10 @@ function saveIbkrConnection(input) {
   const result = fetchIbkrFlexStatement(connection, {
     onWait: () => safeToast('Waiting for IBKR to prepare the report (up to 2 minutes)...', '🔗 IBKR', -1) });
   safeToast('Done.', '🔗 IBKR', 3);
+  // v1.1.162 (reported): 📘 Start here kept showing the read that failed with the old token
+  const last = ibkrLastRead();
+  if (!result.ok && !result.pending) recordIbkrRead(result, 0);
+  else if (last && !last.ok) props.deleteProperty(IBKR_LAST_READ_PROPERTY);
   if (!result.ok) {
     safeAlert((result.pending ? '⏳ IBKR connection saved: the token and the Query ID work.\n\n' + result.error
       : '⚠️ IBKR connection saved, but the test failed.\n\n' + result.error) + expiryLine);
@@ -13686,6 +13762,7 @@ function removeIbkrConnection() {
   props.deleteProperty(IBKR_QUERY_PROPERTY);
   props.deleteProperty(IBKR_PENDING_PROPERTY);
   props.deleteProperty(IBKR_TOKEN_EXPIRES_PROPERTY);   // v1.1.89
+  props.deleteProperty(IBKR_LAST_READ_PROPERTY);   // v1.1.162
   safeAlert('🔌 IBKR disconnected: the token and the Query ID were deleted from the script.\n' +
     'What was already read stays in the Investment Ledger. To revoke the token itself, do it in IBKR.');
   return true;

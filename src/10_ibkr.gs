@@ -643,6 +643,10 @@ function saveIbkrConnection(input) {
   const result = fetchIbkrFlexStatement(connection, {
     onWait: () => safeToast('Waiting for IBKR to prepare the report (up to 2 minutes)...', '🔗 IBKR', -1) });
   safeToast('Done.', '🔗 IBKR', 3);
+  // v1.1.162 (reported): 📘 Start here kept showing the read that failed with the old token
+  const last = ibkrLastRead();
+  if (!result.ok && !result.pending) recordIbkrRead(result, 0);
+  else if (last && !last.ok) props.deleteProperty(IBKR_LAST_READ_PROPERTY);
   if (!result.ok) {
     safeAlert((result.pending ? '⏳ IBKR connection saved: the token and the Query ID work.\n\n' + result.error
       : '⚠️ IBKR connection saved, but the test failed.\n\n' + result.error) + expiryLine);
@@ -667,6 +671,7 @@ function removeIbkrConnection() {
   props.deleteProperty(IBKR_QUERY_PROPERTY);
   props.deleteProperty(IBKR_PENDING_PROPERTY);
   props.deleteProperty(IBKR_TOKEN_EXPIRES_PROPERTY);   // v1.1.89
+  props.deleteProperty(IBKR_LAST_READ_PROPERTY);   // v1.1.162
   safeAlert('🔌 IBKR disconnected: the token and the Query ID were deleted from the script.\n' +
     'What was already read stays in the Investment Ledger. To revoke the token itself, do it in IBKR.');
   return true;

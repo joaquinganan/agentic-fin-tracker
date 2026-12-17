@@ -96,6 +96,12 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v218.test.js` | v1.1.118: the Dashboard builds over a Year tab left by a stopped run; no freeze cuts a merged cell (the mock refuses it, as Sheets does). |
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
 | `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
+| `v263.test.js` | v1.1.163: a category's usual month is over every other month with spending; the categories' add up to the TOTAL's. |
+| `v262.test.js` | v1.1.162: testing the IBKR connection updates what 📘 Start here says about it. |
+| `v261.test.js` | v1.1.161: every button of 📘 Start here runs; its new steps (locked PDFs, screen size, IBKR, splits, sales with no cost); the menu in groups; the bar of "% of income spent" fills its card. |
+| `v260.test.js` | v1.1.160: every line of the Dashboard's cards centered, at both sizes. |
+| `v259.test.js` | v1.1.159: Holdings' cards have no side borders; their background alternates. |
+| `v257.test.js` | v1.1.157: the three lines of every Holdings card centered, at both sizes. |
 | `v256.test.js` | v1.1.156: nothing is written in Holdings' cards after the prices (the return and "where it is" go to hidden cells the cards read); row 3 is grey without warnings. |
 | `v255.test.js` | v1.1.155: sales before the Snapshot count in the realized P/L, their cost worked back from it (purchases, splits; none to go by); Holdings' cards draw only their left side. |
 | `v254.test.js` | v1.1.154: the year's realized P/L in Holdings — a card at 2K / 4K, in Unrealized's note at FHD; sales before the Snapshot counted apart. |

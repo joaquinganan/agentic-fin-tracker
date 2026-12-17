@@ -48,7 +48,7 @@ test('only the year\'s sales; only the account\'s latest Snapshot', () => {
 // Reported (screenshot): a grey line inside "Return since start" (L|M, rows 5-6). It is the color and width of the cards'
 // own border, where the first column of a card merged over three ends. A card now draws only its left side: the next card,
 // or the grey margin, closes it.
-test('the cards: old borders removed from their rows just before, and no right border, at both sizes', () => {
+test('the cards: old borders removed from their rows just before, and no right border, at both sizes (no side border since v1.1.159)', () => {
   ['WIDE', 'FHD'].forEach(size => {
     const mock = makeServices({ ui: true }), h = load({ services: mock.services });
     h.ctx.PropertiesService.getScriptProperties().setProperty('DISPLAY_SIZE', size);
@@ -57,8 +57,7 @@ test('the cards: old borders removed from their rows just before, and no right b
     const cards = mock.ss.getSheetByName('Holdings').styles.filter(s => s.m === 'setBorder' && s.rect.r1 === 4);
     assert.deepEqual(Array.from(cards[0].args).slice(0, 6), [false, false, false, false, false, false], size);
     assert.ok(cards[0].rect.r2 === 6 && cards[0].rect.c1 === 1 && cards[0].rect.c2 >= (size === 'WIDE' ? 29 : 16));
-    const sides = cards.slice(1).filter(s => s.rect.r2 === 6);
-    assert.equal(sides.length, size === 'WIDE' ? 10 : 6);
-    sides.forEach(s => assert.deepEqual([s.args[1], s.args[3]], [true, null], size + ' C' + s.rect.c1));
+    // since v1.1.159 no side border at all (tests/v259.test.js)
+    assert.ok(cards.slice(1).every(s => !s.args[1] && !s.args[3]), size);
   });
 });

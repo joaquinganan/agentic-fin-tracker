@@ -43,7 +43,9 @@ here".
 ## 3. 📘 Start here: tu lista de pendientes
 
 **📊 Tracker › 📘 Start here** abre un panel al lado de la hoja con cada paso: configuración, actualización diaria,
-correos del año, correos que no se pudieron leer, transferencias sin categoría y, si llevas inversiones, sus pendientes.
+contraseña de los estados en PDF, tamaño de pantalla, correos del año, correos que no se pudieron leer, transferencias sin
+categoría y, si llevas inversiones, sus pendientes (posiciones, balances, conexión con IBKR, posibles splits). Los pasos con ○
+son opcionales y no cuentan como pendientes.
 
 Los pasos **se revisan solos contra tu hoja**: no se marcan a mano. Por eso también sirve para detectar problemas: si
 algo se rompe después (una corrida que dejó de programarse, un correo que no se pudo leer), vuelve a aparecer con un botón
@@ -89,6 +91,25 @@ que esas líneas no aparezcan: los correos ya leídos se saltan, así que cada v
 - **Unrecognized.** Los correos del banco que el tracker no pudo leer, con el motivo, un fragmento del correo y un enlace
   **Open** para abrirlo en Gmail. Si no te importa, pon su *Status* en **Ignore**. Si es un formato nuevo, ver la sección
   10.
+
+## 5b. El Dashboard, Year y Cards
+
+**📊 Tracker › 📊 Dashboard** abre el resumen principal:
+
+- **Las tarjetas de arriba:** ingreso neto; lo gastado (*Spent*), comparado con los mismos días del mes anterior y con su ritmo a
+  fin de mes; el **% del ingreso gastado**, cuya barra completa es todo tu ingreso (verde si vas bien, naranja si vas adelantado
+  al mes); lo que queda; y lo que falta por revisar.
+- **Where the money went:** cada categoría con su barra contra un **mes usual** tuyo: lo gastado en ella en los
+  otros meses del año, entre todos esos meses (un viaje al año pesa poco cada mes, y el mes en que ocurre sale en rojo).
+- **Your cards:** qué necesita cada tarjeta ahora (un mínimo, un tope, una promoción de hoy). **By bank** y **Not spending**:
+  gasto por banco, y lo que no es gasto (pagos de tarjeta, movimientos entre tus cuentas, inversiones).
+- **Month by month:** el gráfico del año. En FHD su tabla está plegada, y en ambos tamaños también las líneas de ingresos y
+  deducciones: se abren con el **+** del margen izquierdo.
+
+Dos hojas lo completan: **Year**, el año entero por categoría y mes como mapa de color, y **Cards**, con tus tarjetas, sus
+promociones del mes y **Which card for what** (qué tarjeta conviene para cada tipo de gasto).
+
+**Solo se escribe en las celdas amarillas:** el mes, el año y las tasas de cambio. Lo demás son fórmulas y se reconstruye.
 
 ## 6. Categorías
 
@@ -322,10 +343,13 @@ Tus datos, configuración y corridas programadas no se tocan.
 | **Una fila en rojo en Transactions** | El tracker no pudo leer el comercio de ese correo. Aparece también en Unrecognized. |
 | **Una fila en rojo en el Investment Ledger** | Le falta la fecha y no se está contando. Escríbela en la columna A. |
 | **Un saldo o una cifra no cuadra** | Abre **📘 Start here** y revisa sus advertencias. |
+| **Una línea o un color raro en la hoja** | Recarga la pestaña del navegador primero. Si desaparece, era solo el dibujo de la pantalla: tus datos están bien. |
+| **"Statement not read" en Unrecognized** | El PDF necesita tu cédula (Setup Wizard › PDF Statements), o no cuadró con sus propios totales: en ese caso no se guardó nada de él. |
 
-Otras opciones del menú:
+El menú está en grupos (v1.1.161): correos y movimientos; hojas; inversiones; resúmenes; configuración; y, aparte, Reset
+System. Otras opciones:
 
-- **📊 Tracker › 📊 Dashboard** abre el resumen principal. Arriba eliges el mes y el año: **Current month** y **Current
+- **📊 Tracker › 📊 Dashboard**: arriba eliges el mes y el año: **Current month** y **Current
   year** siguen el calendario (el 1 de enero pasa solo al año nuevo, v1.1.95); un año elegido de la lista se queda fijo
   hasta que lo cambies.
 - **📊 Tracker › 📬 Send Daily Summary Now** y **🗓️ Send Monthly Summary Now** envían los resúmenes en el momento, para
@@ -335,7 +359,7 @@ Otras opciones del menú:
 - **📊 Tracker › 🖥️ Display size** (v1.1.124): **FHD** (1920 de ancho, el de siempre) o **2K / 4K** (2560 de ancho; una
   pantalla 4K con la escala de Windows al 150 % tiene el mismo ancho, o usa el zoom de Sheets al 150 %). Holdings ancho
   muestra todas las columnas de las posiciones (costo promedio, costo y dividendos sin plegar) y, a su derecha, Other
-  accounts, Performance y el valor en el tiempo, con tres tarjetas más: efectivo, los movimientos del día y dónde está.
+  accounts, Performance y el valor en el tiempo, con cuatro tarjetas más: efectivo, la ganancia realizada, los movimientos del día y dónde está.
   El Dashboard ancho (v1.1.125) agrega un tercer panel: el gráfico de meses y su tabla, abierta, junto a las categorías
   y tus tarjetas; fijo vs. variable e ingresos y deducciones pasan a tarjetas (las líneas de ingresos siguen plegadas,
   debajo de los paneles). La elección es de la hoja (el diseño está en ella); al cambiarla se reconstruyen ambas.
@@ -355,14 +379,17 @@ Los correos de un banco que el tracker aún no sabe leer aparecen en **Unrecogni
    retiro…). Para el cashback de una tarjeta, agrega el **reglamento oficial** del programa.
 
 **Cambiar de tarjeta** (por ejemplo, de la Clásica a la Visa Gold de LAFISE) no requiere empezar de cero: abre el
-**Setup Wizard** (viene lleno con tu configuración), cambia la tarjeta en la fila del banco y guarda. El Dashboard se
-reconstruye con la tarjeta nueva (desde v1.1.116 con el diseño de la maqueta: el mapa del año en la pestaña **Year**), y la hoja **Cards** (desde v1.1.109) muestra tus tarjetas, sus promociones del mes y "Which card for what", con una columna por cada tarjeta tuya. En el Dashboard, "Your cards" dice qué necesita cada tarjeta ahora, e Ingresos y deducciones y el año completo se abren con el + del margen izquierdo.
+**Setup Wizard** (viene lleno con tu configuración), cambia la tarjeta en la fila del banco y guarda. El Dashboard y
+la hoja **Cards** se reconstruyen con la tarjeta nueva.
 
 Los `.eml` tienen tus datos: compártelos solo en privado, **nunca** en el repositorio público.
 
 ## 11. Privacidad
 
 - Tus datos quedan en tu hoja y tu cuenta de Google.
-- El tracker solo sale de Google para consultar **precios públicos de criptomonedas** en Coinbase, sin enviar ningún
-  dato tuyo.
+- El tracker se conecta fuera de Google solo para tres cosas, y en ninguna envía tus movimientos, montos ni correos:
+  - **Coinbase:** precios públicos de las criptomonedas que tengas (pide el precio por su símbolo).
+  - **GitHub:** descarga la lista pública de promociones de este repositorio.
+  - **Interactive Brokers,** solo si lo conectas: pide tu reporte con tu token, que solo puede leer reportes.
+- La **cédula** que abre los PDF se guarda en propiedades privadas de tu cuenta de Google; los PDF se abren dentro del script.
 - El código del repositorio no contiene datos personales de nadie.

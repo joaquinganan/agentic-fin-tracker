@@ -2016,8 +2016,10 @@ function buildOrRefreshDashboard() {
   const PACE = '$L$3';
   // v1.1.147 (reported: "Restaurants ▲80%" where the email said about +40%): a usual month is the average of the year's
   // OTHER months with spending — the month on show (half of it, while it runs) lowered it
+  // v1.1.163: over every other month with any spending, as the emails do — over the category's own months, a yearly trip was
+  // "usual" every month, and the categories' usual months added up to more than the average month
   const usualOf = range => `IFERROR((SUMIF(${range},">0")-MAX(0,INDEX(${range},1,${MONTH_NUM})))/` +
-    `(COUNTIF(${range},">0")-IF(INDEX(${range},1,${MONTH_NUM})>0,1,0)),0)`;
+    `(COUNTIF(${yr(Y.total)},">0")-IF(INDEX(${yr(Y.total)},1,${MONTH_NUM})>0,1,0)),0)`;
 
   // ---- 7-10 KPI cards: B · C · D:F · H · I:K
   const gt = Y.total;
@@ -2033,9 +2035,10 @@ function buildOrRefreshDashboard() {
         `"  ·  pace RD$"&TEXT(${PACE},"#,##0"),` +
         `IF(${MONTH_NUM}=1,"vs. previous month: n/a",IFERROR("vs. previous month: "&TEXT(INDEX(${yr(gt)},1,${MONTH_NUM})/INDEX(${yr(gt)},1,${MONTH_NUM}-1)-1,"▲ 0%;▼ 0%;= 0%"),"vs. previous month: —")))` },
     { c1: 4, c2: 6, label: '% OF INCOME SPENT', value: `=IFERROR($D$${R.total}/${NET_DOP},0)`, fmt: '0%',
-      // the spent part, then grey up to how much of the month has gone (under it) or orange past it (over it)
-      note: `=SPARKLINE({MIN(MAX($D$8,0),${ELAPSED}),MIN(ABS(MAX($D$8,0)-${ELAPSED}),1-MIN(MAX($D$8,0),${ELAPSED}))},{"charttype","bar";"max",1;` +
-        `"color1",IF($D$8<=${ELAPSED},"${T.good}","${T.accent}");"color2",IF($D$8<=${ELAPSED},"${T.mark}","${T.warn}")})`,
+      // v1.1.161 (reported: the bar stayed at one side): the spent part of the income, then grey up to all of it — the whole
+      // width. It ended at how much of the month has gone, which the line under it says. Orange when that line warns
+      note: `=SPARKLINE({MIN(MAX($D$8,0),1),1-MIN(MAX($D$8,0),1)},{"charttype","bar";"max",1;` +
+        `"color1",IF(IF(${ELAPSED}<1,$D$8<=${ELAPSED}+0.05,$D$8<=1),"${T.good}","${T.warn}");"color2","${T.usual}"})`,
       note2: `=IF(${ELAPSED}<1,"month "&TEXT(${ELAPSED},"0%")&" gone  ·  "&IF($D$8<=${ELAPSED}+0.05,"✓ on track","⚠ ahead of the month"),` +
         `IF($D$8<=1,"✓ within the income","⚠ over the income"))` },
     { c1: 8, c2: 8, label: 'REMAINING', value: `=${NET_DOP}-$D$${R.total}`, fmt: moneyFmt, note: 'Net income − spending this month' },
@@ -2063,7 +2066,7 @@ function buildOrRefreshDashboard() {
     const w = k.c2 - k.c1 + 1;
     const block = sheet.getRange(R.kpiLabel, k.c1, 4, w);
     if (w > 1) block.mergeAcross();   // never merge a single column
-    block.setBackground(T.panel).setHorizontalAlignment('left')
+    block.setBackground(T.panel).setHorizontalAlignment('center')   // v1.1.160 (requested): as the cards of Holdings
       .setBorder(null, true, null, true, null, null, T.page, border.SOLID_THICK);
     sheet.getRange(R.kpiLabel, k.c1, 1, w).setBorder(true, null, null, null, null, null, T.accent, border.SOLID_THICK);
     put(sheet.getRange(R.kpiLabel, k.c1), k.label);

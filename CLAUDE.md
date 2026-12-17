@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.156** (17 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.163** (17 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.156)
+## 2. Estado actual (v1.1.163)
 
-- **766 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **784 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -159,8 +159,9 @@ git push
   cada posición sale de `dashBand(wide)` (FHD: mes y año apilados en D:F, tasas en H:K; ancho: mes y año en H:K, tasas en U:X); las tasas siguen a Google (`RATE_GOOGLE`, fila 3 oculta) mientras `RATE_UPDATED` no tenga fecha. El Dashboard ancho (v1.1.125) deja izquierda B:F, centro H:K y los
   auxiliares M:R donde estaban, y pone el tercer panel (gráfico y tabla de meses, `MT`) en S:X; ahí la tabla de meses
   comparte filas con las categorías, así que no se pliega. La fila 3 oculta (v1.1.146): L el ritmo del mes en curso (el del correo),
-  M el promedio de los otros meses, N los fijos de un mes usual; mientras el mes corre, "vs. usual" compara con un mes usual a esta altura. Un mes usual es el promedio de los OTROS meses con
-  gasto (v1.1.147, `usualOf`): incluir el mes a medias lo bajaba. La hoja Cards (v1.1.138) pone en el ancho las promociones en Q:U,
+  M el promedio de los otros meses, N los fijos de un mes usual; mientras el mes corre, "vs. usual" compara con un mes usual a esta altura. Un mes usual es el promedio de los OTROS meses
+  (v1.1.147, `usualOf`: incluir el mes a medias lo bajaba), entre todos los que tienen algún gasto, no solo los de esa categoría
+  (v1.1.163: así suman lo mismo que el TOTAL, y los correos usan la misma regla). La hoja Cards (v1.1.138) pone en el ancho las promociones en Q:U,
   en las filas de "Which card for what" (todas de 32 px): no se ocultan sus filas vacías, se dejan en blanco; los términos de
   cada programa van al lado de su tarjeta en "Credit cards" (v1.1.139, `cardTermsLayout`, por producto). Un cambio de
   diseño se hace en los dos tamaños. **Ancho:** en
@@ -197,6 +198,8 @@ git push
   script del cliente quedan como `B` y `d` (la regex no falla, solo no hace nada); escribir `\\B`, `\\d` (v1.1.80, el
   separador de miles de ✂️ Split). Y al editar con un heredoc de Bash, las barras se pierden igual: usar la herramienta
   de edición.
+- **📘 Start here (v1.1.161):** una acción nueva va en tres sitios: `START_HERE_ACTIONS`, la función `act()` del panel y, si abre
+  una hoja, `START_HERE_SHEETS`. Dos botones estuvieron muertos, sin error, por faltar en uno (`tests/v261.test.js` los ejecuta).
 - **`TEXT()` con moneda:** en el formato, la D de `"RD$#,##0"` es el día de una fecha (`#VALUE!`). Escribir
   `"RD$"&TEXT(x,"#,##0")` (v1.1.112).
 - **Un gráfico no dibuja filas ni columnas ocultas** (ni las de un grupo plegado) salvo con
@@ -220,9 +223,9 @@ git push
   en celdas vacías y los bordes de las tarjetas del otro tamaño dentro de las tarjetas unidas de ahora (líneas grises).
   Toda hoja que se reconstruye llama a `clearSheetLeftovers` (bordes y notas); el simulador guarda notas y formatos como
   Sheets, y `tests/v232.test.js` busca bordes dentro de celdas unidas después de cambiar de tamaño.
-  Aun así salían líneas dentro de dos tarjetas, solo en las celdas que se volvían a escribir después de los precios (v1.1.156;
-  hipótesis: Sheets redibuja mal una celda unida con borde grueso al cambiarla sola). **No escribir en una celda unida con
-  borde después de dibujada:** la tarjeta lleva su fórmula desde el principio y el dato tardío va en W3:W6 (`HOLDINGS_LATE`).
+  Aun así salían líneas dentro de dos tarjetas al actualizar, y **desaparecían al recargar la pestaña** (v1.1.155–159): no están en
+  la hoja, las dibuja mal el navegador cuando los valores cambian en vivo, aun sin correr nada. Las tarjetas de Holdings **no llevan
+  bordes laterales**: se distinguen por el fondo, alternado. Ante una línea rara, primero recargar la pestaña.
 - **GOOGLEFINANCE** tarda en cargar después de escribir la fórmula; mientras carga, la fórmula cae al último precio
   conocido. Holdings espera hasta que "Price source" diga *live* (`waitForLivePrices`). Un precio en vivo a más de 50 % del
   último conocido se descarta; ese último es el más nuevo entre la última operación y Portfolio History

@@ -2,6 +2,53 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.163 (Dec 17, 2026) — a category's usual month counts the months without it
+- **Seen checking a Dashboard screenshot:** each category's usual month averaged only the months it had spending in. A trip once a year
+  was "usual" every month, the categories' usual months added up to more than the average month, and groups with
+  occasional categories looked better than they were. The daily and monthly emails already divided by every month with data.
+- **Fix:** `usualOf` divides by the year's other months with any spending. The categories' usual months now add up to the TOTAL's; a
+  category of every month doesn't change, and an occasional one shows ▲ in the month it happens.
+- Tests: `tests/v263.test.js`.
+
+### v1.1.162 (Dec 17, 2026) — Start here follows the IBKR connection's test
+- **Reported:** with IBKR's token renewed and tested well in Connect IBKR, 📘 Start here still said "the last read failed … the token
+  has expired", also after Check again. It shows the last read, and the test didn't touch it. A test that works now clears a failed
+  read (Start here offers to read the report), one that fails is recorded, and disconnecting forgets it.
+- Tests: `tests/v262.test.js`.
+
+### v1.1.161 (Dec 17, 2026) — 📘 Start here, the menu and the guides brought up to date
+- **Found reviewing Start here:** two of its buttons did nothing, with no error. "Send Daily Summary Now" (v1.1.90) was missing from
+  the sidebar's script, and "Open Promotions" (v1.1.101) from the list of tabs it may open.
+- **Start here, new steps:** the password of locked PDF statements, before one fails (with BDI, BHD or POPULAR); the 2K / 4K layout,
+  until a size is chosen; Interactive Brokers, while not connected; a possible stock split; this year's sales with no known cost.
+  The optional ones don't count as pending. A pension or fund read from its emailed statements no longer asks to type them.
+- **Requested:** the menu in groups, with separators: emails and movements, sheets, investments, summaries, settings, and Reset
+  System apart. No submenus, so the "📊 Tracker › …" paths in messages and guides still hold.
+- **Reported (screenshot):** the bar of "% of income spent" stayed at the left of its card: it ended at how much of the month has
+  gone. It is now the whole income, the spent part in green, or orange when the line under it warns.
+- **Guides and README:** what the script connects to outside Google was out of date (it said Coinbase only, or nothing): also
+  GitHub, for the promotions list, and Interactive Brokers if connected. The Spanish guide explains the Dashboard, Year and Cards;
+  the English one drops its old tests and open items sections.
+- Tests: `tests/v261.test.js`; `tests/v211` follows on purpose.
+
+### v1.1.160 (Dec 17, 2026) — the Dashboard's cards centered
+- **Requested:** the title, the figure and the notes of each card at the top of the Dashboard are centered, as the cards of
+  Holdings (v1.1.157), at FHD and at 2K / 4K. The panels below keep their alignment.
+- Tests: `tests/v260.test.js`.
+
+### v1.1.159 (Dec 17, 2026) — Holdings' cards without side borders
+- **Reported:** the grey lines inside "Return since start" and "Where it is" go away on reloading the tab and come back after a
+  while, without a refresh. The sheet is right: the browser misplaces the cards' side borders as the live values change. Neither
+  writing those cards earlier (v1.1.156) nor drawing the borders last (v1.1.158, never committed) could avoid it.
+- **Fix:** the cards have no side borders. Their background alternates, white and a light teal, to tell them apart; the teal line
+  on top stays.
+- Tests: `tests/v259.test.js`; `tests/v255` follows on purpose.
+
+### v1.1.157 (Dec 17, 2026) — Holdings' cards centered
+- **Requested:** the title, the figure and the note of each card at the top of Holdings are centered, the three together, at
+  FHD and at 2K / 4K. The tables below keep their alignment.
+- Tests: `tests/v257.test.js`.
+
 ### v1.1.156 (Dec 17, 2026) — nothing is written in Holdings' cards once they are drawn
 - **Reported (two screenshots):** the grey line inside "Return since start" (L|M) came back after v1.1.155, and there was one
   inside "Where it is" (AB|AC), only in rows 5-6. Those four were the only card cells written again after the wait for
@@ -10,7 +57,6 @@ Every release, newest first. Each entry says what was wrong, how it was found an
 - **Fix:** both cards have their formulas from the start and read hidden cells (W3:W6); the return and "where it is" are written
   there at the end.
 - Row 3, between the band and the cards, was white when there were no warnings; it is the page's grey.
-- Both cards seen clean in the real sheet after the update.
 - Tests: `tests/v256.test.js`; `tests/v134` and `tests/v224` follow on purpose.
 
 ### v1.1.155 (Dec 17, 2026) — realized P/L counts the sales before the Snapshot; no line inside the return card

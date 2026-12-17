@@ -199,7 +199,9 @@ Adding a real email as a new fixture, and the manual checks a mock can't cover, 
 
 The code contains no personal data: the Setup Wizard suggests the email of the Google account that opens it, and
 every other default is empty. Test fixtures are anonymized: names, card and account numbers, and confirmation
-numbers were replaced. Summary emails are sent from the user's own Gmail. Nothing leaves Google's services.
+numbers were replaced. Summary emails are sent from the user's own Gmail. Your transactions, amounts and
+emails never leave Google. The script connects outside it for three things only: public crypto prices (Coinbase), this repository's
+public list of promotions (GitHub) and, only if you connect it, your own Interactive Brokers report.
 
 ## License
 

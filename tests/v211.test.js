@@ -78,7 +78,7 @@ test('KPIs in the mock\'s order; SPENT against the same days of the month before
   assert.ok(spent.includes('"  ·  pace RD$"&TEXT('), spent);
   assert.match(String(dash.getRange(3, 6).getValue()), /Transactions!\$A:\$A,">="&\$D\$3,Transactions!\$A:\$A,"<"&\(\$D\$3\+DAY\(TODAY\(\)\)\)/);
   assert.match(String(dash.getRange(3, 7).getValue()), /">="&EDATE\(\$D\$3,-1\)/);
-  assert.match(String(dash.getRange(9, 4).getValue()), /^=SPARKLINE\(\{MIN\(MAX\(\$D\$8,0\),\$H\$3\)/, 'the % against the month gone');
+  assert.match(String(dash.getRange(9, 4).getValue()), /^=SPARKLINE\(\{MIN\(MAX\(\$D\$8,0\),1\),.*\$H\$3\+0\.05/, 'the % of the whole income, its color against the month gone (since v1.1.161)');
   assert.match(String(dash.getRange(10, 4).getValue()), /"month "&TEXT\(\$H\$3,"0%"\)&" gone/);
   assert.match(String(dash.getRange(9, 9).getValue()), /COUNTIF\(Unrecognized!\$G:\$G,"New"\)&" emails not read"/);
   assert.ok(dash.cfRules.some(x => x.whenNumberLessThan === 0 && x.ranges[0].getColumn() === 8), 'REMAINING red below 0');

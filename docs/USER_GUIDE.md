@@ -29,8 +29,9 @@ then add `FinancialTracker.gs` as above. Don't keep both: the same code twice st
 ### 📘 Start here — a checklist that checks itself
 
 **📊 Tracker › 📘 Start here** opens a panel beside the sheet with every step: settings, the daily update, reading this
-year's emails, emails waiting in Unrecognized, transfers without a category and, if you track investments, your
-positions, where each account's return starts and balances to update. Every step is checked against the sheet — nothing
+year's emails, emails waiting in Unrecognized, the password of locked PDF statements, the size of your screen, transfers without a category
+and, if you track investments, your positions, where each account's return starts, balances to update, the connection to IBKR
+and possible splits. Steps marked ○ are optional and don't count as pending. Every step is checked against the sheet — nothing
 to tick by hand — so it is also the health check: when something breaks later, it shows up there again with a button
 for what to do. Open it after the Setup Wizard, and whenever something looks off.
 
@@ -135,6 +136,8 @@ and the email filters.
 
 ## 🔍 MENU (📊 Tracker)
 
+In groups since v1.1.161: emails and movements; sheets; investments; summaries; settings; and Reset System apart.
+
 - **🔧 Setup Wizard** — opens pre-filled with your current values; validates before saving.
 - **🔄 Monitor Gmail Now** — same as the 6 AM run: from the 1st of *yesterday's* month
   through today, both included.
@@ -179,24 +182,10 @@ Only one run can happen at a time; a second one is refused with a message.
 
 ---
 
-## 🧪 TESTS (v1.1.19)
-
-`tests/` runs the real `.gs` files in Node, in one shared scope like Apps Script, against
-anonymized copies of real bank emails plus a strict Sheets/Gmail mock (unknown API methods
-and out-of-bounds writes throw). Requires Node 18+:
-
-```
-node --test tests/*.test.js
-```
-
-Every new real email sample should become a fixture in `tests/fixtures/` (see
-`tests/README.md`). `GS_ROOT=/path/to/other/copy node --test tests/*.test.js` runs the same
-suite against another copy of the code.
-
----
-
 ## 🚨 TROUBLESHOOTING
 
+- **An odd line or color in a sheet:** reload the browser tab first. If it goes away it was only the screen's drawing; your
+  data is fine.
 - **Check the version first:** every run logs `SCRIPT_VERSION` (View → Executions). If it's
   not the latest, the fix you're testing isn't deployed.
 - **A row still shows an old problem after an update:** saved rows aren't re-parsed. Delete
@@ -209,14 +198,13 @@ suite against another copy of the code.
 
 ---
 
-## 📝 OPEN ITEMS
+## 🔒 Privacy
 
-- A real **bundled multi-transaction BHD transfer** .eml (the "no Beneficiario" fallback is still inferred).
-- A real **LAFISE transfer** .eml (current extractor is a stopgap).
-- A real **cashback** email (IsCashback has never been YES on real data).
-- A real **multi-row BHD email with a declined row** (M1 is covered by a synthetic fixture only).
-- Exchange rates follow Google until you edit one (v1.1.129); a bank's rate differs a little from Google's.
-- A shared setup for a friend's banks (multi-user).
+Your data stays in your spreadsheet and your Google account. The tracker connects outside Google for three things only, and
+none of them is sent your transactions, amounts or emails: **Coinbase** (public prices of the crypto you hold, asked by symbol),
+**GitHub** (it downloads this repository's public list of promotions) and, only if you connect it, **Interactive Brokers** (your
+report, with a token that can only read reports). The password of your PDF statements is kept in your Google account's private
+properties, and the PDFs are opened inside the script.
 
 ---
 

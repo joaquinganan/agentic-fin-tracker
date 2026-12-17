@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.156"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.163"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -35,23 +35,29 @@ function onOpen() {
   const ui = SpreadsheetApp.getUi();
   ui.createMenu("📊 Tracker")
     .addItem("📘 Start here", "openStartHere")   // v1.1.47
-    .addItem("🔧 Setup Wizard", "openSetupWizard")
+    .addSeparator()   // v1.1.161: in groups — emails and rows, sheets, investments, summary emails, settings. No submenus: the
+    // guides and every message give an option's path in this menu
     .addItem("🔄 Monitor Gmail Now", "runGmailMonitor")
     .addItem("📅 Monitor by Date Range", "openDateRangeDialog")
-    .addItem("📊 Dashboard", "openDashboard")
     .addItem("🔁 Recategorize Saved Transactions", "recategorizeAllTransactionsPrompt")
     .addItem("✂️ Split Transaction", "openSplitDialog")   // v1.1.80
+    .addSeparator()
+    .addItem("📊 Dashboard", "openDashboard")
     .addItem("🏷️ Promotions", "openPromotions")   // v1.1.101
-    .addItem("📬 Send Daily Summary Now", "sendDailySummaryNow")
-    .addItem("🗓️ Send Monthly Summary Now", "sendMonthlySummaryNow")
+    .addSeparator()
     .addItem("📈 Refresh Investments", "refreshInvestmentsNow")
     .addItem("➕ Add Balance or Deposit", "openValuationDialog")
     .addItem("📋 Paste Broker Positions", "openPortfolioPasteDialog")   // v1.1.48
     .addItem("🔗 Connect IBKR", "openIbkrDialog")   // v1.1.80
-    .addItem("🙈 Show / Hide Settings Tabs", "toggleSettingsTabs")
+    .addSeparator()
+    .addItem("📬 Send Daily Summary Now", "sendDailySummaryNow")
+    .addItem("🗓️ Send Monthly Summary Now", "sendMonthlySummaryNow")
+    .addSeparator()
+    .addItem("🔧 Setup Wizard", "openSetupWizard")
     .addSubMenu(ui.createMenu("🖥️ Display size")   // v1.1.124
       .addItem("FHD — 1920 wide", "setDisplaySizeFHD")
       .addItem("2K / 4K — 2560 wide", "setDisplaySizeWide"))
+    .addItem("🙈 Show / Hide Settings Tabs", "toggleSettingsTabs")
     .addItem("⚙️ View Config", "viewConfig")
     .addSeparator()
     .addItem("🗑️ Reset System", "resetSystem")
@@ -784,6 +790,10 @@ const DISPLAY_SIZE_PROPERTY = 'DISPLAY_SIZE';
 function displaySize() {
   try { return PropertiesService.getScriptProperties().getProperty(DISPLAY_SIZE_PROPERTY) === 'WIDE' ? 'WIDE' : 'FHD'; }
   catch (error) { return 'FHD'; }
+}
+/** v1.1.161: whether a size was ever chosen (📘 Start here asks until then). */
+function displaySizeChosen() {
+  try { return !!PropertiesService.getScriptProperties().getProperty(DISPLAY_SIZE_PROPERTY); } catch (error) { return true; }
 }
 function setDisplaySizeFHD() { setDisplaySize('FHD'); }
 function setDisplaySizeWide() { setDisplaySize('WIDE'); }

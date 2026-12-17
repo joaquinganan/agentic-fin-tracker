@@ -684,7 +684,7 @@ const HC = {
 // their formulas from the start, and nothing writes in a merged card once Sheets has drawn it
 const HOLDINGS_LATE = { whereValue: 3, whereNote: 4, returnValue: 5, returnNote: 6 };
 const HOLDINGS_WIDTHS = { 1: 14, 2: 92, 3: 110, 4: 120, 5: 52, 6: 90, 7: 100, 8: 90, 9: 104, 10: 112, 11: 140, 12: 74, 13: 104, 14: 74, 15: 130, 16: 120, 17: 14 };
-const HOLDINGS_TEAL = '#0F5257';
+const HOLDINGS_TEAL = '#0F5257', HOLDINGS_CARD_TINT = '#EAF3F4';
 // v1.1.124: the wide layout (2K / 4K, 2560 wide; the mock approved): every column open, and the right panel in X:AC — past
 // the hidden helpers R:W, so on screen it sits right beside the positions. Other accounts (at the panel's top),
 // Performance and the value over time; "where it is" becomes a card.
@@ -898,13 +898,16 @@ function buildHoldingsSheet(h, prices) {
     kpis.push({ c: 28, w: 2, label: 'WHERE IT IS', value: late('whereValue', '—'), fmt: '@', note: late('whereNote', 'by account, after the refresh') });
   }
   sheet.setRowHeight(R.kpiLabel, 22); sheet.setRowHeight(R.kpiValue, 38); sheet.setRowHeight(R.kpiNote, 22);
-  // v1.1.155 (reported: a grey line inside the return card, L|M): a card draws only its left side — the next card or the grey
-  // margin closes it.
+  // v1.1.159 (reported: grey lines inside two cards, gone on reloading the tab, back as the prices change): the browser misplaces
+  // a merged card's side borders, so the cards have none. Their background tells them apart: white and a light teal in turns
+  const shade = {};
+  [c => c < HC.sourceRaw, c => c > HC.returnNum].forEach(side => kpis.map(k => k.c).filter(side).sort((a, b) => a - b)
+    .forEach((c, i) => { shade[c] = i % 2 ? HOLDINGS_CARD_TINT : T.panel; }));
   sheet.getRange(R.kpiLabel, 1, 3, HL.margin).setBorder(false, false, false, false, false, false);
   kpis.forEach(k => {
     const block = sheet.getRange(R.kpiLabel, k.c, 3, k.w);
     block.mergeAcross();
-    block.setBackground(T.panel).setHorizontalAlignment('left').setBorder(null, true, null, null, null, null, T.page, border.SOLID_THICK);
+    block.setBackground(shade[k.c]).setHorizontalAlignment('center');   // v1.1.157 (requested): centered
     sheet.getRange(R.kpiLabel, k.c, 1, k.w).setBorder(true, null, null, null, null, null, HOLDINGS_TEAL, border.SOLID_THICK);
     sheet.getRange(R.kpiLabel, k.c).setValue(k.label).setFontSize(8).setFontWeight('bold').setFontColor(T.muted);
     // v1.1.119 (reported: "US$12,345.6…" cut): whole dollars, 18 pt
