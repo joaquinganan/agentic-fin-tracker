@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.163** (17 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.166** (17 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.163)
+## 2. Estado actual (v1.1.166)
 
-- **784 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **796 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -151,10 +151,13 @@ git push
   El texto del origen del precio ("live", "last known — possible 3-for-1 split") vive oculto en `HC.sourceRaw`: lo leen
   la espera de precios y el aviso de splits; la columna visible le agrega ✓ / ⚠. Portfolio History lee el valor de
   `HC.value`; T guarda el changepct oculto. Las pruebas leen las columnas por nombre (`tests/holdings_rows.js`).
+- **Cuentas de ahorro (v1.1.165):** Kind *Savings* en Investment Accounts. Su saldo es una fila Valuation del ledger, pero `computeHoldings` la
+  aparta (`opts.savings` → `h.savings`): no entra en totales, rendimientos, aportes, efectivo ni Portfolio History. Quien lea las Valuation
+  por su cuenta debe apartarlas también. BDI las llena desde el estado (`parsed.savings`); otro banco, devolviendo lo mismo.
 - **Dos tamaños (v1.1.124):** 📊 Tracker › 🖥️ Display size, FHD o 2K / 4K (`displaySize()`, en las propiedades del script:
   el Setup Wizard reescribe Configuration). Holdings arma ambos desde `holdingsLayout()`; el ancho pone su panel derecho
   en X:AC, después de los auxiliares ocultos R:W. **Ninguna celda unida puede cruzar R:W** (los datos del gráfico van en
-  U:V desde la fila 1 hacia abajo) y Other accounts comparte filas con las posiciones (su fecha oculta va en W, no en R).
+  U:V desde la fila 1 hacia abajo) y Accounts (antes Other accounts) comparte filas con las posiciones (su fecha oculta va en W, no en R).
   Pasada la Z, las letras salen de `columnLetter()`. La banda (v1.1.130): mes y año al centro, las tasas al extremo derecho;
   cada posición sale de `dashBand(wide)` (FHD: mes y año apilados en D:F, tasas en H:K; ancho: mes y año en H:K, tasas en U:X); las tasas siguen a Google (`RATE_GOOGLE`, fila 3 oculta) mientras `RATE_UPDATED` no tenga fecha. El Dashboard ancho (v1.1.125) deja izquierda B:F, centro H:K y los
   auxiliares M:R donde estaban, y pone el tercer panel (gráfico y tabla de meses, `MT`) en S:X; ahí la tabla de meses

@@ -13,7 +13,7 @@ const START_HERE_STALE_RUN_HOURS = 36;
 const START_HERE_ACTIONS = ['openSetupWizard', 'openDateRangeDialog', 'openValuationDialog', 'refreshInvestmentsNow', 'openSheetByName',
   'openPortfolioPasteDialog', 'openIbkrDialog', 'sendDailySummaryNow', 'setDisplaySizeWide'];   // v1.1.90: a summary not sent; v1.1.161: the screen's size
 const START_HERE_SHEETS = ['Unrecognized', 'Transactions', 'Bank Transfers', 'Incoming Transfers', 'Investment Ledger', 'Holdings', 'Custom Rules', 'Dashboard',
-  'Promotions'];   // v1.1.161: its button did nothing — the tab wasn't on the list
+  'Promotions', 'Investment Accounts'];   // v1.1.161: its button did nothing — the tab wasn't on the list
 
 // v1.1.161: the banks whose statements come as a PDF locked with the cédula
 const START_HERE_LOCKED_PDF_BANKS = ['BDI', 'BHD', 'POPULAR'];
@@ -284,6 +284,26 @@ function startHereStatus(now) {
       add('Investments (optional)', 'salesNoCost', noCost + ' sale(s) this year with no known cost', 'optional',
         'Made before the Snapshot, and nothing in the Investment Ledger says what they cost: Realized P/L leaves them out. Performance includes them if ' +
         'it starts before them.');
+    }
+    // v1.1.165: the savings accounts' minimum — asked for once, and a balance under it
+    const savings = savingsAccounts();
+    if (savings.length) {
+      let usd = 0;
+      try { usd = readDashboardRates(ss).USD; } catch (error) { usd = 0; }
+      const last = computeHoldings(values, { year: day(now).slice(0, 4), savings: savings.map(a => a.account) }).savings;
+      if (last.length && !savings.some(a => a.minimum > 0)) {
+        add('Investments (optional)', 'savingsMinimum', 'Savings: the minimum you want to keep', 'optional',
+          'Type it in US$ in the last column of Investment Accounts, for each savings account: Holdings shows whether the balance is under it, and this list warns you.',
+          open('Open Investment Accounts', INVESTMENT_ACCOUNTS_SHEET));
+      }
+      last.forEach(v => {
+        const min = (savings.filter(a => a.account.toLowerCase() === v.account.toLowerCase())[0] || {}).minimum || 0;
+        const value = v.currency === 'DOP' ? (usd > 0 ? v.value / usd : 0) : v.value;
+        if (!(min > 0) || (v.currency === 'DOP' && !(usd > 0)) || value >= min - 0.5) return;
+        add('Investments (optional)', 'savings-' + v.account, v.account + ': US$' + Math.round(min - value).toLocaleString('en-US') + ' under your minimum', 'warn',
+          'Its balance of ' + v.day + ' is US$' + Math.round(value).toLocaleString('en-US') + (v.currency === 'DOP' ? " at the Dashboard's rate" : '') + '; you keep US$' +
+          Math.round(min).toLocaleString('en-US') + '. It is checked again with the next statement.', open('Open Holdings', 'Holdings'));
+      });
     }
     const undated = rows.filter(r => !r[LG.DATE] && r[LG.TYPE]).length;
     if (undated) {

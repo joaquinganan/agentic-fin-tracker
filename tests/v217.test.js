@@ -48,7 +48,7 @@ test('below the positions, side by side: Other accounts and "Where it is" at the
   const { h, mock } = book();
   h.ctx.refreshHoldings();
   const sheet = mock.ss.getSheetByName('Holdings'), cells = cellsOf(sheet);
-  const other = cells.find(x => x.v === '🏦  Other accounts'), perf = cells.find(x => x.v === '📐  Performance');
+  const other = cells.find(x => x.v === '🏦  Accounts'), perf = cells.find(x => x.v === '📐  Performance');
   const where = cells.find(x => x.v === 'Where it is'), value = cells.find(x => x.v === 'Value over time');
   assert.deepEqual([other.c, perf.c, where.c, value.c], [2, 11, 2, 11]);
   assert.equal(other.r, perf.r, 'on the same row');

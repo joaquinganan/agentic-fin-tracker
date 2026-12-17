@@ -60,14 +60,14 @@ test('wide: every column open, the right panel in X:AC past the hidden helpers, 
   assert.ok(sheet.getMaxColumns() >= 30);
   assert.equal(sheet.getColumnGroupDepth(6), 0, 'avg cost not folded');
   const at = re => cellsWith(sheet, re)[0];
-  assert.deepEqual(at(/^🏦  Other accounts$/), [8, 24], 'Other accounts at the top of the panel');
+  assert.deepEqual(at(/^🏦  Accounts$/), [8, 24], 'Other accounts at the top of the panel');
   const perf = at(/^📐  Performance$/), value = at(/^Value over time$/);
   assert.equal(perf[1], 24); assert.equal(value[1], 24);
   assert.ok(perf[0] > 8 && value[0] > perf[0]);
   assert.equal(cellsWith(sheet, /^Where it is$/).length, 0, 'where it is is a card');
   // the US$ of Other accounts, past column Z: the formula names AC
-  const usd = sheet.getRange(10, 29).getValue();
-  assert.match(String(usd), /^=IF\(S10="DOP",IFERROR\(Y10\//);
+  const usd = sheet.getRange(11, 29).getValue();   // the broker is in row 10 since v1.1.164
+  assert.match(String(usd), /^=IF\(S11="DOP",IFERROR\(Y11\//);
   // TOTAL INVESTED and the portfolio card read AC
   assert.match(String(sheet.getRange(5, 2).getValue()), /^=AC\d+$/);
   const notes = at(/^Notes — how positions are computed/);

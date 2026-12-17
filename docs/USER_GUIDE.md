@@ -156,7 +156,7 @@ In groups since v1.1.161: emails and movements; sheets; investments; summaries; 
 - **🔗 Connect IBKR** — the Query ID and token of your Interactive Brokers Flex Query (see Investments).
 - **🖥️ Display size** — (v1.1.124) **FHD** (1920 wide, the default) or **2K / 4K** (2560 wide; a 4K screen at 150 %
   Windows scaling is the same width, or use Sheets' zoom at 150 %). The wide Holdings shows every column of the positions
-  (avg cost, cost basis and dividends are not folded) and, at their right, Other accounts, Performance and the value over
+  (avg cost, cost basis and dividends are not folded) and, at their right, Accounts (each one in RD$ and US$), Performance and the value over
   time, with four more cards: cash, realized P/L, the day's movers and where it is. The wide Dashboard (v1.1.125) adds a third panel:
   the month chart and its table, open, beside the categories and your cards; fixed vs. variable and income & deductions
   become cards (the income lines stay folded, under the panels). The choice is the spreadsheet's (the layout is in the
@@ -229,6 +229,13 @@ properties, and the PDFs are opened inside the script.
    (turn it off in the Setup Wizard). Returns are annualized once an account has 180 days of history.
 7. A new account needs no Snapshot if it starts empty: its movements are added from zero. Add it to Investment Accounts
    with the keyword of the transfers that fund it (not IBKR: its deposits come in its report, see below).
+
+### Savings accounts
+
+Since v1.1.165 Holdings shows your savings accounts in a block of their own, **Savings**, under the total invested: the balance, the
+statement's date, its value in US$ and whether it is under the minimum you want to keep. They are in no return and not in *TOTAL
+INVESTED*: that money comes and goes. BDI's *Cuenta Digital* (DOP and USD) is read from its monthly statement; for another bank, use
+**➕ Add Balance or Deposit** with Kind = **Savings**. Type the minimum, in US$, in the last column of **Investment Accounts**.
 
 ### Interactive Brokers (IBKR): connecting
 

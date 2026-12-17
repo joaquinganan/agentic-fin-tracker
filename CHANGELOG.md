@@ -2,6 +2,30 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.166 (Dec 17, 2026) — the total with savings beside Portfolio value
+- **Asked:** whether Portfolio value should include the savings accounts. Its figure stays the investments', the same as TOTAL
+  INVESTED, Performance and the value over time; with savings accounts, its note now gives the total with them ("US$… w/ savings").
+- Tests: `tests/v266.test.js`.
+
+### v1.1.165 (Dec 17, 2026) — savings accounts in Holdings, with the minimum to keep
+- **Requested:** to see the balance of savings accounts in pesos and in dollars, when it is from, and whether it is under a minimum.
+- **Savings**, a block under TOTAL INVESTED: each account's balance in its currency and in US$, its date, "✓ min. US$…" or "⚠ US$… short",
+  and a total with the investments. Money that comes and goes is not a return: these accounts are left out of TOTAL INVESTED,
+  Performance, the year's deposits, cash and Portfolio History (`computeHoldings`, `opts.savings`).
+- **BDI** "Cuenta Digital" (DOP and USD): the closing balance and the cut date of the statement already read since v1.1.97, only when
+  it adds up. Any other account: ➕ Add Balance or Deposit, Kind = Savings. Each balance is a Valuation row, so its history stays.
+- **The minimum** goes in a new column of Investment Accounts, in US$ for both currencies. 📘 Start here asks for it and warns when a
+  balance is under it.
+- Tests: `tests/v265.test.js`.
+
+### v1.1.164 (Dec 17, 2026) — Holdings: every account in RD$ and US$, and Performance's currency
+- **Reported (screenshot):** Performance showed amounts with no currency, and a broker's amount in RD$ was nowhere. "Other accounts"
+  listed only the accounts kept by their balance, while its total counted the brokers too, so it wasn't the sum of its rows.
+- **Accounts** (it was "Other accounts"): the brokers first, each with its positions and cash in RD$ and US$, then the funds and
+  pensions by their last statement. The total doesn't change.
+- **Performance:** "US$" in its title and in each amount. Two color rules of its "Now · gain" column that never matched are gone.
+- Tests: `tests/v264.test.js`; `tests/v134`, `v217` and `v224` follow the new title.
+
 ### v1.1.163 (Dec 17, 2026) — a category's usual month counts the months without it
 - **Seen checking a Dashboard screenshot:** each category's usual month averaged only the months it had spending in. A trip once a year
   was "usual" every month, the categories' usual months added up to more than the average month, and groups with

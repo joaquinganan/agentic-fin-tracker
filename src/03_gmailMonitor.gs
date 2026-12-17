@@ -2125,6 +2125,9 @@ function parseBDIAccountStatement(text) {
   if (!near(sumD, totals.debits)) out.problems.push('debits add up to ' + sumD.toFixed(2) + ', the statement says ' + totals.debits.toFixed(2));
   if (!near(prev, totals.closing)) out.problems.push('the last balance is ' + prev.toFixed(2) + ', the statement says ' + totals.closing.toFixed(2));
   if (out.problems.length) return out;
+  // v1.1.165 (requested): a savings account's closing balance, for Holdings
+  const cut = flat.match(/Fecha de Corte (\d{4})\/(\d{2})\/(\d{2})/i);
+  if (cut && /\bAHORROS?\b/i.test(flat)) out.savings = { cut: cut[1] + '-' + cut[2] + '-' + cut[3], closing: totals.closing, currency: out.currency };
   out.rows.forEach(r => {
     const d = r.description;
     const base = { day: r.day, amount: r.amount, balance: r.balance, currency: out.currency, description: d, merchant: d, own: false };
@@ -2226,6 +2229,7 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
   }
   const baseMessageId = message.getId();
   if (parsed.due) rememberCardDue(bank, parsed.due);   // v1.1.104: for the daily summary's card payments
+  if (parsed.savings) rememberSavingsBalance(bank, parsed.savings);   // v1.1.165: the investments step takes it to the ledger
   if (parsed.entries) {   // v1.1.72: a card statement — the rows already saved from their alerts are left out when saved
     const items = parsed.entries.map(x => {
       let category = findCustomRuleOverride(x.merchant, rawCustomRules);

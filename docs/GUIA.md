@@ -305,10 +305,23 @@ cuota) y la pensión con *A balance*. Cada estado de cuenta es una **fila nueva*
 historial. Si guardas otra vez la misma cuenta con la misma fecha, se actualiza en lugar de duplicarse. Para medir el
 rendimiento del año, registra también el saldo al inicio del año.
 
+### Cuentas de ahorro
+
+Desde v1.1.165, Holdings muestra tus cuentas de ahorro en un bloque aparte, **Savings**, debajo del total invertido: el saldo, la
+fecha del estado, su valor en US$ y si está por debajo del mínimo que quieres mantener. No cuentan en *TOTAL INVESTED*, Return ni
+Performance, porque es dinero que entra y sale.
+
+- **BDI (Cuenta Digital, en pesos y en dólares)** se lee sola desde su estado mensual en PDF, con la cédula del Setup Wizard.
+- **De otro banco:** **➕ Add Balance or Deposit**, con *Kind* = **Savings**.
+- **El mínimo** se escribe en US$ en la última columna de **Investment Accounts**, también para una cuenta en pesos: se compara a la
+  tasa del Dashboard, así que puede cambiar con el dólar. 📘 Start here te lleva a esa hoja y te avisa si un saldo queda por debajo.
+
 ### Cómo leer Holdings
 
 - **Positions:** cada acción con su precio actual (acciones y ETFs desde Google Finance; cripto desde Coinbase), valor,
   ganancia no realizada y peso.
+- **Accounts:** cada cuenta en RD$ y en US$: los brókers con sus posiciones y su efectivo, y los fondos y la pensión con su último
+  estado. El total es la suma de todas.
 - **Performance:** la ganancia de cada cuenta es *valor actual − valor inicial − dinero que metiste*. Las compras no
   cuentan como aporte, porque solo convierten efectivo en acciones; los **depósitos** sí. El rendimiento anualizado
   aparece a partir de 180 días.
@@ -358,8 +371,7 @@ System. Otras opciones:
   Configuration, Categories).
 - **📊 Tracker › 🖥️ Display size** (v1.1.124): **FHD** (1920 de ancho, el de siempre) o **2K / 4K** (2560 de ancho; una
   pantalla 4K con la escala de Windows al 150 % tiene el mismo ancho, o usa el zoom de Sheets al 150 %). Holdings ancho
-  muestra todas las columnas de las posiciones (costo promedio, costo y dividendos sin plegar) y, a su derecha, Other
-  accounts, Performance y el valor en el tiempo, con cuatro tarjetas más: efectivo, la ganancia realizada, los movimientos del día y dónde está.
+  muestra todas las columnas de las posiciones (costo promedio, costo y dividendos sin plegar) y, a su derecha, Accounts, Performance y el valor en el tiempo, con cuatro tarjetas más: efectivo, la ganancia realizada, los movimientos del día y dónde está.
   El Dashboard ancho (v1.1.125) agrega un tercer panel: el gráfico de meses y su tabla, abierta, junto a las categorías
   y tus tarjetas; fijo vs. variable e ingresos y deducciones pasan a tarjetas (las líneas de ingresos siguen plegadas,
   debajo de los paneles). La elección es de la hoja (el diseño está en ella); al cambiarla se reconstruyen ambas.

@@ -47,10 +47,12 @@ function isHapiArrivedNote(notes) {
   const s = String(notes || '');
   return s === HAPI_ARRIVED_NOTE || HAPI_ARRIVED_OLD_NOTES.indexOf(s) !== -1;
 }
-const ACCOUNTS_HEADERS = ['Account', 'Kind', 'Deposit keyword', 'Notes'];
+// v1.1.165: the minimum, for a savings account (Kind = Savings): its balance is in Holdings, apart from the investments
+const ACCOUNTS_HEADERS = ['Account', 'Kind', 'Deposit keyword', 'Notes', 'Minimum (US$)'];
+const SAVINGS_KIND = 'Savings';
 const DEFAULT_INVESTMENT_ACCOUNTS = [
   ['HAPI', 'Broker', 'OUROSR', "Orders and dividends come from HAPI's emails; deposits from bank transfers whose " +
-    "beneficiary contains the keyword (HAPI's collection account in the DR)."]
+    "beneficiary contains the keyword (HAPI's collection account in the DR).", '']
 ];
 const BROKER_PATTERNS = {
   HAPI: { searchQuery: 'from:no-reply@hapi.trade', sender: 'hapi.trade', parse: parseHapiMessage }
@@ -359,7 +361,7 @@ function captureBrokerEmails(range, skipIds) {
   return out;
 }
 
-/** Investment Accounts sheet (created with the defaults) → [{account, kind, keyword}]. */
+/** Investment Accounts sheet (created with the defaults) → [{account, kind, keyword, minimum}]. */
 function readInvestmentAccounts() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sheet = ss.getSheetByName(INVESTMENT_ACCOUNTS_SHEET);
@@ -368,11 +370,42 @@ function readInvestmentAccounts() {
     sheet.getRange(1, 1, 1, ACCOUNTS_HEADERS.length).setValues([ACCOUNTS_HEADERS]);
     sheet.getRange(2, 1, DEFAULT_INVESTMENT_ACCOUNTS.length, ACCOUNTS_HEADERS.length).setValues(DEFAULT_INVESTMENT_ACCOUNTS);
   }
+  // v1.1.165: a sheet from before gets the new column's title
+  ensureColumnCapacity(sheet, ACCOUNTS_HEADERS.length);
+  if (!String(sheet.getRange(1, ACCOUNTS_HEADERS.length).getValue()).trim()) sheet.getRange(1, ACCOUNTS_HEADERS.length).setValue(ACCOUNTS_HEADERS[ACCOUNTS_HEADERS.length - 1]);
   const last = sheet.getLastRow();
   if (last < 2) return [];
-  return sheet.getRange(2, 1, last - 1, 3).getValues()
+  return sheet.getRange(2, 1, last - 1, ACCOUNTS_HEADERS.length).getValues()
     .filter(r => String(r[0]).trim())
-    .map(r => ({ account: String(r[0]).trim(), kind: String(r[1]).trim(), keyword: String(r[2]).trim() }));
+    .map(r => ({ account: String(r[0]).trim(), kind: String(r[1]).trim(), keyword: String(r[2]).trim(), minimum: Math.max(0, invNumber(r[4])) }));
+}
+
+/** v1.1.165: the accounts of kind Savings (read without creating the sheet) → [{account, minimum}]. */
+function savingsAccounts() {
+  if (!SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET)) return [];
+  return readInvestmentAccounts().filter(a => a.kind.toLowerCase() === SAVINGS_KIND.toLowerCase());
+}
+
+/**
+ * v1.1.165: the closing balances of the savings statements read, kept until the investments step (which may be left for the
+ * next run) saves them in the ledger.
+ */
+const SAVINGS_BALANCES_PROPERTY = 'SAVINGS_BALANCES';
+function readSavingsBalances() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(SAVINGS_BALANCES_PROPERTY) || '[]') || []; } catch (error) { return []; }
+}
+function rememberSavingsBalance(bank, balance) {
+  try {
+    const key = bank + ' Savings ' + balance.currency, rest = readSavingsBalances().filter(x => x.account !== key || x.cut !== balance.cut);
+    rest.push({ account: key, cut: balance.cut, closing: balance.closing, currency: balance.currency });
+    PropertiesService.getScriptProperties().setProperty(SAVINGS_BALANCES_PROPERTY, JSON.stringify(rest));
+  } catch (error) { Logger.log('Savings balance not kept: ' + error); }
+}
+/** → Valuation events, one per account and day. Pure. */
+function savingsEvents(balances) {
+  return balances.map(x => { const p = x.cut.split('-').map(Number);
+    return { date: new Date(p[0], p[1] - 1, p[2], 12), account: x.account, type: 'Valuation', amount: x.closing, currency: x.currency, source: 'statement',
+      notes: x.account + ' statement', id: 'savings:' + x.account + ':' + x.cut }; });
 }
 
 /**
@@ -480,6 +513,7 @@ function costBeforeSnapshot(rows, snapshotDay) {
  * Average-cost method: a sale removes cost at the position's average cost and the
  * difference is realized P/L. DOP deposits after a snapshot are converted at opts.usdRate
  * to estimate the broker's cash (the broker converts at its own rate).
+ * v1.1.165: opts.savings, the names of the savings accounts — only their last balance is kept, apart (`savings`).
  */
 function computeHoldings(values, opts) {
   opts = opts || {};
@@ -496,7 +530,8 @@ function computeHoldings(values, opts) {
     const a = String(x.r[LG.ACCOUNT]).trim();
     if (!snapshotDay[a] || x.key > snapshotDay[a]) snapshotDay[a] = x.key;
   });
-  const positions = {}, cash = {}, cashEstimated = {}, valuations = {};
+  const positions = {}, cash = {}, cashEstimated = {}, valuations = {}, savings = {};
+  const isSavings = new Set((opts.savings || []).map(a => String(a).trim().toLowerCase()));
   // v1.1.39: a Valuation of an account that has positions (a broker's value on a past date) only marks where its return
   // starts — it isn't an "other account", and its value isn't added twice
   const positionAccounts = new Set(rows.filter(x => ['Snapshot', 'Buy', 'Sell'].indexOf(x.r[LG.TYPE]) !== -1)
@@ -513,6 +548,10 @@ function computeHoldings(values, opts) {
     const q = invNumber(r[LG.QTY]), p = invNumber(r[LG.PRICE]), amount = invNumber(r[LG.AMOUNT]), fee = invNumber(r[LG.FEE]);
     const cur = String(r[LG.CURRENCY] || 'USD').toUpperCase();
     const inYear = key.slice(0, 4) === year;
+    if (isSavings.has(a.toLowerCase())) {   // v1.1.165: money that comes and goes — never a return, a deposit nor invested
+      if (type === 'Valuation' && (!savings[a] || key >= savings[a].day)) savings[a] = { account: a, value: amount || q * p, currency: cur, day: key };
+      return;
+    }
     if (type === 'Valuation') {
       if (positionAccounts.has(a)) return;
       const value = amount || q * p;
@@ -607,6 +646,7 @@ function computeHoldings(values, opts) {
     closed: Object.keys(positions).map(k => positions[k]).filter(x => x.qty <= 1e-9 && (x.realized || x.dividends)),
     cash: Object.keys(cash).map(a => ({ account: a, amount: +cash[a].toFixed(2), estimated: !!cashEstimated[a] })),
     valuations: Object.keys(valuations).map(a => valuations[a]),
+    savings: Object.keys(savings).map(a => savings[a]),
     totals: totals, warnings: warnings, snapshotDay: snapshotDay
   };
 }
@@ -806,14 +846,18 @@ function buildHoldingsSheet(h, prices) {
   const T = DASH_THEME, border = SpreadsheetApp.BorderStyle, usd = '"US$"#,##0.00', usd0 = '"US$"#,##0', year = new Date().getFullYear();
   const L = columnLetter;
   const nPos = Math.max(h.positions.length, 1), nCash = h.cash.length, nVal = Math.max(h.valuations.length, 1);
+  const brokers = h.positions.concat(h.cash).map(x => x.account).filter((a, i, all) => all.indexOf(a) === i);   // v1.1.164
   const R = { kpiLabel: 4, kpiValue: 5, kpiNote: 6, posHead: 8, posCols: 9, posFirst: 10 };
   R.posLast = R.posFirst + nPos - 1; R.cashFirst = R.posLast + 1; R.posTotal = R.cashFirst + nCash;
   R.lower = R.posTotal + 2;                                            // the two columns below the positions
   R.valHead = HL.wide ? R.posHead : R.lower;                           // v1.1.124: wide — at the top of the right panel
-  R.valCols = R.valHead + 1; R.valFirst = R.valCols + 1; R.valLast = R.valFirst + nVal - 1;
+  R.valCols = R.valHead + 1; R.brokerFirst = R.valCols + 1; R.valFirst = R.brokerFirst + brokers.length; R.valLast = R.valFirst + nVal - 1;
   R.grand = R.valLast + 1;
-  if (HL.wide) { R.lower = R.grand + 2; R.whereHead = null; R.bottom = Math.max(R.posTotal, R.grand); }   // Performance under it
-  else { R.whereHead = R.grand + 2; R.bottom = R.grand; }
+  const saved = h.savings || [];   // v1.1.165: the savings accounts, under the total of what is invested
+  R.savHead = R.grand + 2; R.savFirst = R.savHead + 2; R.savTotal = R.savFirst + saved.length;
+  const accountsEnd = saved.length ? R.savTotal : R.grand;
+  if (HL.wide) { R.lower = accountsEnd + 2; R.whereHead = null; R.bottom = Math.max(R.posTotal, accountsEnd); }   // Performance under it
+  else { R.whereHead = accountsEnd + 2; R.bottom = accountsEnd; }
   ensureRowCapacity(sheet, Math.max(R.lower, R.whereHead || 0) + 60);
 
   // v1.1.121: noteCols — a long note gets more columns (the Positions one was cut on the left)
@@ -873,7 +917,9 @@ function buildHoldingsSheet(h, prices) {
   const late = (key, empty) => { const cell = '$' + at(HC.returnNum, '$' + HOLDINGS_LATE[key]); return '=IF(' + cell + '="","' + empty + '",' + cell + ')'; };
   const kpis = [
     { c: 2, w: 2, label: 'PORTFOLIO VALUE', value: '=' + at(O.usd, R.grand) + '', fmt: usd0,
-      note: '=IFERROR("RD$"&TEXT(' + at(O.usd, R.grand) + '*' + RATE + ',"#,##0")&" · DOP-equivalent","")' },
+      note: '=IFERROR("RD$"&TEXT(' + at(O.usd, R.grand) + '*' + RATE + ',"#,##0")&" · ' +
+        // v1.1.166 (requested): the savings beside it, never in the figure — it is what the returns are measured on
+        (saved.length ? 'US$"&TEXT(' + at(O.usd, R.savTotal) + ',"#,##0")&" w/ savings' : 'DOP-equivalent') + '","")' },
     { c: 4, w: 2, label: 'TODAY', value: h.positions.length ? '=IFERROR(' + dayUsd + ',"")' : '—', fmt: '"▲ US$"#,##0;"▼ US$"#,##0;"US$"0',
       note: h.positions.length ? '=IFERROR(TEXT(' + dayUsd + '/(' + at(HC.value, R.posTotal) + '-' + dayUsd + '),"+0.00%;-0.00%")&" on positions","")' : 'No positions' },
     { c: HC.qty, w: 2, label: 'INVESTED (COST)', value: '=' + at(HC.cost, R.posTotal), fmt: usd0, note: 'positions + cash, from the ledger' },
@@ -965,13 +1011,25 @@ function buildHoldingsSheet(h, prices) {
   sheet.hideColumns(HC.sourceRaw, 2);   // the source's text, an account's currency
   if (h.positions.length) sheet.hideColumns(DAY_CHANGE_COL);
 
-  // ---- left, below: other accounts (kept by their balance), TOTAL INVESTED
+  // ---- left, below: every account (the brokers, then the ones kept by their balance), TOTAL INVESTED
   // v1.1.124: its columns from the layout (O) — FHD under the positions, B:J; wide at the top of the right panel, X:AC
-  section(R.valHead, O.c1, O.c2, '🏦  Other accounts', 'from their statements');
+  section(R.valHead, O.c1, O.c2, '🏦  Accounts', 'live, or their last statement');
   // v1.1.119 (reported: "Units × uni…" cut — E is narrow while F:H are folded): no currency column (the value says RD$
   // or US$; the currency itself hidden in S), units × unit price · as of across E:I
   tableHead(R.valCols, [[O.acct, 'Account', O.acctN], [O.value, 'Value', 1, 'right'], [O.units, 'Units × unit price  ·  as of', O.unitsN], [O.usd, 'US$', 1, 'right']]);
   const dayDate = k => { const p = String(k).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2], 12); };
+  // v1.1.164 (reported: HAPI's amount in RD$ was nowhere, and the total counted accounts not listed): the brokers first, each
+  // the sum of its positions and cash
+  const ofAccount = c => '$' + L(c) + '$' + R.posFirst + ':$' + L(c) + '$' + (R.posTotal - 1);
+  brokers.forEach((a, i) => {
+    const r = R.brokerFirst + i, name = sheet.getRange(r, O.acct, 1, O.acctN);
+    const held = h.positions.filter(p => p.account === a).length, cash = h.cash.some(c => c.account === a);
+    (O.acctN > 1 ? name.merge() : name).setValue(a).setFontWeight('bold');
+    sheet.getRange(r, O.value).setFormula('=IFERROR(' + at(O.usd, r) + '*' + RATE + ',"")').setNumberFormat('"RD$"#,##0');
+    sheet.getRange(r, O.units, 1, O.unitsN).merge().setValue((held ? held + ' position' + (held === 1 ? '' : 's') + (cash ? ' + cash' : '') : 'cash') + '  ·  live')
+      .setFontSize(9).setFontColor(T.muted);
+    sheet.getRange(r, O.usd).setFormula('=SUMIF(' + ofAccount(HC.account) + ',"' + a.replace(/"/g, '""') + '",' + ofAccount(HC.value) + ')').setNumberFormat('"US$"#,##0');
+  });
   if (h.valuations.length) {
     h.valuations.forEach((v, i) => {
       const r = R.valFirst + i;
@@ -990,7 +1048,7 @@ function buildHoldingsSheet(h, prices) {
   } else {
     sheet.getRange(R.valFirst, O.c1, 1, O.c2 - O.c1 + 1).merge().setValue('Add a balance: 📊 Tracker › ➕ Add Balance or Deposit').setFontColor(T.muted);
   }
-  stripe(R.valFirst, O.c1, nVal, O.c2 - O.c1 + 1);
+  stripe(R.brokerFirst, O.c1, brokers.length + nVal, O.c2 - O.c1 + 1);
   // TOTAL INVESTED: the positions and these accounts, in US$ and RD$
   const grandName = sheet.getRange(R.grand, O.acct, 1, O.acctN);
   (O.acctN > 1 ? grandName.merge() : grandName).setValue('TOTAL INVESTED');
@@ -999,6 +1057,30 @@ function buildHoldingsSheet(h, prices) {
     .setNumberFormat('"US$"#,##0');
   totalRow(R.grand, O.c1, O.c2 - O.c1 + 1);
 
+  // ---- v1.1.165 (requested): savings accounts — their last balance, its day and the minimum to keep; in no return and no total above
+  if (saved.length) {
+    section(R.savHead, O.c1, O.c2, '💵  Savings', 'not in the returns');
+    if (HL.wide) sheet.setRowHeight(R.savHead, 21);   // it shares its row with a position (v1.1.134)
+    tableHead(R.savHead + 1, [[O.acct, 'Account', O.acctN], [O.value, 'Balance', 1, 'right'], [O.units, 'Minimum  ·  as of', O.unitsN], [O.usd, 'US$', 1, 'right']]);
+    stripe(R.savFirst, O.c1, saved.length, O.c2 - O.c1 + 1);
+    saved.forEach((v, i) => {
+      const r = R.savFirst + i, name = sheet.getRange(r, O.acct, 1, O.acctN), usdAt = at(O.usd, r), min = Number(v.minimum) || 0;
+      (O.acctN > 1 ? name.merge() : name).setValue(v.account).setFontWeight('bold');
+      sheet.getRange(r, O.value).setValue(v.value).setNumberFormat((v.currency === 'DOP' ? '"RD$"' : '"US$"') + '#,##0');
+      const status = sheet.getRange(r, O.units, 1, O.unitsN).merge().setFontSize(9).setFontColor(T.muted);
+      if (min > 0) {
+        status.setFormula('=IF(' + usdAt + '<' + (min - 0.5) + ',"⚠ US$"&TEXT(' + min + '-' + usdAt + ',"#,##0")&" short","✓ min. US$' +
+          Math.round(min).toLocaleString('en-US') + '")&"  ·  ' + shortDay(v.day) + '"');
+      } else status.setValue(shortDay(v.day));
+      sheet.getRange(r, O.usd).setFormula(v.currency === 'DOP' ? '=IFERROR(' + at(O.value, r) + '/' + RATE + ',"")' : '=' + at(O.value, r)).setNumberFormat('"US$"#,##0');
+    });
+    const both = sheet.getRange(R.savTotal, O.acct, 1, O.acctN);
+    (O.acctN > 1 ? both.merge() : both).setValue('INVESTED + SAVINGS');
+    sheet.getRange(R.savTotal, O.value).setFormula('=IFERROR(' + at(O.usd, R.savTotal) + '*' + RATE + ',"")').setNumberFormat('"RD$"#,##0');
+    sheet.getRange(R.savTotal, O.usd).setFormula('=' + at(O.usd, R.grand) + '+SUM(' + at(O.usd, R.savFirst) + ':' + at(O.usd, R.savTotal - 1) + ')').setNumberFormat('"US$"#,##0');
+    totalRow(R.savTotal, O.c1, O.c2 - O.c1 + 1);
+  }
+
   // ---- the conditional looks: P/L and day colours, the price's sign
   const rule = () => SpreadsheetApp.newConditionalFormatRule();
   sheet.setConditionalFormatRules([
@@ -1006,7 +1088,8 @@ function buildHoldingsSheet(h, prices) {
     rule().whenNumberLessThan(0).setFontColor(T.bad).setRanges([rows(HC.pl), rows(HC.plPct), rows(HC.day)]).build(),
     rule().whenTextStartsWith('✓').setFontColor('#2E7D32').setRanges([rows(HC.source)]).build(),
     rule().whenTextStartsWith('⚠').setFontColor('#B45309').setRanges([rows(HC.source)]).build()
-  ].concat(HL.wide ? [   // v1.1.124: the day's movers card
+  ].concat(saved.length ? [rule().whenTextStartsWith('⚠').setFontColor('#B45309').setRanges([sheet.getRange(R.savFirst, O.units, saved.length, 1)]).build()] : [])
+    .concat(HL.wide ? [   // v1.1.124: the day's movers card
     rule().whenTextContains('▲').setFontColor(T.good).setRanges([sheet.getRange(R.kpiValue, 26)]).build(),
     rule().whenTextContains('▼').setFontColor(T.bad).setRanges([sheet.getRange(R.kpiValue, 26)]).build()] : []));
 
@@ -1126,10 +1209,11 @@ function styleAccountsSheet(sheet) {
   sheet.getRange(2, 1, rows, 1).setFontWeight('bold').setFontColor(DASH_THEME.navy);
   sheet.getRange(2, 2, rows, 1).setHorizontalAlignment('center');
   sheet.getRange(2, 4, rows, 1).setWrap(true).setFontSize(9).setFontColor('#6B7280');
-  const kinds = { Broker: ['#EAF1FE', '#1D4ED8'], Fund: ['#FEF9C3', '#854D0E'], Pension: ['#F3E8FF', '#7E22CE'], Other: ['#F3F4F6', '#4B5563'] };
+  const kinds = { Broker: ['#EAF1FE', '#1D4ED8'], Fund: ['#FEF9C3', '#854D0E'], Pension: ['#F3E8FF', '#7E22CE'], Savings: ['#E8F5E9', '#2E7D32'], Other: ['#F3F4F6', '#4B5563'] };
   sheet.setConditionalFormatRules(Object.keys(kinds).map(k => SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(k)
     .setBackground(kinds[k][0]).setFontColor(kinds[k][1]).setRanges([sheet.getRange(2, 2, rows, 1)]).build()));
-  [170, 90, 150, 460].forEach((w, i) => sheet.setColumnWidth(i + 1, w));
+  sheet.getRange(2, 5, rows, 1).setNumberFormat('"US$"#,##0');   // v1.1.165
+  [170, 90, 150, 460, 120].forEach((w, i) => sheet.setColumnWidth(i + 1, w));
 }
 
 /** The investments part of a run: broker emails → ledger, bank deposits → ledger, Holdings rebuilt. */
@@ -1150,6 +1234,10 @@ function runInvestmentsStep(range, opts) {
     .map(r => String(r[LG.ACCOUNT]).trim().toLowerCase() + '|' + normalizeDateForCompare(r[LG.DATE])));
   const fundEvents = funds.events.filter(e => e.type !== 'Valuation' || !typed.has(e.account.toLowerCase() + '|' + normalizeDateForCompare(e.date)))
     .concat(afpContributionDeposits(funds.events, ledgerValues));
+  // v1.1.165: the savings statements read by this run, or by one that left this step for later
+  const savedBalances = readSavingsBalances();
+  const balances = savingsEvents(savedBalances).filter(e => !typed.has(e.account.toLowerCase() + '|' + normalizeDateForCompare(e.date)));
+  balances.forEach(e => ensureInvestmentAccount(e.account, SAVINGS_KIND, 'Balance from its emailed statements. The minimum you want to keep, in US$, goes in the last column (v1.1.165)'));
   fundEvents.filter(e => e.type === 'Valuation').forEach(e => ensureInvestmentAccount(e.account, /^afp:/.test(e.id) ? 'Pension' : 'Fund',
     'Balance from its emailed statements (v1.1.108)'));
   if (funds.events.length || funds.unparsed) timeLap('pension and fund statements');
@@ -1160,7 +1248,8 @@ function runInvestmentsStep(range, opts) {
   const ibkr = readIbkrForLedger(ledgerValues, { waits: opts.ibkrWaits, onWait: opts.onIbkrWait });
   const ibkrFresh = ibkr ? ibkr.events.filter(e => !ledgerIds.has(e.id)).length : 0;
   if (ibkr) timeLap('IBKR report');
-  const saved = saveInvestmentEvents(capture.events.concat(deposits, ibkr ? ibkr.events : [], fundEvents));
+  const saved = saveInvestmentEvents(capture.events.concat(deposits, ibkr ? ibkr.events : [], fundEvents, balances));
+  if (savedBalances.length) PropertiesService.getScriptProperties().deleteProperty(SAVINGS_BALANCES_PROPERTY);
   if (capture.threads.length) markEmailsAsProcessed(capture.threads, capture.failedThreadIds);
   if (funds.threads.length) markEmailsAsProcessed(funds.threads, funds.failedThreadIds);   // v1.1.108
   timeLap('ledger save');
@@ -1193,7 +1282,7 @@ function ensureInvestmentAccount(name, kind, notes) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET);
   const names = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().map(r => String(r[0]).trim().toLowerCase()) : [];
   if (names.indexOf(String(name).toLowerCase()) !== -1) return false;
-  sheet.getRange(sheet.getLastRow() + 1, 1, 1, ACCOUNTS_HEADERS.length).setValues([[name, kind, '', notes]]);
+  sheet.getRange(sheet.getLastRow() + 1, 1, 1, ACCOUNTS_HEADERS.length).setValues([[name, kind, '', notes, '']]);
   return true;
 }
 
@@ -1204,7 +1293,9 @@ function refreshHoldings(timeLap) {
   applyDepositNoticeTypes(ledger);   // v1.1.93: HAPI "deposit arrived" rows → Deposit, unless a bank transfer counts them
   let usdRate = 0;
   try { usdRate = readDashboardRates(SpreadsheetApp.getActiveSpreadsheet()).USD; } catch (error) { usdRate = 0; }
-  const h = computeHoldings(ledger.getDataRange().getValues(), { usdRate: usdRate, year: new Date().getFullYear() });
+  const savings = savingsAccounts();   // v1.1.165
+  const h = computeHoldings(ledger.getDataRange().getValues(), { usdRate: usdRate, year: new Date().getFullYear(), savings: savings.map(a => a.account) });
+  h.savings.forEach(v => { const a = savings.filter(x => x.account.toLowerCase() === v.account.toLowerCase())[0]; v.minimum = a ? a.minimum : 0; });
   const now = new Date(), todayKey = normalizeDateForCompare(now);
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
   const priceOpts = { today: todayKey, fetched: fetched, fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'),
@@ -1856,7 +1947,7 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
     // title row stretched a position's row (as the Dashboard's right column did, v1.1.112); FHD puts it below them
     if (a <= HC.source) sheet.setRowHeight(row, 28);
   };
-  head(startRow, c1, c2, '📐  Performance', 'deposits left out');
+  head(startRow, c1, c2, '📐  Performance', 'US$  ·  deposits left out');   // v1.1.164 (reported): its currency
   const heads = ['Account', 'Since', 'Start', 'Net deposits', 'Now  ·  gain', 'Return  ·  annual.'];
   sheet.getRange(startRow + 1, c1, 1, width).setValues([heads]).setFontWeight('bold').setFontSize(8).setFontColor(T.muted)
     .setBackground(T.soft).setBorder(null, null, true, null, null, null, T.line, border.SOLID);
@@ -1865,7 +1956,7 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
   const n0 = v => Math.round(v).toLocaleString('en-US');
   const pct = v => (v >= 0 ? '▲ ' : '▼ ') + Math.abs(v * 100).toFixed(1) + '%';
   const line = x => [x.account, dayDate(x.start), x.startValue, x.netDeposits,
-    n0(x.value) + '  ·  ' + (x.gain >= 0 ? '+' : '−') + n0(Math.abs(x.gain)),
+    'US$' + n0(x.value) + ' · ' + (x.gain >= 0 ? '+' : '−') + n0(Math.abs(x.gain)),
     // v1.1.121: not yet annualized → the return alone ("· after 180 d" ran over the cell beside it; it goes in a note)
     (x.periodReturn === null ? '—' : pct(x.periodReturn)) + (x.annualized === null ? '' : '  ·  ' + pct(x.annualized).replace(/^[▲▼] /, ''))];
   const body = returns.accounts.map(line);
@@ -1879,7 +1970,7 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
   sheet.getRange(first, c2, body.length, 1).setNotes(body.map((_, i) => [pending[i] && pending[i].annualized === null && pending[i].periodReturn !== null ?
     'Return since the start; annualized after ' + ANNUALIZE_MIN_DAYS + ' days.' : '']));
   sheet.getRange(first, c1 + 1, body.length, 1).setNumberFormat('yyyy-mm-dd').setFontSize(9).setFontColor(T.muted);
-  sheet.getRange(first, c1 + 2, body.length, 2).setNumberFormat('#,##0');
+  sheet.getRange(first, c1 + 2, body.length, 2).setNumberFormat('"US$"#,##0');
   sheet.getRange(first, c1 + 2, body.length, width - 2).setHorizontalAlignment('right');
   const totalRow = first + body.length - 1;
   if (returns.total) {
@@ -1894,9 +1985,7 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
   }
   sheet.setConditionalFormatRules(sheet.getConditionalFormatRules().concat([
     SpreadsheetApp.newConditionalFormatRule().whenTextContains('▲').setFontColor(T.good).setRanges([sheet.getRange(first, c2, body.length, 1)]).build(),
-    SpreadsheetApp.newConditionalFormatRule().whenTextContains('▼').setFontColor(T.bad).setRanges([sheet.getRange(first, c2, body.length, 1)]).build(),
-    SpreadsheetApp.newConditionalFormatRule().whenTextContains('· +').setFontColor(T.good).setRanges([sheet.getRange(first, c1 + 4, body.length, 1)]).build(),
-    SpreadsheetApp.newConditionalFormatRule().whenTextContains('· −').setFontColor(T.bad).setRanges([sheet.getRange(first, c1 + 4, body.length, 1)]).build()]));
+    SpreadsheetApp.newConditionalFormatRule().whenTextContains('▼').setFontColor(T.bad).setRanges([sheet.getRange(first, c2, body.length, 1)]).build()]));
   // v1.1.40: accounts whose purchases since the start exceed their recorded deposits — in the band and the notes
   const gaps = returns.accounts.filter(x => x.unfunded > 0).map(x => x.account + ': purchases since ' + x.start + ' (net US$' +
     x.netBought.toFixed(2) + ') exceed the deposits recorded (US$' + x.netDeposits.toFixed(2) + ')' +
@@ -2016,7 +2105,7 @@ function investmentsReportData(kind, opts) {
  * FUND / PENSION BALANCES — v1.1.33
  * A dialog that adds a Valuation row, so balances aren't typed by hand into the ledger.
  * ====================================================================== */
-const VALUATION_KINDS = ['Fund', 'Pension', 'Broker', 'Other'];
+const VALUATION_KINDS = ['Fund', 'Pension', 'Broker', 'Savings', 'Other'];   // v1.1.165: Savings
 
 /** null when the entry can be saved, otherwise what's wrong. Pure. */
 function validateValuationEntry(e, todayKey) {
@@ -2175,7 +2264,7 @@ function addValuationEntry(entry) {
       const names = accounts.getLastRow() > 1 ? accounts.getRange(2, 1, accounts.getLastRow() - 1, 1).getValues().map(r => String(r[0]).trim().toLowerCase()) : [];
       if (names.indexOf(row[LG.ACCOUNT].toLowerCase()) === -1) {
         accounts.getRange(accounts.getLastRow() + 1, 1, 1, ACCOUNTS_HEADERS.length)
-          .setValues([[row[LG.ACCOUNT], VALUATION_KINDS.indexOf(entry.kind) !== -1 ? entry.kind : 'Other', '', 'Balance from statements (Valuation rows)']]);
+          .setValues([[row[LG.ACCOUNT], VALUATION_KINDS.indexOf(entry.kind) !== -1 ? entry.kind : 'Other', '', 'Balance from statements (Valuation rows)', '']]);
       }
       safeToast('Updating Holdings...', '📈 Investments', -1);
       refreshHoldings();
