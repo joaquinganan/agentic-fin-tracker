@@ -864,7 +864,7 @@ function syncCategoryEditsFrom(sheetName, rowType, txValues) {
 }
 
 function saveTransactions(transactions) {
-  const results = { success: 0, failed: 0, duplicates: 0, reversalsUnmatched: 0 };
+  const results = { success: 0, failed: 0, duplicates: 0, reversalsUnmatched: 0, rows: [] };   // v1.1.167: rows, the ones saved
   if (!transactions || transactions.length === 0) return results;
 
   const sheet = getOrCreateSheet(TRANSACTIONS_SHEET);
@@ -884,6 +884,7 @@ function saveTransactions(transactions) {
     sheet.getRange(startRow, TX_COL.AMOUNT + 1, rows.length, 1).setNumberFormat('#,##0.00');
     ensureAutoFilter(sheet, rows[0].length, 2000);
     results.success = rows.length;
+    results.rows = selection.fresh;
     Logger.log("✅ Saved " + rows.length + " transaction(s) in one batch");
   } catch (error) {
     results.failed = rows.length;

@@ -2,6 +2,17 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.167 (Dec 17, 2026) — the daily email says when a statement arrives, and when one doesn't
+- **Requested:** a statement was read silently: it only showed through its cashback, or three days before a payment.
+- **Statements received**, in the next daily email: each card, account, fund or pension whose statement was read since the last summary
+  sent, with its cut, what is due and when or its balance (and whether a savings account is above its minimum), the purchases the alerts
+  missed and the movements that need a category. Not for old emails read by date range, nor for one read again. LAFISE's and QIK's
+  say no amount: their PDFs don't give it for certain.
+- **A statement that didn't come:** a month and ten days after the last one arrived, said once. Nothing from an account quiet for
+  over four months.
+- The last statement of each is kept in a script property (`STATEMENT_LOG`), from this version on.
+- Tests: `tests/v267.test.js`; `tests/integration` follows `saveTransactions`, which now returns the rows it saved.
+
 ### v1.1.166 (Dec 17, 2026) — the total with savings beside Portfolio value
 - **Asked:** whether Portfolio value should include the savings accounts. Its figure stays the investments', the same as TOTAL
   INVESTED, Performance and the value over time; with savings accounts, its note now gives the total with them ("US$… w/ savings").

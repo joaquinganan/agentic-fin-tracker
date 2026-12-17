@@ -230,6 +230,11 @@ quedan tuyas (borra la fecha de "rates edited" para que vuelvan a seguir a Googl
 recurrentes**, con los nuevos y los que subieron de precio. El Dashboard muestra las promociones de la semana debajo de
 "Which card for what".
 
+**Estados de cuenta en el resumen diario** (desde v1.1.167): cuando llega el estado de una tarjeta, una cuenta, un fondo o la pensión, el
+correo siguiente lo dice en **Statements received**, con la fecha de corte, el monto y la fecha de pago o el saldo, y cuántos movimientos
+agregó que las alertas no avisaron. De LAFISE y QIK no sale el monto a pagar, porque su PDF no lo deja leer con certeza. Si pasa un mes y diez
+días desde el último y no ha llegado otro, te avisa una vez. Solo conoce los estados que ha leído desde esa versión.
+
 **Estados con contraseña: BDI (tarjeta y cuentas), Popular (cuenta)** (desde v1.1.97) **y BHD (tarjeta)** (desde v1.1.150): estos PDF se abren con tu cédula. Escríbela
 una vez en **📊 Tracker › Setup Wizard › 🔐 PDF Statements**. Se guarda en propiedades privadas que solo tu cuenta de
 Google puede leer: nunca en la hoja ni en un correo. Para quitarla, marca *Delete the saved password* y guarda. Si falta o

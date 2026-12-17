@@ -300,7 +300,8 @@ test('bulk save past the default 1,000 rows and filter growth past 2,000 keep wo
   const criteria = { mock: 'criteria', copy() { return { build: () => ({ mock: 'criteria' }) }; } };
   sheet.getFilter().setColumnFilterCriteria(2, criteria);
   const second = h.plain(h.ctx.saveTransactions(many));
-  assert.deepEqual(second, { success: 800, failed: 0, duplicates: 1500, reversalsUnmatched: 0 });
+  assert.equal(second.rows.length, 800);   // v1.1.167: also the rows saved
+  assert.deepEqual(Object.assign({}, second, { rows: undefined }), { success: 800, failed: 0, duplicates: 1500, reversalsUnmatched: 0, rows: undefined });
   assert.equal(tx().length, 2300);
   assert.ok(sheet.getFilter().getRange().getLastRow() >= 2301, 'filter grew with the data');
   assert.deepEqual(sheet.getFilter().getColumnFilterCriteria(2), { mock: 'criteria' }, 'user filter kept');

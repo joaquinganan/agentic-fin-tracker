@@ -554,6 +554,7 @@ function newParseStats() {
     unrecognized: [], readIds: [],  // v1.1.35: emails for the Unrecognized sheet, and emails read cleanly
     alreadySaved: 0,                 // v1.1.36: skipped without reading — already in Transactions
     filteredIds: [],                 // v1.1.49: read, nothing to save (statements, promotions…) — for the read log
+    statements: [],                  // v1.1.167: the statements that added up — for the daily email (noteStatements)
     statementIds: []                 // v1.1.87: statements read with their rows — for the read log (the daily run skips them)
   };
 }
@@ -2209,6 +2210,41 @@ function parsePopularAccountStatement(text) {
   return out;
 }
 
+/**
+ * v1.1.167 (requested: the daily email says when a statement arrives): the last statement of each card and account, in a script
+ * property — {name: {name, kind: card|account|fund, id, cut, arrived, read, added, purchases, review, closing, due, balance,
+ * currency, lateSaid}}. `rows`: what the run saved in Transactions (the rows of a statement start with its message's id): an
+ * alert's purchase is not counted again. A statement read again, or an older one, changes nothing: it is no news.
+ */
+const STATEMENT_LOG_PROPERTY = 'STATEMENT_LOG';
+function readStatementLog() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(STATEMENT_LOG_PROPERTY) || '{}') || {}; } catch (error) { return {}; }
+}
+function noteStatements(statements, rows) {
+  if (!(statements || []).length) return;
+  try {
+    const log = readStatementLog(), now = new Date().toISOString();
+    statements.forEach(x => {
+      const last = log[x.name];
+      if (last && (last.id === x.id || last.arrived >= x.arrived)) return;
+      const mine = (rows || []).filter(t => String(t.messageId || '').indexOf(x.id + '_') === 0);
+      log[x.name] = Object.assign({}, x, { read: now, added: mine.length,
+        purchases: mine.filter(t => (t.type || 'Transaction') === 'Transaction' && t.amount > 0).length,
+        review: mine.filter(t => (t.type === 'Transfer' || t.type === 'Incoming') && !t.category).length });
+    });
+    PropertiesService.getScriptProperties().setProperty(STATEMENT_LOG_PROPERTY, JSON.stringify(log));
+  } catch (error) { Logger.log('Statements not noted: ' + error); }
+}
+/** A bank statement that added up → its entry for noteStatements. Pure. */
+function statementNote(message, bank, parsed) {
+  const card = !!parsed.entries, saving = parsed.savings, due = parsed.due, usd = !card && parsed.currency === 'USD';
+  const days = (parsed.rows || []).map(r => r.day || r.posted || '').filter(d => d).sort();
+  return Object.assign({ id: message.getId(), name: saving ? bank + ' Savings ' + saving.currency : bank + (card ? ' card' : ' account') + (usd ? ' USD' : ''),
+    kind: card ? 'card' : 'account', arrived: new Date(message.getDate().getTime()).toISOString(),
+    cut: parsed.cut || (saving ? saving.cut : '') || days[days.length - 1] || '' },
+    due ? { closing: due.closing, due: due.due } : {}, saving ? { balance: saving.closing, currency: saving.currency } : {});
+}
+
 /** A statement email: its PDF's incoming transfers as Incoming items (one per row, deduplicated per statement row).
  *  v1.1.72: or, when the reader gives `entries` (a card statement), each entry as the item it says. */
 function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
@@ -2229,6 +2265,7 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
   }
   const baseMessageId = message.getId();
   if (parsed.due) rememberCardDue(bank, parsed.due);   // v1.1.104: for the daily summary's card payments
+  if (stats.statements && message.getDate) stats.statements.push(statementNote(message, bank, parsed));   // v1.1.167
   if (parsed.savings) rememberSavingsBalance(bank, parsed.savings);   // v1.1.165: the investments step takes it to the ledger
   if (parsed.entries) {   // v1.1.72: a card statement — the rows already saved from their alerts are left out when saved
     const items = parsed.entries.map(x => {

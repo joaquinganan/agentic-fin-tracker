@@ -290,6 +290,47 @@ function groupCashbackCredits(credits) {
   }).sort((a, b) => b.amount - a.amount);
 }
 
+/**
+ * v1.1.167 (requested): from the log of statements (noteStatements) → { received: [{title, meta, right}], late: [{tone, text, name}] }.
+ * Received: read since the last summary sent, from an email of the last week (old ones read by date range are not news).
+ * Late: a month and STATEMENT_LATE_DAYS after the last one arrived (they are monthly), said once per missing statement;
+ * nothing from an account quiet for longer than STATEMENT_QUIET_DAYS, probably closed. opts: usdRate, minimums {account in
+ * lower case: US$}. Pure.
+ */
+const STATEMENT_LATE_DAYS = 10, STATEMENT_QUIET_DAYS = 120, STATEMENT_NEWS_DAYS = 7;
+function statementNotices(log, since, now, opts) {
+  const all = Object.keys(log || {}).map(k => log[k]), at = iso => new Date(iso).getTime();
+  const money = (n, cur) => (cur === 'USD' ? summaryMoney(n).replace('RD$', 'US$') : summaryMoney(n));
+  const received = all.filter(x => at(x.read) >= at(since) && at(x.arrived) >= now.getTime() - STATEMENT_NEWS_DAYS * 86400000)
+    .sort((a, b) => a.name < b.name ? -1 : 1).map(x => {
+      const meta = x.cut ? ['cut ' + promoShortDay(x.cut)] : [];
+      if (x.due) meta.push('due ' + promoShortDay(x.due));
+      const min = (opts.minimums || {})[x.name.toLowerCase()] || 0, usd = x.currency === 'USD' ? x.balance : opts.usdRate > 0 ? x.balance / opts.usdRate : null;
+      if (min > 0 && x.balance !== undefined && usd !== null) {
+        meta.push(usd >= min - 0.5 ? 'above your minimum' : '⚠ ' + money(min - usd, 'USD') + ' under your minimum');
+      }
+      if (x.kind !== 'fund') {
+        const review = x.review ? ', ' + x.review + (x.review === 1 ? ' needs' : ' need') + ' a category' : '';
+        meta.push((x.kind === 'card' && x.purchases ? summaryCount(x.purchases, 'purchase') + ' the alerts missed' : x.added ? summaryCount(x.added, 'new movement') : 'nothing new') + review);
+      }
+      const amount = x.kind === 'card' ? x.closing : x.balance;
+      return { title: x.name, meta: meta.join(' · '), right: amount === undefined || amount === null ? '' : money(amount, x.currency) };
+    });
+  const late = all.filter(x => {
+    const last = new Date(x.arrived), expected = new Date(last.getFullYear(), last.getMonth() + 1, last.getDate() + STATEMENT_LATE_DAYS, 12);
+    return x.lateSaid !== x.arrived && now > expected && now.getTime() - last.getTime() < STATEMENT_QUIET_DAYS * 86400000;
+  }).map(x => ({ tone: 'warn', name: x.name, text: 'No statement from ' + x.name + (x.cut ? ' since the one of ' + promoShortDay(x.cut) + ', which' : ': the last one') +
+    ' arrived on ' + promoShortDay(normalizeDateForCompare(new Date(x.arrived))) + '. They usually come every month: check with the bank.' }));
+  return { received: received, late: late };
+}
+/** v1.1.167: the late statements an email that was sent already said. */
+function rememberLateStatements(late) {
+  if (!late.length) return;
+  const log = readStatementLog();
+  late.forEach(x => { if (log[x.name]) log[x.name].lateSaid = log[x.name].arrived; });
+  PropertiesService.getScriptProperties().setProperty(STATEMENT_LOG_PROPERTY, JSON.stringify(log));
+}
+
 /** Fixed rules → [{icon, text}]. */
 function summaryRecommendations(s) {
   const out = [];
@@ -658,6 +699,15 @@ function buildDailySummaryEmail(s, opts) {
     T.push('', 'Card payments due:', ...s.dues.map(x => '  • ' + x.text));
   }
 
+  // ---- v1.1.167: the statements that arrived, and the ones that didn't
+  const st = s.statements || { received: [], late: [] };
+  if (st.received.length || st.late.length) {
+    rows.push(ekSection(st.received.length ? 'Statements received' : 'Statements', (st.received.length ? ekList(st.received) : '') +
+      (st.late.length ? (st.received.length ? '<div style="height:8px"></div>' : '') + ekNotes(st.late) : '')));
+    if (st.received.length) T.push('', 'Statements received:', ...st.received.map(x => '  • ' + x.title + (x.right ? ' — ' + x.right : '') + ' — ' + x.meta));
+    if (st.late.length) T.push('', ...st.late.map(x => '⚠ ' + x.text));
+  }
+
   // ---- month KPIs + pace
   if (sec.vsAverage) {
     // v1.1.145: against the month before at the same day (the share of net income is in the bar below)
@@ -1008,6 +1058,11 @@ function deliverDailySummary(now) {
       ibkrToken: ibkrTokenWarning(now || new Date()),   // v1.1.89
       notSent: summaryNotSentNotice(previous, now || new Date())   // v1.1.90
     });
+    try {   // v1.1.167
+      const minimums = {};
+      savingsAccounts().forEach(a => { minimums[a.account.toLowerCase()] = a.minimum; });
+      summary.statements = statementNotices(readStatementLog(), run.lastSent, now || new Date(), { usdRate: rates.USD, minimums: minimums });
+    } catch (error) { Logger.log('Statements: ' + error); }
     const mail = buildDailySummaryEmail(summary, {
       sections: config.notifySections, sheetName: ss.getName(), links: summaryLinks(ss)
     });
@@ -1018,6 +1073,7 @@ function deliverDailySummary(now) {
     lap('send');
     recordSummaryRun({ started: run.started, sent: new Date().toISOString(), cashback: true });
     rememberPublished(fetchSharedList().banks);   // v1.1.106: announced once — and the first time, only noted
+    if (summary.statements) rememberLateStatements(summary.statements.late);   // v1.1.167
     Logger.log('📬 Daily summary sent to ' + to + ' — ' + mail.subject);
     return { to: to, subject: mail.subject };
   } catch (error) {

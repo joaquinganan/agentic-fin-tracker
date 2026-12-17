@@ -136,9 +136,15 @@ function afpContributionDeposits(events, ledgerValues) {
   return out.map(x => x.event).filter(Boolean);
 }
 
+/** v1.1.167: a pension or fund statement → its entries for noteStatements (03_gmailMonitor.gs), one per balance. Pure. */
+function fundStatementNotes(message, events) {
+  return events.filter(e => e.type === 'Valuation').map(e => ({ id: message.getId(), name: e.account, kind: 'fund', arrived: new Date(message.getDate().getTime()).toISOString(),
+    cut: normalizeDateForCompare(e.date), balance: Number(e.amount) || Math.round(e.qty * e.price * 100) / 100, currency: e.currency }));
+}
+
 /** The pension and fund statement emails in a date range → like captureBrokerEmails' result. */
 function captureFundStatements(range, skipIds, accounts) {
-  const out = { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
+  const out = { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [], statements: [] };
   Object.keys(FUND_STATEMENT_PATTERNS).forEach(name => {
     const p = FUND_STATEMENT_PATTERNS[name];
     const query = p.searchQuery + ' after:' + toEpochSeconds(range.start) + ' before:' + toEpochSeconds(range.endExclusive);
@@ -152,6 +158,7 @@ function captureFundStatements(range, skipIds, accounts) {
         if (result.kind === 'events') {
           // the ones already in the ledger (an earlier run) are left out
           out.events.push.apply(out.events, result.events.filter(e => !skipIds.has(e.id))); out.parsed++; out.readIds.push(message.getId());
+          fundStatementNotes(message, result.events).forEach(x => out.statements.push(x));   // v1.1.167
         } else if (result.kind === 'skipped') { out.skipped++; out.readIds.push(message.getId()); }
         else {
           out.unparsed++;

@@ -1251,6 +1251,7 @@ function runInvestmentsStep(range, opts) {
   const saved = saveInvestmentEvents(capture.events.concat(deposits, ibkr ? ibkr.events : [], fundEvents, balances));
   if (savedBalances.length) PropertiesService.getScriptProperties().deleteProperty(SAVINGS_BALANCES_PROPERTY);
   if (capture.threads.length) markEmailsAsProcessed(capture.threads, capture.failedThreadIds);
+  noteStatements(funds.statements, []);   // v1.1.167
   if (funds.threads.length) markEmailsAsProcessed(funds.threads, funds.failedThreadIds);   // v1.1.108
   timeLap('ledger save');
   let ibkrWarnings = [];

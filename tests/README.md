@@ -96,6 +96,7 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v218.test.js` | v1.1.118: the Dashboard builds over a Year tab left by a stopped run; no freeze cuts a merged cell (the mock refuses it, as Sheets does). |
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
 | `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
+| `v267.test.js` | v1.1.167: the daily email says which statements arrived and, once, the one that didn't. |
 | `v266.test.js` | v1.1.166: the total with savings in the note of PORTFOLIO VALUE, its figure unchanged. |
 | `v265.test.js` | v1.1.165: savings accounts in Holdings, apart from every investment figure: BDI's statements, the minimum, Start here. |
 | `v264.test.js` | v1.1.164: Holdings lists every account in RD$ and US$, brokers too; Performance says its currency. |

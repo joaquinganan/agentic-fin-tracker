@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.166 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.167 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.166"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.167"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -1164,6 +1164,7 @@ function runGmailMonitorCore(search, config, opts) {
     safeToast("Saving " + transactions.length + " transaction(s)...", "📊 Financial Tracker", -1);
     const timed = (label, fn) => { const t0 = Date.now(); const out = fn(); Logger.log('⏱ ' + label + ': ' + Math.round((Date.now() - t0) / 1000) + ' s'); return out; };
     results = timed('save', () => saveTransactions(transactions));
+    if (!results.failed) noteStatements(stats.statements, results.rows);   // v1.1.167
     marked = timed('mark', () => markEmailsAsProcessed(extraction.processedThreads, extraction.failedThreadIds,   // unread ones stay for the next run
       { query: search.query, deadline: (RUN_STARTED_AT || runClock()) + RUN_STEPS_DEADLINE_MS, clock: runClock }));
     // v1.1.43: statements, promotions, declined… aren't read again. v1.1.49: ONLY those — saved emails are recognized by
@@ -2969,6 +2970,7 @@ function newParseStats() {
     unrecognized: [], readIds: [],  // v1.1.35: emails for the Unrecognized sheet, and emails read cleanly
     alreadySaved: 0,                 // v1.1.36: skipped without reading — already in Transactions
     filteredIds: [],                 // v1.1.49: read, nothing to save (statements, promotions…) — for the read log
+    statements: [],                  // v1.1.167: the statements that added up — for the daily email (noteStatements)
     statementIds: []                 // v1.1.87: statements read with their rows — for the read log (the daily run skips them)
   };
 }
@@ -4624,6 +4626,41 @@ function parsePopularAccountStatement(text) {
   return out;
 }
 
+/**
+ * v1.1.167 (requested: the daily email says when a statement arrives): the last statement of each card and account, in a script
+ * property — {name: {name, kind: card|account|fund, id, cut, arrived, read, added, purchases, review, closing, due, balance,
+ * currency, lateSaid}}. `rows`: what the run saved in Transactions (the rows of a statement start with its message's id): an
+ * alert's purchase is not counted again. A statement read again, or an older one, changes nothing: it is no news.
+ */
+const STATEMENT_LOG_PROPERTY = 'STATEMENT_LOG';
+function readStatementLog() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(STATEMENT_LOG_PROPERTY) || '{}') || {}; } catch (error) { return {}; }
+}
+function noteStatements(statements, rows) {
+  if (!(statements || []).length) return;
+  try {
+    const log = readStatementLog(), now = new Date().toISOString();
+    statements.forEach(x => {
+      const last = log[x.name];
+      if (last && (last.id === x.id || last.arrived >= x.arrived)) return;
+      const mine = (rows || []).filter(t => String(t.messageId || '').indexOf(x.id + '_') === 0);
+      log[x.name] = Object.assign({}, x, { read: now, added: mine.length,
+        purchases: mine.filter(t => (t.type || 'Transaction') === 'Transaction' && t.amount > 0).length,
+        review: mine.filter(t => (t.type === 'Transfer' || t.type === 'Incoming') && !t.category).length });
+    });
+    PropertiesService.getScriptProperties().setProperty(STATEMENT_LOG_PROPERTY, JSON.stringify(log));
+  } catch (error) { Logger.log('Statements not noted: ' + error); }
+}
+/** A bank statement that added up → its entry for noteStatements. Pure. */
+function statementNote(message, bank, parsed) {
+  const card = !!parsed.entries, saving = parsed.savings, due = parsed.due, usd = !card && parsed.currency === 'USD';
+  const days = (parsed.rows || []).map(r => r.day || r.posted || '').filter(d => d).sort();
+  return Object.assign({ id: message.getId(), name: saving ? bank + ' Savings ' + saving.currency : bank + (card ? ' card' : ' account') + (usd ? ' USD' : ''),
+    kind: card ? 'card' : 'account', arrived: new Date(message.getDate().getTime()).toISOString(),
+    cut: parsed.cut || (saving ? saving.cut : '') || days[days.length - 1] || '' },
+    due ? { closing: due.closing, due: due.due } : {}, saving ? { balance: saving.closing, currency: saving.currency } : {});
+}
+
 /** A statement email: its PDF's incoming transfers as Incoming items (one per row, deduplicated per statement row).
  *  v1.1.72: or, when the reader gives `entries` (a card statement), each entry as the item it says. */
 function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
@@ -4644,6 +4681,7 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
   }
   const baseMessageId = message.getId();
   if (parsed.due) rememberCardDue(bank, parsed.due);   // v1.1.104: for the daily summary's card payments
+  if (stats.statements && message.getDate) stats.statements.push(statementNote(message, bank, parsed));   // v1.1.167
   if (parsed.savings) rememberSavingsBalance(bank, parsed.savings);   // v1.1.165: the investments step takes it to the ledger
   if (parsed.entries) {   // v1.1.72: a card statement — the rows already saved from their alerts are left out when saved
     const items = parsed.entries.map(x => {
@@ -6119,7 +6157,7 @@ function syncCategoryEditsFrom(sheetName, rowType, txValues) {
 }
 
 function saveTransactions(transactions) {
-  const results = { success: 0, failed: 0, duplicates: 0, reversalsUnmatched: 0 };
+  const results = { success: 0, failed: 0, duplicates: 0, reversalsUnmatched: 0, rows: [] };   // v1.1.167: rows, the ones saved
   if (!transactions || transactions.length === 0) return results;
 
   const sheet = getOrCreateSheet(TRANSACTIONS_SHEET);
@@ -6139,6 +6177,7 @@ function saveTransactions(transactions) {
     sheet.getRange(startRow, TX_COL.AMOUNT + 1, rows.length, 1).setNumberFormat('#,##0.00');
     ensureAutoFilter(sheet, rows[0].length, 2000);
     results.success = rows.length;
+    results.rows = selection.fresh;
     Logger.log("✅ Saved " + rows.length + " transaction(s) in one batch");
   } catch (error) {
     results.failed = rows.length;
@@ -8547,6 +8586,47 @@ function groupCashbackCredits(credits) {
   }).sort((a, b) => b.amount - a.amount);
 }
 
+/**
+ * v1.1.167 (requested): from the log of statements (noteStatements) → { received: [{title, meta, right}], late: [{tone, text, name}] }.
+ * Received: read since the last summary sent, from an email of the last week (old ones read by date range are not news).
+ * Late: a month and STATEMENT_LATE_DAYS after the last one arrived (they are monthly), said once per missing statement;
+ * nothing from an account quiet for longer than STATEMENT_QUIET_DAYS, probably closed. opts: usdRate, minimums {account in
+ * lower case: US$}. Pure.
+ */
+const STATEMENT_LATE_DAYS = 10, STATEMENT_QUIET_DAYS = 120, STATEMENT_NEWS_DAYS = 7;
+function statementNotices(log, since, now, opts) {
+  const all = Object.keys(log || {}).map(k => log[k]), at = iso => new Date(iso).getTime();
+  const money = (n, cur) => (cur === 'USD' ? summaryMoney(n).replace('RD$', 'US$') : summaryMoney(n));
+  const received = all.filter(x => at(x.read) >= at(since) && at(x.arrived) >= now.getTime() - STATEMENT_NEWS_DAYS * 86400000)
+    .sort((a, b) => a.name < b.name ? -1 : 1).map(x => {
+      const meta = x.cut ? ['cut ' + promoShortDay(x.cut)] : [];
+      if (x.due) meta.push('due ' + promoShortDay(x.due));
+      const min = (opts.minimums || {})[x.name.toLowerCase()] || 0, usd = x.currency === 'USD' ? x.balance : opts.usdRate > 0 ? x.balance / opts.usdRate : null;
+      if (min > 0 && x.balance !== undefined && usd !== null) {
+        meta.push(usd >= min - 0.5 ? 'above your minimum' : '⚠ ' + money(min - usd, 'USD') + ' under your minimum');
+      }
+      if (x.kind !== 'fund') {
+        const review = x.review ? ', ' + x.review + (x.review === 1 ? ' needs' : ' need') + ' a category' : '';
+        meta.push((x.kind === 'card' && x.purchases ? summaryCount(x.purchases, 'purchase') + ' the alerts missed' : x.added ? summaryCount(x.added, 'new movement') : 'nothing new') + review);
+      }
+      const amount = x.kind === 'card' ? x.closing : x.balance;
+      return { title: x.name, meta: meta.join(' · '), right: amount === undefined || amount === null ? '' : money(amount, x.currency) };
+    });
+  const late = all.filter(x => {
+    const last = new Date(x.arrived), expected = new Date(last.getFullYear(), last.getMonth() + 1, last.getDate() + STATEMENT_LATE_DAYS, 12);
+    return x.lateSaid !== x.arrived && now > expected && now.getTime() - last.getTime() < STATEMENT_QUIET_DAYS * 86400000;
+  }).map(x => ({ tone: 'warn', name: x.name, text: 'No statement from ' + x.name + (x.cut ? ' since the one of ' + promoShortDay(x.cut) + ', which' : ': the last one') +
+    ' arrived on ' + promoShortDay(normalizeDateForCompare(new Date(x.arrived))) + '. They usually come every month: check with the bank.' }));
+  return { received: received, late: late };
+}
+/** v1.1.167: the late statements an email that was sent already said. */
+function rememberLateStatements(late) {
+  if (!late.length) return;
+  const log = readStatementLog();
+  late.forEach(x => { if (log[x.name]) log[x.name].lateSaid = log[x.name].arrived; });
+  PropertiesService.getScriptProperties().setProperty(STATEMENT_LOG_PROPERTY, JSON.stringify(log));
+}
+
 /** Fixed rules → [{icon, text}]. */
 function summaryRecommendations(s) {
   const out = [];
@@ -8915,6 +8995,15 @@ function buildDailySummaryEmail(s, opts) {
     T.push('', 'Card payments due:', ...s.dues.map(x => '  • ' + x.text));
   }
 
+  // ---- v1.1.167: the statements that arrived, and the ones that didn't
+  const st = s.statements || { received: [], late: [] };
+  if (st.received.length || st.late.length) {
+    rows.push(ekSection(st.received.length ? 'Statements received' : 'Statements', (st.received.length ? ekList(st.received) : '') +
+      (st.late.length ? (st.received.length ? '<div style="height:8px"></div>' : '') + ekNotes(st.late) : '')));
+    if (st.received.length) T.push('', 'Statements received:', ...st.received.map(x => '  • ' + x.title + (x.right ? ' — ' + x.right : '') + ' — ' + x.meta));
+    if (st.late.length) T.push('', ...st.late.map(x => '⚠ ' + x.text));
+  }
+
   // ---- month KPIs + pace
   if (sec.vsAverage) {
     // v1.1.145: against the month before at the same day (the share of net income is in the bar below)
@@ -9265,6 +9354,11 @@ function deliverDailySummary(now) {
       ibkrToken: ibkrTokenWarning(now || new Date()),   // v1.1.89
       notSent: summaryNotSentNotice(previous, now || new Date())   // v1.1.90
     });
+    try {   // v1.1.167
+      const minimums = {};
+      savingsAccounts().forEach(a => { minimums[a.account.toLowerCase()] = a.minimum; });
+      summary.statements = statementNotices(readStatementLog(), run.lastSent, now || new Date(), { usdRate: rates.USD, minimums: minimums });
+    } catch (error) { Logger.log('Statements: ' + error); }
     const mail = buildDailySummaryEmail(summary, {
       sections: config.notifySections, sheetName: ss.getName(), links: summaryLinks(ss)
     });
@@ -9275,6 +9369,7 @@ function deliverDailySummary(now) {
     lap('send');
     recordSummaryRun({ started: run.started, sent: new Date().toISOString(), cashback: true });
     rememberPublished(fetchSharedList().banks);   // v1.1.106: announced once — and the first time, only noted
+    if (summary.statements) rememberLateStatements(summary.statements.late);   // v1.1.167
     Logger.log('📬 Daily summary sent to ' + to + ' — ' + mail.subject);
     return { to: to, subject: mail.subject };
   } catch (error) {
@@ -11059,6 +11154,7 @@ function runInvestmentsStep(range, opts) {
   const saved = saveInvestmentEvents(capture.events.concat(deposits, ibkr ? ibkr.events : [], fundEvents, balances));
   if (savedBalances.length) PropertiesService.getScriptProperties().deleteProperty(SAVINGS_BALANCES_PROPERTY);
   if (capture.threads.length) markEmailsAsProcessed(capture.threads, capture.failedThreadIds);
+  noteStatements(funds.statements, []);   // v1.1.167
   if (funds.threads.length) markEmailsAsProcessed(funds.threads, funds.failedThreadIds);   // v1.1.108
   timeLap('ledger save');
   let ibkrWarnings = [];
@@ -15582,9 +15678,15 @@ function afpContributionDeposits(events, ledgerValues) {
   return out.map(x => x.event).filter(Boolean);
 }
 
+/** v1.1.167: a pension or fund statement → its entries for noteStatements (03_gmailMonitor.gs), one per balance. Pure. */
+function fundStatementNotes(message, events) {
+  return events.filter(e => e.type === 'Valuation').map(e => ({ id: message.getId(), name: e.account, kind: 'fund', arrived: new Date(message.getDate().getTime()).toISOString(),
+    cut: normalizeDateForCompare(e.date), balance: Number(e.amount) || Math.round(e.qty * e.price * 100) / 100, currency: e.currency }));
+}
+
 /** The pension and fund statement emails in a date range → like captureBrokerEmails' result. */
 function captureFundStatements(range, skipIds, accounts) {
-  const out = { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
+  const out = { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [], statements: [] };
   Object.keys(FUND_STATEMENT_PATTERNS).forEach(name => {
     const p = FUND_STATEMENT_PATTERNS[name];
     const query = p.searchQuery + ' after:' + toEpochSeconds(range.start) + ' before:' + toEpochSeconds(range.endExclusive);
@@ -15598,6 +15700,7 @@ function captureFundStatements(range, skipIds, accounts) {
         if (result.kind === 'events') {
           // the ones already in the ledger (an earlier run) are left out
           out.events.push.apply(out.events, result.events.filter(e => !skipIds.has(e.id))); out.parsed++; out.readIds.push(message.getId());
+          fundStatementNotes(message, result.events).forEach(x => out.statements.push(x));   // v1.1.167
         } else if (result.kind === 'skipped') { out.skipped++; out.readIds.push(message.getId()); }
         else {
           out.unparsed++;
