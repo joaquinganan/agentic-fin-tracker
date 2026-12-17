@@ -96,6 +96,8 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v218.test.js` | v1.1.118: the Dashboard builds over a Year tab left by a stopped run; no freeze cuts a merged cell (the mock refuses it, as Sheets does). |
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
 | `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
+| `v256.test.js` | v1.1.156: nothing is written in Holdings' cards after the prices (the return and "where it is" go to hidden cells the cards read); row 3 is grey without warnings. |
+| `v255.test.js` | v1.1.155: sales before the Snapshot count in the realized P/L, their cost worked back from it (purchases, splits; none to go by); Holdings' cards draw only their left side. |
 | `v254.test.js` | v1.1.154: the year's realized P/L in Holdings — a card at 2K / 4K, in Unrealized's note at FHD; sales before the Snapshot counted apart. |
 | `v253.test.js` | v1.1.153: the price check compares with the newest of the last trade and Portfolio History (split-adjusted, 30 days), so a steady rise over 50% stays live. A limit order with a fee of cents counts it once. |
 | `v252.test.js` | v1.1.152: BHD's card statement with cancelled purchases and from a card at 0 (strictly checked); Subject in Unrecognized fits its text and keeps a width set by hand. |

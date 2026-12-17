@@ -294,7 +294,9 @@ rendimiento del año, registra también el saldo al inicio del año.
 - **Realized P/L** (v1.1.154): lo que ganaron o perdieron tus ventas de este año contra su costo promedio, sin restar
   comisiones. Al vender, esa ganancia sale de *Unrealized P/L*, y lo que compras con ese dinero empieza ahí en cero: para
   saber cómo te ha ido en total, mira Performance, que incluye ambas. Es una tarjeta en 2K / 4K; en FHD va en la nota de
-  *Unrealized P/L*. Las ventas anteriores al último Snapshot no se cuentan (no se conoce su costo); la tarjeta dice cuántas son.
+  *Unrealized P/L*. Las ventas del año anteriores al último Snapshot también
+  cuentan (v1.1.155): su costo se calcula hacia atrás desde el Snapshot con las compras del Investment Ledger. Si una acción ya
+  no estaba en el Snapshot, no hay de dónde sacarlo: queda fuera y la tarjeta dice cuántas son (*with no known cost*).
 - Si lo que compraste supera lo que depositaste, Performance lo advierte: probablemente falta registrar algún depósito, y
   ese dinero se estaría contando como ganancia.
 - **📊 Tracker › 📈 Refresh Investments** actualiza todo al momento.

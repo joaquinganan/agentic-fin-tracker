@@ -105,7 +105,8 @@ test('wide: the cards — cash, the day\'s movers from the hidden changepct, whe
   assert.equal(sheet.getRange(4, 26).getValue(), 'TODAY\'S MOVERS');
   assert.match(String(sheet.getRange(5, 26).getValue()), /INDEX\(B10:B11,MATCH\(MAX\(T10:T11\),T10:T11,0\)\)/);
   assert.equal(sheet.getRange(4, 28).getValue(), 'WHERE IT IS');
-  assert.match(String(sheet.getRange(5, 28).getValue()), /^Pension fund \d+% · /);
+  assert.match(String(sheet.getRange(3, 23).getValue()),   // the hidden cell the card reads (v1.1.156)
+    /^Pension fund \d+% · /);
   assert.equal(sheet.getRange(4, 12).getValue(), 'RETURN SINCE START');
-  assert.match(String(sheet.getRange(5, 12).getValue()), /^=W\d+$/, 'the return card reads the hidden return');
+  assert.match(String(sheet.getRange(5, 12).getValue()), /^=IF\(\$W\$5=/, 'the return card reads the hidden return');
 });

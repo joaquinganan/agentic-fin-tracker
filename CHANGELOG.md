@@ -2,6 +2,30 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.156 (Dec 17, 2026) — nothing is written in Holdings' cards once they are drawn
+- **Reported (two screenshots):** the grey line inside "Return since start" (L|M) came back after v1.1.155, and there was one
+  inside "Where it is" (AB|AC), only in rows 5-6. Those four were the only card cells written again after the wait for
+  the prices: a single cell of a merged card with a thick border, already drawn. Likely Sheets redraws it wrongly (the mock
+  can't show it); v1.1.155's explanation, the right border, was wrong or not all of it.
+- **Fix:** both cards have their formulas from the start and read hidden cells (W3:W6); the return and "where it is" are written
+  there at the end.
+- Row 3, between the band and the cards, was white when there were no warnings; it is the page's grey.
+- Both cards seen clean in the real sheet after the update.
+- Tests: `tests/v256.test.js`; `tests/v134` and `tests/v224` follow on purpose.
+
+### v1.1.155 (Dec 17, 2026) — realized P/L counts the sales before the Snapshot; no line inside the return card
+- **Requested:** the Realized P/L card left out the year's sales made before the account's Snapshot. Their cost can be worked
+  out: with average cost a sale leaves the average as it was, and a purchase adds its amount. `costBeforeSnapshot` starts
+  from the Snapshot's shares and cost and undoes the ledger row by row, newest first (splits too), so each sale gets the
+  average it had. Positions, cash and returns don't change.
+- It relies on the Snapshot's cost being an average cost and on the ledger having every purchase between the sale and the
+  Snapshot. A sale with nothing to go by (sold out before the Snapshot, bought again only after selling out, or purchases
+  that don't fit in the Snapshot) is still left out, and the card says so: "1 with no known cost".
+- **Reported (screenshot):** a grey line inside "Return since start", between L and M. Its color and width are the cards' own
+  border; the likely cause is Sheets drawing the right border of a card merged over three columns where its first column ends
+  (the mock can't show it). Holdings' cards now draw only their left side, and their rows are cleared of borders just before.
+- Tests: `tests/v255.test.js`; `tests/v254` follows on purpose.
+
 ### v1.1.154 (Dec 17, 2026) — Holdings shows what the year's sales gained
 - **Requested:** a sale's gain leaves Unrealized P/L, and the money put in another stock starts there at zero, so after
   selling winners that figure can be negative while the account is up. The gain was computed and shown nowhere.

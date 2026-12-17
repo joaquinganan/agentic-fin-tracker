@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.154** (17 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.156** (17 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.154)
+## 2. Estado actual (v1.1.156)
 
-- **756 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **766 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -220,6 +220,9 @@ git push
   en celdas vacías y los bordes de las tarjetas del otro tamaño dentro de las tarjetas unidas de ahora (líneas grises).
   Toda hoja que se reconstruye llama a `clearSheetLeftovers` (bordes y notas); el simulador guarda notas y formatos como
   Sheets, y `tests/v232.test.js` busca bordes dentro de celdas unidas después de cambiar de tamaño.
+  Aun así salían líneas dentro de dos tarjetas, solo en las celdas que se volvían a escribir después de los precios (v1.1.156;
+  hipótesis: Sheets redibuja mal una celda unida con borde grueso al cambiarla sola). **No escribir en una celda unida con
+  borde después de dibujada:** la tarjeta lleva su fórmula desde el principio y el dato tardío va en W3:W6 (`HOLDINGS_LATE`).
 - **GOOGLEFINANCE** tarda en cargar después de escribir la fórmula; mientras carga, la fórmula cae al último precio
   conocido. Holdings espera hasta que "Price source" diga *live* (`waitForLivePrices`). Un precio en vivo a más de 50 % del
   último conocido se descarta; ese último es el más nuevo entre la última operación y Portfolio History

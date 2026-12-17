@@ -80,7 +80,8 @@ test('Holdings: the Dashboard look — title band, KPI cards, sections, chips, t
   // v1.1.117: the return card on M:N reads the all-accounts return, a number kept in hidden W
   const kpiReturn = sheet.getRange(5, 13).getValue();
   const allRow = holdingRows(h, sheet).find(r => r.value === 'All accounts').row;
-  assert.equal(kpiReturn, '=W' + allRow, 'the RETURN SINCE START card shows the all-accounts return');
+  assert.equal(kpiReturn, '=IF($W$5="","—",$W$5)');   // since v1.1.156 from a fixed hidden cell
+  assert.equal(sheet.getRange(5, 23).getValue(), sheet.getRange(allRow, 23).getValue(), 'the RETURN SINCE START card shows the all-accounts return');
   const rules = sheet.cfRules;
   assert.ok(rules.some(r => r.whenTextStartsWith === '✓') && rules.some(r => r.whenTextStartsWith === '⚠'), 'the price\'s sign: ✓ green, ⚠ amber');
   assert.ok([...sheet.cells.values()].some(v => /^=SPARKLINE\(E\d+,\{"charttype","bar"/.test(String(v))), 'the weight as a bar');

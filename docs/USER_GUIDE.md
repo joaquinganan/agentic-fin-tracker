@@ -315,8 +315,9 @@ themselves when they're bank transfers matching the account's keyword (Investmen
 route, a bank whose transfers aren't read yet, pension contributions — add with **➕ Add Balance or Deposit › A deposit**.
 **Realized P/L** (v1.1.154) is what this year's sales gained or lost against their average cost, before fees. A sale's gain
 leaves *Unrealized P/L*, and what you buy with the money starts there at zero; Performance includes both. It is a card at
-2K / 4K, and at FHD it is in the note of *Unrealized P/L*. Sales before the latest Snapshot are not counted (their cost isn't
-known); the card says how many there are.
+2K / 4K, and at FHD it is in the note of *Unrealized P/L*. This year's sales before the latest
+Snapshot count too (v1.1.155): their cost is worked back from the Snapshot through the purchases in the Investment Ledger. A
+stock no longer held at the Snapshot has nothing to go by: it is left out, and the card says how many (*with no known cost*).
 
 If purchases since the start exceed the recorded deposits, Holdings › Performance warns you: a missing deposit counts as gain.
 HAPI emails a notice for every completed deposit, without the amount: the tracker keeps them and lists in

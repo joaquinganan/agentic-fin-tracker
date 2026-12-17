@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.154 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.156 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.154"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.156"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -10237,6 +10237,36 @@ function saveInvestmentEvents(events) {
 }
 
 /**
+ * v1.1.155 (requested): the average cost per share each sale before its account's latest Snapshot had → Map(row → average).
+ * A sale leaves the average as it was and a purchase adds its amount, so from the Snapshot's shares and cost the ledger is
+ * undone row by row, newest first. A sale gets none when nothing is left to go by: sold out, bought again after selling
+ * out, or purchases that don't fit in the Snapshot (a row is missing). `rows` in date order, as computeHoldings has them. Pure.
+ */
+function costBeforeSnapshot(rows, snapshotDay) {
+  const held = {}, out = new Map();
+  const read = r => ({ a: String(r[LG.ACCOUNT]).trim(), t: String(r[LG.TICKER] || '').toUpperCase().trim(), q: invNumber(r[LG.QTY]), amount: invNumber(r[LG.AMOUNT]) });
+  rows.forEach(({ r, key }) => {
+    const x = read(r);
+    if (r[LG.TYPE] !== 'Snapshot' || key !== snapshotDay[x.a] || !x.t || x.t === 'CASH') return;
+    const s = held[x.a + '|' + x.t] || (held[x.a + '|' + x.t] = { qty: 0, cost: 0 });
+    s.qty += x.q; s.cost += x.amount;
+  });
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i].r, type = r[LG.TYPE], x = read(r), s = held[x.a + '|' + x.t];
+    if (!s || !(x.q > 0) || rows[i].key > snapshotDay[x.a]) continue;
+    if (type === 'Split') s.qty /= x.q;
+    else if (type === 'Buy') { s.qty -= x.q; s.cost -= x.amount; }
+    else if (type === 'Sell') {
+      const average = s.cost / s.qty;
+      out.set(r, average);
+      s.qty += x.q; s.cost += average * x.q;
+    }
+    if (!(s.qty > 1e-6 && s.cost > 0)) delete held[x.a + '|' + x.t];
+  }
+  return out;
+}
+
+/**
  * Ledger → positions, cash, other accounts and the year's figures. Pure — see tests/.
  * Average-cost method: a sale removes cost at the position's average cost and the
  * difference is realized P/L. DOP deposits after a snapshot are converted at opts.usdRate
@@ -10268,6 +10298,7 @@ function computeHoldings(values, opts) {
   const pos = (a, t) => positions[a + '|' + t] ||
     (positions[a + '|' + t] = { account: a, ticker: t, qty: 0, cost: 0, realized: 0, dividends: 0, lastPrice: 0, lastPriceDay: '', splits: [] });
 
+  const earlyCost = costBeforeSnapshot(rows, snapshotDay);
   rows.forEach(({ r, key }) => {
     const a = String(r[LG.ACCOUNT]).trim(), type = r[LG.TYPE], t = String(r[LG.TICKER] || '').toUpperCase().trim();
     const q = invNumber(r[LG.QTY]), p = invNumber(r[LG.PRICE]), amount = invNumber(r[LG.AMOUNT]), fee = invNumber(r[LG.FEE]);
@@ -10312,7 +10343,12 @@ function computeHoldings(values, opts) {
       return;
     }
     if (snap && key <= snap) {                   // already inside the snapshot
-      if (type === 'Sell' && inYear) totals.salesBeforeSnapshotYtd++;   // v1.1.154: its cost isn't known, so its gain isn't either
+      // v1.1.155: against the average cost it had, worked back from the Snapshot; without one, counted apart
+      if (type === 'Sell' && inYear) {
+        const average = earlyCost.get(r);
+        if (average > 0) { totals.realizedYtd += amount - average * q; totals.salesYtd++; }
+        else totals.salesBeforeSnapshotYtd++;
+      }
       return;
     }
     const toUsd = value => {
@@ -10435,6 +10471,9 @@ const HC = {
   spark: 15, source: 16, margin: 17, sourceRaw: 18, currency: 19, history: 21, returnNum: 23
 };
 // v1.1.119 (reported): shares, a crypto price and an account's name were cut — wider I, J, K
+// v1.1.156: hidden cells (column W) for what the cards show and is only known at the end, after the prices: the cards hold
+// their formulas from the start, and nothing writes in a merged card once Sheets has drawn it
+const HOLDINGS_LATE = { whereValue: 3, whereNote: 4, returnValue: 5, returnNote: 6 };
 const HOLDINGS_WIDTHS = { 1: 14, 2: 92, 3: 110, 4: 120, 5: 52, 6: 90, 7: 100, 8: 90, 9: 104, 10: 112, 11: 140, 12: 74, 13: 104, 14: 74, 15: 130, 16: 120, 17: 14 };
 const HOLDINGS_TEAL = '#0F5257';
 // v1.1.124: the wide layout (2K / 4K, 2560 wide; the mock approved): every column open, and the right panel in X:AC — past
@@ -10619,9 +10658,10 @@ function buildHoldingsSheet(h, prices) {
   // O:P, and over the right panel dividends X:Y, the day's movers Z:AA and where it is AB:AC (v1.1.154)
   const kc = HL.wide ? [[2, 2], [4, 2], [6, 2], [8, 2], [12, 3], [24, 2]] : [[2, 2], [4, 2], [HC.qty, 2], [HC.value, 2], [HC.pl, 2], [HC.spark, 2]];
   // v1.1.154 (requested): what the year's sales gained — out of Unrealized P/L, and shown nowhere. A sale before the
-  // account's Snapshot has no known cost: counted apart and said. FHD has no room for a card: in Unrealized's note.
+  // account's Snapshot counts too (v1.1.155) unless its cost can't be worked back: counted apart and said. FHD has no room for a card: in Unrealized's note.
   const sales = h.totals.salesYtd, early = h.totals.salesBeforeSnapshotYtd, gained = h.totals.realizedYtd, plural = n => n + ' sale' + (n === 1 ? '' : 's');
   const realizedText = (gained < -0.5 ? '−' : gained >= 0.5 ? '+' : '') + 'US$' + Math.abs(Math.round(gained)).toLocaleString('en-US');
+  const late = (key, empty) => { const cell = '$' + at(HC.returnNum, '$' + HOLDINGS_LATE[key]); return '=IF(' + cell + '="","' + empty + '",' + cell + ')'; };
   const kpis = [
     { c: 2, w: 2, label: 'PORTFOLIO VALUE', value: '=' + at(O.usd, R.grand) + '', fmt: usd0,
       note: '=IFERROR("RD$"&TEXT(' + at(O.usd, R.grand) + '*' + RATE + ',"#,##0")&" · DOP-equivalent","")' },
@@ -10630,7 +10670,7 @@ function buildHoldingsSheet(h, prices) {
     { c: HC.qty, w: 2, label: 'INVESTED (COST)', value: '=' + at(HC.cost, R.posTotal), fmt: usd0, note: 'positions + cash, from the ledger' },
     { c: HC.value, w: 2, label: 'UNREALIZED P/L', value: '=' + at(HC.pl, R.posTotal), fmt: '"▲ US$"#,##0;"▼ US$"#,##0',
       note: '=IFERROR(TEXT(' + at(HC.plPct, R.posTotal) + ',"+0.0%;-0.0%")&" on cost' + (!HL.wide && sales ? ' · ' + year + ' realized ' + realizedText : '') + '","")' },
-    { c: HC.pl, w: 2, label: 'RETURN SINCE START', value: '—', fmt: '"▲ "0.0%;"▼ "0.0%;0.0%', note: 'deposits left out · Modified Dietz' },
+    { c: HC.pl, w: 2, label: 'RETURN SINCE START', value: late('returnValue', '—'), fmt: '"▲ "0.0%;"▼ "0.0%;0.0%', note: late('returnNote', 'deposits left out · Modified Dietz') },
     { c: HC.spark, w: 2, label: year + ' · DIVIDENDS', value: h.totals.dividendsYtd, fmt: usd,
       // v1.1.121: whole numbers — the cents ran past the card
       note: 'fees US$' + h.totals.feesYtd.toFixed(2) + ' · deposits RD$' + Math.round(h.totals.contributionsYtd.DOP).toLocaleString('en-US') +
@@ -10641,27 +10681,28 @@ function buildHoldingsSheet(h, prices) {
     const tick = col(HC.ticker), move = col(DAY_CHANGE_COL), sign = '"▲ 0.0%;▼ 0.0%;0.0%"';
     const pick = fn => 'INDEX(' + tick + ',MATCH(' + fn + '(' + move + '),' + move + ',0))&"  "&TEXT(' + fn + '(' + move + '),' + sign + ')';
     kpis.push({ c: 10, w: 2, label: year + ' · REALIZED P/L', value: sales ? gained : '—', fmt: '"▲ US$"#,##0;"▼ US$"#,##0;"US$"0',
-      note: (sales ? plural(sales) : 'no sales') + (early ? ' · ' + early + ' before Snapshot not counted' : '') });
+      note: (sales ? plural(sales) : 'no sales') + (early ? ' · ' + early + ' with no known cost' : '') });
     kpis.push({ c: 15, w: 2, label: 'CASH', value: nCash ? '=SUM(' + at(HC.value, R.cashFirst) + ':' + at(HC.value, R.posTotal - 1) + ')' : 0, fmt: usd0,
       note: nCash ? h.cash.map(c => c.account + ' US$' + Math.round(c.amount).toLocaleString('en-US')).join(' · ') : 'no cash in the ledger' });
     kpis.push({ c: 26, w: 2, label: 'TODAY\'S MOVERS', value: h.positions.length ? '=IFERROR(' + pick('MAX') + ',"—")' : '—', fmt: '@',
       note: h.positions.length ? '=IFERROR("worst: "&' + pick('MIN') + ',"")' : '' });
-    kpis.push({ c: 28, w: 2, label: 'WHERE IT IS', value: '—', fmt: '@', note: 'by account, after the refresh' });
-    R.whereCard = { row: R.kpiValue, col: 28 };
+    kpis.push({ c: 28, w: 2, label: 'WHERE IT IS', value: late('whereValue', '—'), fmt: '@', note: late('whereNote', 'by account, after the refresh') });
   }
   sheet.setRowHeight(R.kpiLabel, 22); sheet.setRowHeight(R.kpiValue, 38); sheet.setRowHeight(R.kpiNote, 22);
+  // v1.1.155 (reported: a grey line inside the return card, L|M): a card draws only its left side — the next card or the grey
+  // margin closes it.
+  sheet.getRange(R.kpiLabel, 1, 3, HL.margin).setBorder(false, false, false, false, false, false);
   kpis.forEach(k => {
     const block = sheet.getRange(R.kpiLabel, k.c, 3, k.w);
     block.mergeAcross();
-    block.setBackground(T.panel).setHorizontalAlignment('left').setBorder(null, true, null, true, null, null, T.page, border.SOLID_THICK);
+    block.setBackground(T.panel).setHorizontalAlignment('left').setBorder(null, true, null, null, null, null, T.page, border.SOLID_THICK);
     sheet.getRange(R.kpiLabel, k.c, 1, k.w).setBorder(true, null, null, null, null, null, HOLDINGS_TEAL, border.SOLID_THICK);
     sheet.getRange(R.kpiLabel, k.c).setValue(k.label).setFontSize(8).setFontWeight('bold').setFontColor(T.muted);
     // v1.1.119 (reported: "US$12,345.6…" cut): whole dollars, 18 pt
     sheet.getRange(R.kpiValue, k.c).setValue(k.value).setFontSize(18).setFontWeight('bold').setFontColor('#202124').setNumberFormat(k.fmt);
     sheet.getRange(R.kpiNote, k.c).setValue(k.note).setFontSize(8).setFontColor(T.muted);
   });
-  R.kpiReturnCol = kpis[4].c;
-  if (HL.wide) sheet.getRange(R.kpiValue, 26).setFontSize(14);   // the day's movers: a ticker and a change, as "where it is"
+  if (HL.wide) [26, 28].forEach(c => sheet.getRange(R.kpiValue, c).setFontSize(14));   // the day's movers and "where it is": longer texts
   sheet.setRowHeight(7, 10);
 
   // ---- positions
@@ -10803,7 +10844,7 @@ function setHoldingsBanner(sheet, warnings) {
   const tail = holdingsBannerTail ? sheet.getRange(HOLDINGS_BANNER_ROW, holdingsBannerTail.c1, 1, holdingsBannerTail.n) : null;
   sheet.getRange(HOLDINGS_BANNER_ROW, 2).setNote('');
   if (!(warnings || []).length) {
-    band.setValue('').setBackground(null); if (tail) tail.setBackground(null);
+    band.setValue('').setBackground(DASH_THEME.page); if (tail) tail.setBackground(DASH_THEME.page);   // v1.1.156: it was white
     sheet.setRowHeight(HOLDINGS_BANNER_ROW, 10); return;
   }
   if (tail) tail.setBackground('#FFF4E0');   // v1.1.124: wide — the band goes on over the right panel
@@ -11000,8 +11041,8 @@ function refreshHoldings(timeLap) {
   // v1.1.117: Performance and the value over time at the right of Other accounts, "Where it is" under them; then the notes
   const end = writePerformanceBlock(built.sheet, built.rows.lower, h.returns, readHistory(),
     Object.keys(byAccount).map(a => ({ account: a, value: byAccount[a] })),
-    { row: built.rows.kpiValue, col: built.rows.kpiReturnCol, whereRow: built.rows.whereHead, warnings: h.warnings,
-      perf: built.layout.perf, chartRows: built.layout.chartRows, whereCard: built.rows.whereCard });   // v1.1.124: the layout's
+    { whereRow: built.rows.whereHead, warnings: h.warnings,
+      perf: built.layout.perf, chartRows: built.layout.chartRows, whereCard: built.layout.wide });   // v1.1.124: the layout's
   writeHoldingsNotes(built.sheet, h.warnings, Math.max(end, built.rows.bottom) + 2);
   timeLap('performance');
   // v1.1.42: every deposit notice without a recorded deposit goes to Unrecognized; recorded ones drop off it
@@ -11634,8 +11675,9 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
       .setBorder(true, null, null, null, null, null, HOLDINGS_TEAL, border.SOLID);
     if (kpi) {   // the KPI card shows the all-accounts return (a number, kept in a hidden cell)
       sheet.getRange(totalRow, HC.returnNum).setValue(returns.total.periodReturn === null ? '' : returns.total.periodReturn);
-      sheet.getRange(kpi.row, kpi.col).setFormula('=' + L(HC.returnNum) + totalRow);
-      sheet.getRange(kpi.row + 1, kpi.col).setValue('since ' + returns.total.start + ' · deposits left out');
+      // v1.1.156 (reported: a grey line inside two cards, L|M and AB|AC in rows 5-6): never in the card itself
+      sheet.getRange(HOLDINGS_LATE.returnValue, HC.returnNum).setValue(returns.total.periodReturn === null ? '' : returns.total.periodReturn);
+      sheet.getRange(HOLDINGS_LATE.returnNote, HC.returnNum).setValue('since ' + returns.total.start + ' · deposits left out');
     }
   }
   sheet.setConditionalFormatRules(sheet.getConditionalFormatRules().concat([
@@ -11689,8 +11731,8 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
   // v1.1.124: wide — a card: the two largest, the rest under them
   if (kpi && kpi.whereCard && alloc.length) {
     const total = alloc.reduce((s, a) => s + a.value, 0), share = a => a.account + ' ' + Math.round(total > 0 ? 100 * a.value / total : 0) + '%';
-    sheet.getRange(kpi.whereCard.row, kpi.whereCard.col).setValue(alloc.slice(0, 2).map(share).join(' · ')).setFontSize(14);
-    sheet.getRange(kpi.whereCard.row + 1, kpi.whereCard.col).setValue(alloc.slice(2).map(share).join(' · ') || 'all of it');
+    sheet.getRange(HOLDINGS_LATE.whereValue, HC.returnNum).setValue(alloc.slice(0, 2).map(share).join(' · '));
+    sheet.getRange(HOLDINGS_LATE.whereNote, HC.returnNum).setValue(alloc.slice(2).map(share).join(' · ') || 'all of it');
   }
   if (whereRow && alloc.length) {
     const lc1 = HC.ticker, lc2 = HC.price, total = alloc.reduce((s, a) => s + a.value, 0);
