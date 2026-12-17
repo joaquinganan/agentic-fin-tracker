@@ -291,6 +291,10 @@ rendimiento del año, registra también el saldo al inicio del año.
 - **Performance:** la ganancia de cada cuenta es *valor actual − valor inicial − dinero que metiste*. Las compras no
   cuentan como aporte, porque solo convierten efectivo en acciones; los **depósitos** sí. El rendimiento anualizado
   aparece a partir de 180 días.
+- **Realized P/L** (v1.1.154): lo que ganaron o perdieron tus ventas de este año contra su costo promedio, sin restar
+  comisiones. Al vender, esa ganancia sale de *Unrealized P/L*, y lo que compras con ese dinero empieza ahí en cero: para
+  saber cómo te ha ido en total, mira Performance, que incluye ambas. Es una tarjeta en 2K / 4K; en FHD va en la nota de
+  *Unrealized P/L*. Las ventas anteriores al último Snapshot no se cuentan (no se conoce su costo); la tarjeta dice cuántas son.
 - Si lo que compraste supera lo que depositaste, Performance lo advierte: probablemente falta registrar algún depósito, y
   ese dinero se estaría contando como ganancia.
 - **📊 Tracker › 📈 Refresh Investments** actualiza todo al momento.

@@ -154,7 +154,7 @@ and the email filters.
 - **🖥️ Display size** — (v1.1.124) **FHD** (1920 wide, the default) or **2K / 4K** (2560 wide; a 4K screen at 150 %
   Windows scaling is the same width, or use Sheets' zoom at 150 %). The wide Holdings shows every column of the positions
   (avg cost, cost basis and dividends are not folded) and, at their right, Other accounts, Performance and the value over
-  time, with three more cards: cash, the day's movers and where it is. The wide Dashboard (v1.1.125) adds a third panel:
+  time, with four more cards: cash, realized P/L, the day's movers and where it is. The wide Dashboard (v1.1.125) adds a third panel:
   the month chart and its table, open, beside the categories and your cards; fixed vs. variable and income & deductions
   become cards (the income lines stay folded, under the panels). The choice is the spreadsheet's (the layout is in the
   sheet); both are rebuilt when you change it.
@@ -313,6 +313,11 @@ apply to every future transaction too, add a Custom Rule instead. (Edits in the 
 An account's gain is its value now − its value at the start − the money put in since. Deposits are recorded by
 themselves when they're bank transfers matching the account's keyword (Investment Accounts); anything else — another
 route, a bank whose transfers aren't read yet, pension contributions — add with **➕ Add Balance or Deposit › A deposit**.
+**Realized P/L** (v1.1.154) is what this year's sales gained or lost against their average cost, before fees. A sale's gain
+leaves *Unrealized P/L*, and what you buy with the money starts there at zero; Performance includes both. It is a card at
+2K / 4K, and at FHD it is in the note of *Unrealized P/L*. Sales before the latest Snapshot are not counted (their cost isn't
+known); the card says how many there are.
+
 If purchases since the start exceed the recorded deposits, Holdings › Performance warns you: a missing deposit counts as gain.
 HAPI emails a notice for every completed deposit, without the amount: the tracker keeps them and lists in
 **Unrecognized** each one with no deposit recorded near its date — add that deposit's amount and the row goes away.

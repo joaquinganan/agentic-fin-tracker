@@ -44,7 +44,7 @@ test('Holdings, FHD then 2K / 4K: no line left inside a card (the screenshot: H|
   h.ctx.setDisplaySizeFHD();
   h.ctx.setDisplaySizeWide();
   assert.deepEqual(innerBorders(sheet()), []);
-  // the dividends card is L:N in every row of the card
+  // the return card (v1.1.154; the dividends one before) is L:N in every row of the card
   [4, 5, 6].forEach(r => assert.ok(sheet().merges.some(m => m.r1 === r && m.c1 === 12 && m.c2 === 14), 'row ' + r));
 });
 
@@ -55,11 +55,11 @@ test('Holdings, 2K / 4K then FHD: none either', () => {
   assert.deepEqual(innerBorders(sheet()), []);
 });
 
-test('a border an older build left inside "Where it is" (AA|AB, rows 5-6) is gone after the rebuild', () => {
+test('a border an older build left inside "Where it is" (AB|AC since v1.1.154, rows 5-6) is gone after the rebuild', () => {
   const { h, sheet } = holdings();
   h.ctx.setDisplaySizeWide();
-  sheet().getRange(5, 27, 2, 1).setBorder(null, null, null, true, null, null, '#EEF2F7', 'SOLID_THICK');
-  assert.deepEqual(innerBorders(sheet()), ['R5C27|C28', 'R6C27|C28'], 'fixture: the line is there');
+  sheet().getRange(5, 28, 2, 1).setBorder(null, null, null, true, null, null, '#EEF2F7', 'SOLID_THICK');
+  assert.deepEqual(innerBorders(sheet()), ['R5C28|C29', 'R6C28|C29'], 'fixture: the line is there');
   h.ctx.setDisplaySizeWide();
   assert.deepEqual(innerBorders(sheet()), []);
 });

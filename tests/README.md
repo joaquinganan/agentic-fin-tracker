@@ -96,6 +96,9 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v218.test.js` | v1.1.118: the Dashboard builds over a Year tab left by a stopped run; no freeze cuts a merged cell (the mock refuses it, as Sheets does). |
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
 | `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
+| `v254.test.js` | v1.1.154: the year's realized P/L in Holdings — a card at 2K / 4K, in Unrealized's note at FHD; sales before the Snapshot counted apart. |
+| `v253.test.js` | v1.1.153: the price check compares with the newest of the last trade and Portfolio History (split-adjusted, 30 days), so a steady rise over 50% stays live. A limit order with a fee of cents counts it once. |
+| `v252.test.js` | v1.1.152: BHD's card statement with cancelled purchases and from a card at 0 (strictly checked); Subject in Unrecognized fits its text and keeps a width set by hand. |
 | `v251.test.js` | v1.1.151: after a summary from a version without "Cashback credited", the last week's cashback is announced, once. |
 | `v250.test.js` | v1.1.150: BHD's card statement — purchases, payment, "Ahorro Mi País" as cashback, years, dues; anything that doesn't add up or isn't known takes nothing. |
 | `v249.test.js` | v1.1.149: "Cashback credited" in the daily email, by when the row was saved since the last summary sent (kept through a failed one); the month's tile says it is an estimate. |

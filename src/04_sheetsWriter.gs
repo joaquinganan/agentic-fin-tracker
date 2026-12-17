@@ -2698,7 +2698,12 @@ function styleUnrecognizedSheet(sheet) {
     rule().whenTextStartsWith('Deposit without amount').setBackground('#EAF1FE').setFontColor('#1D4ED8').setRanges([reason]).build(),   // v1.1.42
     rule().whenFormulaSatisfied('=AND($A2<>"",ISEVEN(ROW()))').setBackground(SHEET_THEME.stripe).setRanges([all]).build()
   ]);
-  [125, 85, 260, 250, 420, 60, 70, 85, 85].forEach((w, i) => sheet.setColumnWidth(i + 1, w));
+  // v1.1.152 (reported): Subject went back to 260 on every recategorize, cutting longer subjects and undoing a width set by
+  // hand. It fits its text now, up to 420, and never gets narrower (as autoFitColumns does in the data sheets).
+  const subject = sheet.getColumnWidth(3);
+  [125, 85, 0, 250, 420, 60, 70, 85, 85].forEach((w, i) => { if (w) sheet.setColumnWidth(i + 1, w); });
+  sheet.autoResizeColumns(3, 1);
+  sheet.setColumnWidth(3, Math.max(subject, Math.min(420, Math.max(260, sheet.getColumnWidth(3) + 24))));
 }
 
 /** v1.1.36: Gmail ids of every email already in Transactions (MessageId is "<gmail id>_<n>"), to skip re-reading them. */

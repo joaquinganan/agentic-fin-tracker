@@ -2,6 +2,46 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.154 (Dec 17, 2026) — Holdings shows what the year's sales gained
+- **Requested:** a sale's gain leaves Unrealized P/L, and the money put in another stock starts there at zero, so after
+  selling winners that figure can be negative while the account is up. The gain was computed and shown nowhere.
+  - **2K / 4K:** a new card, **REALIZED P/L**, beside Unrealized. Return since start moves to L:N, dividends to X:Y, the
+    day's movers to Z:AA and "Where it is" to AB:AC.
+  - **FHD:** its six cards fill the visible columns, so it goes in the note of Unrealized P/L.
+- It is the sale against the average cost, before fees, for this year. A sale before the account's latest Snapshot has no known
+  cost in the ledger: it isn't counted, and the card says how many there are. Performance already included all of them.
+- Tests: `tests/v254.test.js`; `tests/v224` and `tests/v232` adjusted to the cards' new columns.
+
+### v1.1.153 (Dec 17, 2026) — a stock up over 50% since its purchase keeps its live price
+- **Reported:** a position showed "⚠ last known — check symbol", cut by the panel at its right, and stayed at its purchase
+  price. The symbol was right. The check that catches a ticker Google maps to another security sets aside a live price
+  more than 50% away from the last known one, and that was always the last *trade's*: a recent listing that rose past
+  +50% in weeks was frozen there, with its value, P/L and the totals too low.
+- **Fix:** the last known price is now the newest of the last trade and the one Portfolio History recorded (in today's
+  shares after a split), so the check looks at the jump since the last recorded day. It also covers positions with no
+  trade in 90 days, which had no check: a split of one of those is now noticed. From the history the check lasts 30 days;
+  after that the live price is trusted, since that symbol had already given a right one.
+- The Price column says "⚠ check symbol" or "⚠ possible 3-for-1 split", without "last known — ", so it fits.
+- **Also:** a HAPI limit order with a fee of cents counted the fee twice. Its Cost includes the fee (v1.1.38), but a cents fee
+  is within the tolerance of that comparison, so the Cost was taken as quantity × price and the fee subtracted again. The
+  closest reading wins now. Rows already saved keep their Amount: in the Investment Ledger, a "Limit order" row whose
+  Amount is not Quantity × Price needs it corrected by hand (cents).
+- Tests: `tests/v253.test.js`; `tests/v217` adjusted to the shorter text.
+
+### v1.1.152 (Dec 17, 2026) — three BHD card statements that "didn't add up"; Subject's width in Unrecognized
+- **Reported:** three of BHD's card statements went to Unrecognized, with nothing taken from them. Read with the real PDFs:
+  - **Cancelled purchases.** "ANULACION COMPRA" carries the card's last 4 digits like a purchase, so it was added as a debit.
+    It is a refund now, saved negative with the merchant of the purchase just above it (same two dates), so it nets in that
+    category. Any other "ANULACION …" is not guessed: the statement goes to Unrecognized.
+  - **A card that was at 0.** BHD then prints as the previous balance the one after the first day with movements, so the
+    balances didn't follow. That is accepted only when the figure is exactly that day's net and the rows alone give the
+    closing balance; otherwise nothing is taken, as before.
+- **Reported:** Recategorize set **Subject** in Unrecognized back to 260 px, cutting longer subjects and undoing a width set
+  by hand. It fits its text up to 420 px and never gets narrower.
+- The three statements are read by the next run that covers their dates (📅 Monitor by Date Range), and their rows leave
+  Unrecognized.
+- Tests: `tests/v252.test.js`, with invented data.
+
 ### v1.1.151 (Dec 16, 2026) — cashback read just before the update is announced too
 - **Reported:** a LAFISE statement with cashback was read by the morning run, that morning's summary came from a version
   without **Cashback credited**, and after the update the section left it out: it started from the last summary sent,

@@ -101,10 +101,11 @@ test('wide: the cards — cash, the day\'s movers from the hidden changepct, whe
   assert.equal(sheet.getRange(4, 15).getValue(), 'CASH');
   assert.match(String(sheet.getRange(5, 15).getValue()), /^=SUM\(K\d+:K\d+\)$/);
   assert.match(String(sheet.getRange(6, 15).getValue()), /HAPI US\$25/);
-  assert.equal(sheet.getRange(4, 24).getValue(), 'TODAY\'S MOVERS');
-  assert.match(String(sheet.getRange(5, 24).getValue()), /INDEX\(B10:B11,MATCH\(MAX\(T10:T11\),T10:T11,0\)\)/);
-  assert.equal(sheet.getRange(4, 26).getValue(), 'WHERE IT IS');
-  assert.match(String(sheet.getRange(5, 26).getValue()), /^Pension fund \d+% · /);
-  assert.equal(sheet.getRange(4, 10).getValue(), 'RETURN SINCE START');
-  assert.match(String(sheet.getRange(5, 10).getValue()), /^=W\d+$/, 'the return card reads the hidden return');
+  // v1.1.154: realized P/L took J:K; the return moved to L:N, dividends to X:Y, the movers to Z:AA, where it is to AB:AC
+  assert.equal(sheet.getRange(4, 26).getValue(), 'TODAY\'S MOVERS');
+  assert.match(String(sheet.getRange(5, 26).getValue()), /INDEX\(B10:B11,MATCH\(MAX\(T10:T11\),T10:T11,0\)\)/);
+  assert.equal(sheet.getRange(4, 28).getValue(), 'WHERE IT IS');
+  assert.match(String(sheet.getRange(5, 28).getValue()), /^Pension fund \d+% · /);
+  assert.equal(sheet.getRange(4, 12).getValue(), 'RETURN SINCE START');
+  assert.match(String(sheet.getRange(5, 12).getValue()), /^=W\d+$/, 'the return card reads the hidden return');
 });

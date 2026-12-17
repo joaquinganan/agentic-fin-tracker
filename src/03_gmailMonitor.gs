@@ -2027,9 +2027,13 @@ function parseBDICardStatement(text) {
  * TRANSACCIONES EN RD$ PESOS ** <debits> <credits>". One amount per row, in either column: a purchase has the card's last 4;
  * a row without them is known by its concept — "PAGO …" the card payment, "AHORRO MI PAIS" the program's cashback, interest
  * and charges → Bank fees & taxes — and an unknown one sends the statement to Unrecognized. The rows must match the total
- * line, the first page and the balance chain, or nothing is taken. One sample, without rows in dollars. Pure.
+ * line, the first page and the balance chain, or nothing is taken. Pure.
+ * v1.1.152, from three real statements: "ANULACION COMPRA" has the card's last 4 too, but is a credit: a refund, with the
+ * merchant of the purchase just above it (same two dates), so it nets in that category. And when the card was at 0, the
+ * "previous balance" printed is the balance after the first day with movements (posting date): accepted only when it is
+ * exactly that and the rows alone give the closing balance.
  */
-const BHD_CARD_ROW_RE = /^(\d{2})\/(\d{2}) \d{2}\/\d{2} (?:(\d{4}) )?(.+?) ([\d,]+\.\d{2})$/;
+const BHD_CARD_ROW_RE = /^(\d{2})\/(\d{2}) (\d{2})\/(\d{2}) (?:(\d{4}) )?(.+?) ([\d,]+\.\d{2})$/;
 const BHD_CARD_TOTAL_RE = /^\W*TOTAL TRANSACCIONES EN (RD|US)\$[^\d]*([\d,]+\.\d{2}) ([\d,]+\.\d{2})$/i;
 function parseBHDCardStatement(text) {
   const lines = String(text || '').replace(/\u00a0/g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim());
@@ -2044,16 +2048,19 @@ function parseBHDCardStatement(text) {
   out.cut = dates[3] + '-' + dates[2] + '-' + dates[1];
   const summary = {};
   ['DOP', 'USD'].forEach((c, i) => { const v = top.map(m => num(m[i + 1])); summary[c] = { previous: v[0], credits: v[1], debits: v[2], closing: v[3] }; });
-  const kindOf = (card, d) => card ? 'purchase' : /^(?:SU )?(?:PAGO|ABONO)\b/i.test(d) ? 'payment' : /^AHORRO MI PA[IÍ]S\b|CASH\s?BACK/i.test(d) ? 'cashback' :
+  const kindOf = (card, d) => /^ANULACI[OÓ]N\b/i.test(d) ? (/^ANULACI[OÓ]N (?:DE )?COMPRA\b/i.test(d) ? 'refund' : '') :
+    card ? 'purchase' : /^(?:SU )?(?:PAGO|ABONO)\b/i.test(d) ? 'payment' : /^AHORRO MI PA[IÍ]S\b|CASH\s?BACK/i.test(d) ? 'cashback' :
     /^(?:INTER[EÉ]S(?:ES)?|CARGOS?|COMISI[OÓ]N(?:ES)?|MORA|SEGURO)\b/i.test(d) ? 'fee' : /^(?:DEVOLUCI[OÓ]N|REEMBOLSO|REVERSO)\b/i.test(d) ? 'refund' : '';
   const sum = (rows, d) => +rows.filter(r => r.direction === d).reduce((s, r) => s + r.amount, 0).toFixed(2);
   let pending = [];
   lines.forEach(line => {
     let m = line.match(BHD_CARD_ROW_RE);
     if (m) {
-      const kind = kindOf(m[3], m[4]), year = Number(dates[3]) - (m[2] > dates[2] ? 1 : 0);
-      if (!kind) out.problems.push('a row of an unknown kind: "' + m[4] + '"');
-      pending.push({ day: year + '-' + m[2] + '-' + m[1], description: m[4].replace(/-[A-Z]{2}$/, ''), amount: num(m[5]), currency: '',
+      const kind = kindOf(m[5], m[6]), dayOf = (d, mo) => (Number(dates[3]) - (mo > dates[2] ? 1 : 0)) + '-' + mo + '-' + d;
+      if (!kind) out.problems.push('a row of an unknown kind: "' + m[6] + '"');
+      const day = dayOf(m[1], m[2]), posted = dayOf(m[3], m[4]), above = pending[pending.length - 1];
+      const cancels = /^ANULACI/i.test(m[6]) && above && above.kind === 'purchase' && above.day === day && above.posted === posted;
+      pending.push({ day: day, posted: posted, description: cancels ? above.description : m[6].replace(/-[A-Z]{2}$/, ''), amount: num(m[7]), currency: '',
         direction: kind === 'purchase' || kind === 'fee' ? 'debit' : 'credit', kind: kind });
       return;
     }
@@ -2074,7 +2081,9 @@ function parseBHDCardStatement(text) {
       out.problems.push(c + ' rows add up to ' + debits.toFixed(2) + ' in debits and ' + credits.toFixed(2) + ' in credits, the first page says ' +
         s.debits.toFixed(2) + ' and ' + s.credits.toFixed(2));
     }
-    if (!near(s.previous + s.debits - s.credits, s.closing)) out.problems.push(c + ' balances do not follow: ' + s.previous.toFixed(2) + ' to ' + s.closing.toFixed(2));
+    const first = rows.map(r => r.posted).sort()[0], firstDay = rows.filter(r => r.posted === first);
+    const fromZero = rows.length > 0 && near(s.debits - s.credits, s.closing) && near(sum(firstDay, 'debit') - sum(firstDay, 'credit'), s.previous);
+    if (!near(s.previous + s.debits - s.credits, s.closing) && !fromZero) out.problems.push(c + ' balances do not follow: ' + s.previous.toFixed(2) + ' to ' + s.closing.toFixed(2));
   });
   if (out.problems.length) return out;
   out.entries = cardStatementEntries(out.cut, out.rows, 'BHD cashback (statement)', true);

@@ -72,6 +72,9 @@ function isCryptoPair(ticker) { return /^[A-Z]{3,}USD$/.test(ticker) && ticker.l
 // v1.1.31: the sanity check only trusts a RECENT last known price — after months without trades a 50%+ move is real
 // (the first version would have frozen such a position at its old price, labelled "check symbol").
 const SANITY_MAX_AGE_DAYS = 90;
+// v1.1.153: the same when the last known price comes from Portfolio History: that symbol already gave a right price once, so
+// a 50%+ jump is a split or a real move. Time enough to add the Split row; then the live price is trusted.
+const SANITY_HISTORY_MAX_AGE_DAYS = 30;
 function daysBetween(fromKey, toKey) {
   const d = k => { const p = String(k).split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]); };
   return Math.round((d(toKey) - d(fromKey)) / 86400000);
@@ -278,8 +281,10 @@ function parseHapiMessage(message) {
     const tolerance = Math.max(0.05, cost$ * 0.005), gross = q * p;
     // v1.1.38: a market order's Cost is quantity × price (the fee apart); a LIMIT order's Cost includes the fee
     // (e.g. 2 × 150.25 + 2.99 = 303.49 — the rule seen in a live email). Either way the cost basis is quantity × price, as HAPI shows it.
-    const feeApart = Math.abs(gross - cost$) <= tolerance;
-    const feeIncluded = fee > 0 && (Math.abs(gross + fee - cost$) <= tolerance || Math.abs(gross - fee - cost$) <= tolerance);
+    // v1.1.153: the tolerance is wider than a fee of cents, so both can hold: the closest one is the Cost's (with the fee
+    // in it, a US$0.10 fee was counted twice, in the cost basis and in the fee)
+    const apartBy = Math.abs(gross - cost$), withFeeBy = fee > 0 ? Math.min(Math.abs(gross + fee - cost$), Math.abs(gross - fee - cost$)) : Infinity;
+    const feeIncluded = withFeeBy <= tolerance && withFeeBy < apartBy, feeApart = !feeIncluded && apartBy <= tolerance;
     if (!(q > 0) || !(p > 0) || !(feeApart || feeIncluded)) {
       return { kind: 'unparsed', reason: 'quantity × average price does not match the cost' };
     }
@@ -466,7 +471,7 @@ function computeHoldings(values, opts) {
   // starts — it isn't an "other account", and its value isn't added twice
   const positionAccounts = new Set(rows.filter(x => ['Snapshot', 'Buy', 'Sell'].indexOf(x.r[LG.TYPE]) !== -1)
     .map(x => String(x.r[LG.ACCOUNT]).trim()));
-  const totals = { dividendsYtd: 0, feesYtd: 0, realizedYtd: 0, contributionsYtd: { USD: 0, DOP: 0 } };
+  const totals = { dividendsYtd: 0, feesYtd: 0, realizedYtd: 0, salesYtd: 0, salesBeforeSnapshotYtd: 0, contributionsYtd: { USD: 0, DOP: 0 } };
   const warnings = [];
   if (undated) warnings.push(undated + ' Investment Ledger row(s) have no date and are not counted — add their date');
   const pos = (a, t) => positions[a + '|' + t] ||
@@ -515,7 +520,10 @@ function computeHoldings(values, opts) {
       x.splits.push({ day: key, ratio: q });
       return;
     }
-    if (snap && key <= snap) return;             // already inside the snapshot
+    if (snap && key <= snap) {                   // already inside the snapshot
+      if (type === 'Sell' && inYear) totals.salesBeforeSnapshotYtd++;   // v1.1.154: its cost isn't known, so its gain isn't either
+      return;
+    }
     const toUsd = value => {
       if (cur !== 'DOP') return value;
       cashEstimated[a] = true;
@@ -535,7 +543,7 @@ function computeHoldings(values, opts) {
       x.qty -= sold; x.cost -= average * sold;
       const gain = amount * (sold / q) - average * sold;
       x.realized += gain;
-      if (inYear) totals.realizedYtd += gain;
+      if (inYear) { totals.realizedYtd += gain; totals.salesYtd++; }
       cash[a] = (cash[a] || 0) + amount - fee;
     } else if (type === 'Dividend') {
       cash[a] = (cash[a] || 0) + amount;
@@ -577,13 +585,24 @@ function formulaNumber(x) {
 }
 
 /**
+ * v1.1.153 (reported: a stock held at its purchase price): the last known price of a position, { price, day, maxAge } — the last
+ * trade's, or the one Portfolio History recorded on a later day (`seen`: by account|ticker, in today's shares). Compared
+ * with the last trade only, a stock that rose over 50% in a few weeks was taken for a wrong symbol. Pure.
+ */
+function lastKnownPrice(p, seen) {
+  const x = (seen || {})[p.account + '|' + p.ticker];
+  if (x && x.price > 0 && x.day > (p.lastPriceDay || '')) return { price: x.price, day: x.day, maxAge: SANITY_HISTORY_MAX_AGE_DAYS };
+  return { price: p.lastPrice, day: p.lastPriceDay, maxAge: SANITY_MAX_AGE_DAYS };
+}
+
+/**
  * Price and Price source cells of a position. Stocks/ETFs: GOOGLEFINANCE formulas (live in the sheet). Crypto: the
  * value fetched from Coinbase (opts.fetched). Both fall back to the last known price, and both are compared with it
  * when that price is recent (see PRICE_SANITY, SANITY_MAX_AGE_DAYS).
  */
 function holdingPriceFormulas(ticker, lastPrice, opts) {
   opts = opts || {};
-  const recent = !(opts.lastPriceDay && opts.today) || daysBetween(opts.lastPriceDay, opts.today) <= SANITY_MAX_AGE_DAYS;
+  const recent = !(opts.lastPriceDay && opts.today) || daysBetween(opts.lastPriceDay, opts.today) <= (opts.maxAge || SANITY_MAX_AGE_DAYS);
   if (isCryptoPair(ticker)) {
     const fetched = Number(opts.fetched) || 0;
     if (fetched > 0 && !(lastPrice > 0 && recent && Math.abs(fetched / lastPrice - 1) > PRICE_SANITY)) {
@@ -653,7 +672,8 @@ function writeHoldingPositions(sheet, h, prices, R) {
     return;
   }
   h.positions.forEach((p, i) => {
-    const r = R.posFirst + i, f = holdingPriceFormulas(p.ticker, p.lastPrice, { lastPriceDay: p.lastPriceDay,
+    const known = lastKnownPrice(p, prices.seen);
+    const r = R.posFirst + i, f = holdingPriceFormulas(p.ticker, known.price, { lastPriceDay: known.day, maxAge: known.maxAge,
       today: prices.today, fetched: (prices.fetched || {})[p.ticker], fetchedAt: prices.fetchedAt });
     const at = c => L(c) + r;
     const row = {};
@@ -668,7 +688,7 @@ function writeHoldingPositions(sheet, h, prices, R) {
     // the source with its sign: ✓ a live price, ⚠ anything else (its own text stays in the hidden column for the run)
     const raw = at(HC.sourceRaw);
     // v1.1.119: "✓ Coinbase" (its time is in the hidden text) — the whole of it overflowed the table
-    row[HC.source] = '=IF(' + raw + '="live","✓ live",IF(LEFT(' + raw + ',8)="Coinbase","✓ Coinbase",IF(' + raw + '="","","⚠ "&' + raw + ')))';
+    row[HC.source] = '=IF(' + raw + '="live","✓ live",IF(LEFT(' + raw + ',8)="Coinbase","✓ Coinbase",IF(' + raw + '="","","⚠ "&SUBSTITUTE(' + raw + ',"last known — ",""))))';   // v1.1.153: "⚠ check symbol" — the whole ran under the next panel
     row[HC.day] = '=IF(T' + r + '="","",T' + r + ')';
     [HC.ticker, HC.account, HC.weight, HC.avg, HC.cost, HC.div, HC.qty, HC.price, HC.value, HC.pl, HC.plPct, HC.sourceRaw, HC.source, HC.day]
       .forEach(c => { const v = row[c]; const cell = sheet.getRange(r, c); typeof v === 'string' && v.charAt(0) === '=' ? cell.setFormula(v) : cell.setValue(v); });
@@ -804,9 +824,13 @@ function buildHoldingsSheet(h, prices) {
   const col = c => L(c) + R.posFirst + ':' + L(c) + R.posLast;
   const dayUsd = 'SUMPRODUCT(' + col(HC.value) + ',IFERROR(' + col(DAY_CHANGE_COL) + '/(1+' + col(DAY_CHANGE_COL) + '),0))';
   const at = (c, r) => L(c) + r;
-  // v1.1.124: where each card is — FHD B:C · D:E · I:J · K:L · M:N · O:P; wide B:C · D:E · F:G · H:I · J:K · L:N, and cash,
-  // the day's movers and where it is
-  const kc = HL.wide ? [[2, 2], [4, 2], [6, 2], [8, 2], [10, 2], [12, 3]] : [[2, 2], [4, 2], [HC.qty, 2], [HC.value, 2], [HC.pl, 2], [HC.spark, 2]];
+  // v1.1.124: where each card is — FHD B:C · D:E · I:J · K:L · M:N · O:P; wide B:C · D:E · F:G · H:I, realized J:K, L:N, cash
+  // O:P, and over the right panel dividends X:Y, the day's movers Z:AA and where it is AB:AC (v1.1.154)
+  const kc = HL.wide ? [[2, 2], [4, 2], [6, 2], [8, 2], [12, 3], [24, 2]] : [[2, 2], [4, 2], [HC.qty, 2], [HC.value, 2], [HC.pl, 2], [HC.spark, 2]];
+  // v1.1.154 (requested): what the year's sales gained — out of Unrealized P/L, and shown nowhere. A sale before the
+  // account's Snapshot has no known cost: counted apart and said. FHD has no room for a card: in Unrealized's note.
+  const sales = h.totals.salesYtd, early = h.totals.salesBeforeSnapshotYtd, gained = h.totals.realizedYtd, plural = n => n + ' sale' + (n === 1 ? '' : 's');
+  const realizedText = (gained < -0.5 ? '−' : gained >= 0.5 ? '+' : '') + 'US$' + Math.abs(Math.round(gained)).toLocaleString('en-US');
   const kpis = [
     { c: 2, w: 2, label: 'PORTFOLIO VALUE', value: '=' + at(O.usd, R.grand) + '', fmt: usd0,
       note: '=IFERROR("RD$"&TEXT(' + at(O.usd, R.grand) + '*' + RATE + ',"#,##0")&" · DOP-equivalent","")' },
@@ -814,7 +838,7 @@ function buildHoldingsSheet(h, prices) {
       note: h.positions.length ? '=IFERROR(TEXT(' + dayUsd + '/(' + at(HC.value, R.posTotal) + '-' + dayUsd + '),"+0.00%;-0.00%")&" on positions","")' : 'No positions' },
     { c: HC.qty, w: 2, label: 'INVESTED (COST)', value: '=' + at(HC.cost, R.posTotal), fmt: usd0, note: 'positions + cash, from the ledger' },
     { c: HC.value, w: 2, label: 'UNREALIZED P/L', value: '=' + at(HC.pl, R.posTotal), fmt: '"▲ US$"#,##0;"▼ US$"#,##0',
-      note: '=IFERROR(TEXT(' + at(HC.plPct, R.posTotal) + ',"+0.0%;-0.0%")&" on cost","")' },
+      note: '=IFERROR(TEXT(' + at(HC.plPct, R.posTotal) + ',"+0.0%;-0.0%")&" on cost' + (!HL.wide && sales ? ' · ' + year + ' realized ' + realizedText : '') + '","")' },
     { c: HC.pl, w: 2, label: 'RETURN SINCE START', value: '—', fmt: '"▲ "0.0%;"▼ "0.0%;0.0%', note: 'deposits left out · Modified Dietz' },
     { c: HC.spark, w: 2, label: year + ' · DIVIDENDS', value: h.totals.dividendsYtd, fmt: usd,
       // v1.1.121: whole numbers — the cents ran past the card
@@ -825,12 +849,14 @@ function buildHoldingsSheet(h, prices) {
   if (HL.wide) {
     const tick = col(HC.ticker), move = col(DAY_CHANGE_COL), sign = '"▲ 0.0%;▼ 0.0%;0.0%"';
     const pick = fn => 'INDEX(' + tick + ',MATCH(' + fn + '(' + move + '),' + move + ',0))&"  "&TEXT(' + fn + '(' + move + '),' + sign + ')';
+    kpis.push({ c: 10, w: 2, label: year + ' · REALIZED P/L', value: sales ? gained : '—', fmt: '"▲ US$"#,##0;"▼ US$"#,##0;"US$"0',
+      note: (sales ? plural(sales) : 'no sales') + (early ? ' · ' + early + ' before Snapshot not counted' : '') });
     kpis.push({ c: 15, w: 2, label: 'CASH', value: nCash ? '=SUM(' + at(HC.value, R.cashFirst) + ':' + at(HC.value, R.posTotal - 1) + ')' : 0, fmt: usd0,
       note: nCash ? h.cash.map(c => c.account + ' US$' + Math.round(c.amount).toLocaleString('en-US')).join(' · ') : 'no cash in the ledger' });
-    kpis.push({ c: 24, w: 2, label: 'TODAY\'S MOVERS', value: h.positions.length ? '=IFERROR(' + pick('MAX') + ',"—")' : '—', fmt: '@',
+    kpis.push({ c: 26, w: 2, label: 'TODAY\'S MOVERS', value: h.positions.length ? '=IFERROR(' + pick('MAX') + ',"—")' : '—', fmt: '@',
       note: h.positions.length ? '=IFERROR("worst: "&' + pick('MIN') + ',"")' : '' });
-    kpis.push({ c: 26, w: 4, label: 'WHERE IT IS', value: '—', fmt: '@', note: 'by account, after the refresh' });
-    R.whereCard = { row: R.kpiValue, col: 26 };
+    kpis.push({ c: 28, w: 2, label: 'WHERE IT IS', value: '—', fmt: '@', note: 'by account, after the refresh' });
+    R.whereCard = { row: R.kpiValue, col: 28 };
   }
   sheet.setRowHeight(R.kpiLabel, 22); sheet.setRowHeight(R.kpiValue, 38); sheet.setRowHeight(R.kpiNote, 22);
   kpis.forEach(k => {
@@ -844,7 +870,7 @@ function buildHoldingsSheet(h, prices) {
     sheet.getRange(R.kpiNote, k.c).setValue(k.note).setFontSize(8).setFontColor(T.muted);
   });
   R.kpiReturnCol = kpis[4].c;
-  if (HL.wide) sheet.getRange(R.kpiValue, 24).setFontSize(14);   // the day's movers: a ticker and a change, as "where it is"
+  if (HL.wide) sheet.getRange(R.kpiValue, 26).setFontSize(14);   // the day's movers: a ticker and a change, as "where it is"
   sheet.setRowHeight(7, 10);
 
   // ---- positions
@@ -937,8 +963,8 @@ function buildHoldingsSheet(h, prices) {
     rule().whenTextStartsWith('✓').setFontColor('#2E7D32').setRanges([rows(HC.source)]).build(),
     rule().whenTextStartsWith('⚠').setFontColor('#B45309').setRanges([rows(HC.source)]).build()
   ].concat(HL.wide ? [   // v1.1.124: the day's movers card
-    rule().whenTextContains('▲').setFontColor(T.good).setRanges([sheet.getRange(R.kpiValue, 24)]).build(),
-    rule().whenTextContains('▼').setFontColor(T.bad).setRanges([sheet.getRange(R.kpiValue, 24)]).build()] : []));
+    rule().whenTextContains('▲').setFontColor(T.good).setRanges([sheet.getRange(R.kpiValue, 26)]).build(),
+    rule().whenTextContains('▼').setFontColor(T.bad).setRanges([sheet.getRange(R.kpiValue, 26)]).build()] : []));
 
   // ---- folded: avg cost, cost basis and dividends (F:H) — v1.1.124: open in the wide layout
   if (!HL.wide) {
@@ -1142,6 +1168,9 @@ function refreshHoldings(timeLap) {
     cryptoMidnight: (fetchCryptoMidnightPrices(h.positions.map(p => p.ticker), [todayKey])[todayKey]) || {},
     cryptoCloses: fetchCryptoDailyCloses(h.positions.map(p => p.ticker), now.getTime()) };
   timeLap('holdings and crypto prices');
+  const seenWithDay = latestHistoryPrices(readHistory(), todayKey, true), prevPrices = splitAdjustedPrices(seenWithDay, h.positions);
+  priceOpts.seen = {};
+  Object.keys(seenWithDay).forEach(k => { priceOpts.seen[k] = { day: seenWithDay[k].day, price: prevPrices[k] }; });
   h.usdRate = usdRate;   // v1.1.115: the fallback of RATE_USD in its formulas
   const built = buildHoldingsSheet(h, priceOpts);
   timeLap('holdings table');
@@ -1169,7 +1198,7 @@ function refreshHoldings(timeLap) {
     timeLap('order by weight');
   }
   const valueRows = holdingsValueRows(h, marketValues, { fetched: fetched, usdRate: usdRate, live: live, dayChange: dayChange,
-    prevPrices: splitAdjustedPrices(latestHistoryPrices(readHistory(), todayKey, true), h.positions) });
+    prevPrices: prevPrices });
   recordPortfolioHistory(valueRows, todayKey);
   timeLap('portfolio history');
   const current = {};

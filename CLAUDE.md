@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.151** (16 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.154** (17 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.151)
+## 2. Estado actual (v1.1.154)
 
-- **745 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **756 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -221,7 +221,9 @@ git push
   Toda hoja que se reconstruye llama a `clearSheetLeftovers` (bordes y notas); el simulador guarda notas y formatos como
   Sheets, y `tests/v232.test.js` busca bordes dentro de celdas unidas después de cambiar de tamaño.
 - **GOOGLEFINANCE** tarda en cargar después de escribir la fórmula; mientras carga, la fórmula cae al último precio
-  conocido. Holdings espera hasta que "Price source" diga *live* (`waitForLivePrices`).
+  conocido. Holdings espera hasta que "Price source" diga *live* (`waitForLivePrices`). Un precio en vivo a más de 50 % del
+  último conocido se descarta; ese último es el más nuevo entre la última operación y Portfolio History
+  (`lastKnownPrice`, v1.1.153: comparar solo con la compra congelaba una acción que subió de a poco).
 - **Límite de 6 minutos por ejecución.** Las corridas largas se detienen a tiempo, guardan lo leído y dejan los pasos
   pesados para la siguiente (`⏸` y `⏭` en el resumen). El registro de ejecución muestra el tiempo de cada fase (`⏱`).
   Un corte a los 6 minutos no ejecuta `finally`: desde v1.1.76 la corrida se registra como *unfinished* (con el paso en
@@ -341,8 +343,9 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
 - **IBKR:** un dividendo con su retención y una venta reales (v1.1.80; hoy según la documentación).
 - **BDI, estado de la tarjeta:** uno con un pago, cashback o consumos en US$ (v1.1.97; el texto no dice en qué columna va
   cada monto: los créditos se reconocen por el concepto y, si no cuadra, va a Unrecognized).
-- **BHD, estado de la tarjeta (v1.1.150):** uno con filas en US$, intereses o cargos, o una devolución (los conceptos son supuestos; uno
-  desconocido va a Unrecognized), y cuál de los montos es el pago mínimo (el texto no trae etiquetas).
+- **BHD, estado de la tarjeta (v1.1.150–152):** uno con intereses o una devolución de un comercio (los conceptos son supuestos; uno
+  desconocido va a Unrecognized; "ANULACION COMPRA", los US$ y los cargos ya se leen. Con la tarjeta en 0, el "balance
+  anterior" impreso es el del primer día con movimientos), y cuál de los montos es el pago mínimo (el texto no trae etiquetas).
 - **Otros sin muestra:** bienvenida de BDI (hoy se filtra por palabras), consumos de Scotiabank en DOP, consumos con
   débito de Banreservas y otros recibos de su app, correos de BHD con varias transacciones agrupadas, consumos de BHD
   sin comercio y transferencias recibidas en Popular leídas como enviadas (ambos vistos en otro archivo, oct. 2026), un
