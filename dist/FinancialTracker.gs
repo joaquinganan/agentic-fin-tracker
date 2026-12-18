@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.179 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.180 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.179"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.180"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -2540,7 +2540,8 @@ const BANK_PATTERNS = {
     // v1.1.97: the credit card statement (a PDF locked with the cédula): "Estado de Cuenta BDI VISA CLASICA BDI al corte …"
     cardStatement: { subject: /Estado de Cuenta BDI\b.*\bal corte\b/i, parse: parseBDICardStatement },
     // and the accounts': "Estado de Cuenta Digital BDI DOP - Octubre 2026." (or USD)
-    statement: { subject: /Estado de Cuenta Digital BDI\b/i, parse: parseBDIAccountStatement },
+    // v1.1.180: byHand, the same statements sent by a person of the bank, asked for: any subject about them, with the PDFs
+    statement: { subject: /Estado de Cuenta Digital BDI\b/i, byHand: /\bEstados? de Cuenta\b.*\bCuentas? Digital/i, parse: parseBDIAccountStatement },
     strict: true,
     keywords: ['BDI', 'BDI DIGITAL', 'BANCO BDI'],
     merchantPattern: /(?:en|en el|hacia|a)([^\n]{10,50})/i
@@ -3141,7 +3142,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
     }
 
     // v1.1.51: a bank statement (PDF): the incoming transfers the bank didn't notify
-    const statement = bankStatementFor(bankPattern, subject);   // v1.1.85: a bank can have two (BANESCO: savings and card)
+    const statement = bankStatementFor(bankPattern, subject, message);   // v1.1.85: a bank can have two (BANESCO: savings and card)
     if (statement) {
       return parseStatementEmail(message, bank, statement, rawCustomRules, stats);
     }
@@ -4529,7 +4530,10 @@ function parseBDIAccountStatement(text) {
   if (!near(prev, totals.closing)) out.problems.push('the last balance is ' + prev.toFixed(2) + ', the statement says ' + totals.closing.toFixed(2));
   if (out.problems.length) return out;
   // v1.1.165 (requested): a savings account's closing balance, for Holdings
-  const cut = flat.match(/Fecha de Corte (\d{4})\/(\d{2})\/(\d{2})/i);
+  let cut = flat.match(/Fecha de Corte (\d{4})\/(\d{2})\/(\d{2})/i);
+  // v1.1.180: one sent by hand covers any days — "Fecha de Corte" is the first and "Fecha Hasta" the last (the same in the monthly ones)
+  const until = flat.match(/Fecha Hasta (\d{4})\/(\d{2})\/(\d{2})/i);
+  if (cut && until && until.slice(1).join('') > cut.slice(1).join('')) cut = until;
   if (cut && /\bAHORROS?\b/i.test(flat)) out.savings = { cut: cut[1] + '-' + cut[2] + '-' + cut[3], closing: totals.closing, currency: out.currency };
   out.rows.forEach(r => {
     const d = r.description;
@@ -4629,7 +4633,8 @@ function noteStatements(statements, rows) {
     statements.forEach(x => {
       const last = log[x.name];
       if (last && (last.id === x.id || last.arrived >= x.arrived)) return;
-      const mine = (rows || []).filter(t => String(t.messageId || '').indexOf(x.id + '_') === 0);
+      const mine = (rows || []).filter(t => String(t.messageId || '').indexOf(x.id + '_') === 0 &&
+        (!x.currency || t.currency === x.currency));   // v1.1.180: two accounts in one email
       log[x.name] = Object.assign({}, x, { read: now, added: mine.length,
         purchases: mine.filter(t => (t.type || 'Transaction') === 'Transaction' && t.amount > 0).length,
         review: mine.filter(t => (t.type === 'Transfer' || t.type === 'Incoming') && !t.category).length });
@@ -4650,9 +4655,19 @@ function statementNote(message, bank, parsed) {
 /** A statement email: its PDF's incoming transfers as Incoming items (one per row, deduplicated per statement row).
  *  v1.1.72: or, when the reader gives `entries` (a card statement), each entry as the item it says. */
 function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
+  const pdfs = pdfAttachments(message);
+  if (!pdfs.length) return { items: [], status: 'failed', bank: bank, reason: 'Statement without a PDF', snippet: message.getSubject() || '' };
+  // v1.1.180: one sent by hand can bring a PDF per account; one that isn't read doesn't hold back the others
+  const byHand = !statement.subject.test(message.getSubject() || '');
+  const read = (byHand ? pdfs : pdfs.slice(0, 1)).map(pdf => parseStatementPdf(message, pdf, bank, statement, rawCustomRules, stats));
+  const items = read.reduce((all, r) => all.concat(r.items), []), failed = read.find(r => r.status === 'failed');
+  return failed ? Object.assign({}, failed, { items: items }) : { items: items, status: read.some(r => r.status === 'ok') ? 'ok' : 'filtered' };
+}
+function pdfAttachments(message) {
+  return (message.getAttachments() || []).filter(a => /pdf/i.test(a.getContentType() || '') || /\.pdf$/i.test(a.getName() || ''));
+}
+function parseStatementPdf(message, pdf, bank, statement, rawCustomRules, stats) {
   const subject = message.getSubject() || '';
-  const pdf = (message.getAttachments() || []).find(a => /pdf/i.test(a.getContentType() || '') || /\.pdf$/i.test(a.getName() || ''));
-  if (!pdf) return { items: [], status: 'failed', bank: bank, reason: 'Statement without a PDF', snippet: subject };
   let parsed;
   try {
     parsed = statement.parse(statementPdfText(pdf.copyBlob()));
@@ -4720,12 +4735,17 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
 /** v1.1.55: a bank statement email (one this tracker reads: its bank has a statement reader and the subject matches). */
 function isStatementEmail(message) {
   const subject = message.getSubject() || '';
-  return Object.keys(BANK_PATTERNS).some(b => !!bankStatementFor(BANK_PATTERNS[b], subject));
+  const from = String(message.getFrom ? message.getFrom() : '').toLowerCase();
+  return Object.keys(BANK_PATTERNS).some(b => !!bankStatementFor(BANK_PATTERNS[b], subject,
+    from.indexOf(BANK_PATTERNS[b].fromDomain) !== -1 ? message : null));   // v1.1.180: by hand, only the bank's own
 }
 
 /** v1.1.85: the statement reader a bank's email subject calls for — its `statement` or its `cardStatement` — or null. */
-function bankStatementFor(bankPattern, subject) {
-  return [bankPattern.statement, bankPattern.cardStatement].find(s => s && s.subject.test(subject || '')) || null;
+function bankStatementFor(bankPattern, subject, message) {
+  const all = [bankPattern.statement, bankPattern.cardStatement].filter(s => s);
+  return all.find(s => s.subject.test(subject || '')) ||
+    // v1.1.180: the replies around it have the same subject and no PDF: they are no statement
+    all.find(s => message && s.byHand && s.byHand.test(subject || '') && pdfAttachments(message).length > 0) || null;
 }
 
 /* ======================================================================
@@ -13359,6 +13379,34 @@ function pdfParseValue(t, pos) {
 }
 
 /** Every "n g obj … endobj" of the file → { n: { dict, stream: bytes|null } }. Streams are inflated when FlateDecode. */
+/**
+ * v1.1.180: ASCII85 (the statements BDI sends by hand, made by Oracle Reports: ASCII85, then Flate): five characters from
+ * "!" to "u" are four bytes, "z" four zeros, "~>" the end; spaces and line breaks don't count. Pure.
+ */
+function pdfAscii85(src) {
+  const out = [];
+  let group = [];
+  const flush = n => {   // n: the bytes the group is worth
+    let v = 0;
+    for (let i = 0; i < 5; i++) v = v * 85 + (i < group.length ? group[i] : 84);
+    if (v > 4294967295) throw new Error('PDF: damaged ASCII85 data');
+    for (let i = 0; i < n; i++) out.push(Math.floor(v / Math.pow(256, 3 - i)) % 256);
+    group = [];
+  };
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i] & 255;
+    if (c === 126) break;                                            // ~>
+    if (c <= 32) continue;
+    if (c === 122 && !group.length) { out.push(0, 0, 0, 0); continue; }   // z
+    if (c < 33 || c > 117) throw new Error('PDF: damaged ASCII85 data');
+    group.push(c - 33);
+    if (group.length === 5) flush(4);
+  }
+  if (group.length === 1) throw new Error('PDF: damaged ASCII85 data');
+  if (group.length) flush(group.length - 1);
+  return new Uint8Array(out);
+}
+
 function pdfObjects(bytes, password) {
   const text = pdfLatin1(bytes, 0, bytes.length);
   if (/\/ObjStm\b/.test(text)) throw new Error('PDF: objects packed in object streams are not supported');
@@ -13398,9 +13446,9 @@ function pdfObjects(bytes, password) {
     }
     let data = bytes.slice(o.streamStart, o.streamStart + len);
     const filters = [].concat(o.dict.Filter || []).map(f => f.n);
-    if (filters.length && filters.some(f => f !== 'FlateDecode')) { o.unsupported = filters.join(','); return; }
+    if (filters.some(f => f !== 'FlateDecode' && f !== 'ASCII85Decode')) { o.unsupported = filters.join(','); return; }
     if (decrypt) data = decrypt(data, Number(k), o.gen);
-    if (filters.length) data = pdfInflate(data);
+    filters.forEach(f => { data = f === 'FlateDecode' ? pdfInflate(data) : pdfAscii85(data); });   // in the order they are listed
     o.stream = data;
   });
   return objs;

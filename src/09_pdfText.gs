@@ -160,6 +160,34 @@ function pdfParseValue(t, pos) {
 }
 
 /** Every "n g obj … endobj" of the file → { n: { dict, stream: bytes|null } }. Streams are inflated when FlateDecode. */
+/**
+ * v1.1.180: ASCII85 (the statements BDI sends by hand, made by Oracle Reports: ASCII85, then Flate): five characters from
+ * "!" to "u" are four bytes, "z" four zeros, "~>" the end; spaces and line breaks don't count. Pure.
+ */
+function pdfAscii85(src) {
+  const out = [];
+  let group = [];
+  const flush = n => {   // n: the bytes the group is worth
+    let v = 0;
+    for (let i = 0; i < 5; i++) v = v * 85 + (i < group.length ? group[i] : 84);
+    if (v > 4294967295) throw new Error('PDF: damaged ASCII85 data');
+    for (let i = 0; i < n; i++) out.push(Math.floor(v / Math.pow(256, 3 - i)) % 256);
+    group = [];
+  };
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i] & 255;
+    if (c === 126) break;                                            // ~>
+    if (c <= 32) continue;
+    if (c === 122 && !group.length) { out.push(0, 0, 0, 0); continue; }   // z
+    if (c < 33 || c > 117) throw new Error('PDF: damaged ASCII85 data');
+    group.push(c - 33);
+    if (group.length === 5) flush(4);
+  }
+  if (group.length === 1) throw new Error('PDF: damaged ASCII85 data');
+  if (group.length) flush(group.length - 1);
+  return new Uint8Array(out);
+}
+
 function pdfObjects(bytes, password) {
   const text = pdfLatin1(bytes, 0, bytes.length);
   if (/\/ObjStm\b/.test(text)) throw new Error('PDF: objects packed in object streams are not supported');
@@ -199,9 +227,9 @@ function pdfObjects(bytes, password) {
     }
     let data = bytes.slice(o.streamStart, o.streamStart + len);
     const filters = [].concat(o.dict.Filter || []).map(f => f.n);
-    if (filters.length && filters.some(f => f !== 'FlateDecode')) { o.unsupported = filters.join(','); return; }
+    if (filters.some(f => f !== 'FlateDecode' && f !== 'ASCII85Decode')) { o.unsupported = filters.join(','); return; }
     if (decrypt) data = decrypt(data, Number(k), o.gen);
-    if (filters.length) data = pdfInflate(data);
+    filters.forEach(f => { data = f === 'FlateDecode' ? pdfInflate(data) : pdfAscii85(data); });   // in the order they are listed
     o.stream = data;
   });
   return objs;

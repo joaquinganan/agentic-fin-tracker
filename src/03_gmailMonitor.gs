@@ -140,7 +140,8 @@ const BANK_PATTERNS = {
     // v1.1.97: the credit card statement (a PDF locked with the cédula): "Estado de Cuenta BDI VISA CLASICA BDI al corte …"
     cardStatement: { subject: /Estado de Cuenta BDI\b.*\bal corte\b/i, parse: parseBDICardStatement },
     // and the accounts': "Estado de Cuenta Digital BDI DOP - Octubre 2026." (or USD)
-    statement: { subject: /Estado de Cuenta Digital BDI\b/i, parse: parseBDIAccountStatement },
+    // v1.1.180: byHand, the same statements sent by a person of the bank, asked for: any subject about them, with the PDFs
+    statement: { subject: /Estado de Cuenta Digital BDI\b/i, byHand: /\bEstados? de Cuenta\b.*\bCuentas? Digital/i, parse: parseBDIAccountStatement },
     strict: true,
     keywords: ['BDI', 'BDI DIGITAL', 'BANCO BDI'],
     merchantPattern: /(?:en|en el|hacia|a)([^\n]{10,50})/i
@@ -741,7 +742,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
     }
 
     // v1.1.51: a bank statement (PDF): the incoming transfers the bank didn't notify
-    const statement = bankStatementFor(bankPattern, subject);   // v1.1.85: a bank can have two (BANESCO: savings and card)
+    const statement = bankStatementFor(bankPattern, subject, message);   // v1.1.85: a bank can have two (BANESCO: savings and card)
     if (statement) {
       return parseStatementEmail(message, bank, statement, rawCustomRules, stats);
     }
@@ -2129,7 +2130,10 @@ function parseBDIAccountStatement(text) {
   if (!near(prev, totals.closing)) out.problems.push('the last balance is ' + prev.toFixed(2) + ', the statement says ' + totals.closing.toFixed(2));
   if (out.problems.length) return out;
   // v1.1.165 (requested): a savings account's closing balance, for Holdings
-  const cut = flat.match(/Fecha de Corte (\d{4})\/(\d{2})\/(\d{2})/i);
+  let cut = flat.match(/Fecha de Corte (\d{4})\/(\d{2})\/(\d{2})/i);
+  // v1.1.180: one sent by hand covers any days — "Fecha de Corte" is the first and "Fecha Hasta" the last (the same in the monthly ones)
+  const until = flat.match(/Fecha Hasta (\d{4})\/(\d{2})\/(\d{2})/i);
+  if (cut && until && until.slice(1).join('') > cut.slice(1).join('')) cut = until;
   if (cut && /\bAHORROS?\b/i.test(flat)) out.savings = { cut: cut[1] + '-' + cut[2] + '-' + cut[3], closing: totals.closing, currency: out.currency };
   out.rows.forEach(r => {
     const d = r.description;
@@ -2229,7 +2233,8 @@ function noteStatements(statements, rows) {
     statements.forEach(x => {
       const last = log[x.name];
       if (last && (last.id === x.id || last.arrived >= x.arrived)) return;
-      const mine = (rows || []).filter(t => String(t.messageId || '').indexOf(x.id + '_') === 0);
+      const mine = (rows || []).filter(t => String(t.messageId || '').indexOf(x.id + '_') === 0 &&
+        (!x.currency || t.currency === x.currency));   // v1.1.180: two accounts in one email
       log[x.name] = Object.assign({}, x, { read: now, added: mine.length,
         purchases: mine.filter(t => (t.type || 'Transaction') === 'Transaction' && t.amount > 0).length,
         review: mine.filter(t => (t.type === 'Transfer' || t.type === 'Incoming') && !t.category).length });
@@ -2250,9 +2255,19 @@ function statementNote(message, bank, parsed) {
 /** A statement email: its PDF's incoming transfers as Incoming items (one per row, deduplicated per statement row).
  *  v1.1.72: or, when the reader gives `entries` (a card statement), each entry as the item it says. */
 function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
+  const pdfs = pdfAttachments(message);
+  if (!pdfs.length) return { items: [], status: 'failed', bank: bank, reason: 'Statement without a PDF', snippet: message.getSubject() || '' };
+  // v1.1.180: one sent by hand can bring a PDF per account; one that isn't read doesn't hold back the others
+  const byHand = !statement.subject.test(message.getSubject() || '');
+  const read = (byHand ? pdfs : pdfs.slice(0, 1)).map(pdf => parseStatementPdf(message, pdf, bank, statement, rawCustomRules, stats));
+  const items = read.reduce((all, r) => all.concat(r.items), []), failed = read.find(r => r.status === 'failed');
+  return failed ? Object.assign({}, failed, { items: items }) : { items: items, status: read.some(r => r.status === 'ok') ? 'ok' : 'filtered' };
+}
+function pdfAttachments(message) {
+  return (message.getAttachments() || []).filter(a => /pdf/i.test(a.getContentType() || '') || /\.pdf$/i.test(a.getName() || ''));
+}
+function parseStatementPdf(message, pdf, bank, statement, rawCustomRules, stats) {
   const subject = message.getSubject() || '';
-  const pdf = (message.getAttachments() || []).find(a => /pdf/i.test(a.getContentType() || '') || /\.pdf$/i.test(a.getName() || ''));
-  if (!pdf) return { items: [], status: 'failed', bank: bank, reason: 'Statement without a PDF', snippet: subject };
   let parsed;
   try {
     parsed = statement.parse(statementPdfText(pdf.copyBlob()));
@@ -2320,12 +2335,17 @@ function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
 /** v1.1.55: a bank statement email (one this tracker reads: its bank has a statement reader and the subject matches). */
 function isStatementEmail(message) {
   const subject = message.getSubject() || '';
-  return Object.keys(BANK_PATTERNS).some(b => !!bankStatementFor(BANK_PATTERNS[b], subject));
+  const from = String(message.getFrom ? message.getFrom() : '').toLowerCase();
+  return Object.keys(BANK_PATTERNS).some(b => !!bankStatementFor(BANK_PATTERNS[b], subject,
+    from.indexOf(BANK_PATTERNS[b].fromDomain) !== -1 ? message : null));   // v1.1.180: by hand, only the bank's own
 }
 
 /** v1.1.85: the statement reader a bank's email subject calls for — its `statement` or its `cardStatement` — or null. */
-function bankStatementFor(bankPattern, subject) {
-  return [bankPattern.statement, bankPattern.cardStatement].find(s => s && s.subject.test(subject || '')) || null;
+function bankStatementFor(bankPattern, subject, message) {
+  const all = [bankPattern.statement, bankPattern.cardStatement].filter(s => s);
+  return all.find(s => s.subject.test(subject || '')) ||
+    // v1.1.180: the replies around it have the same subject and no PDF: they are no statement
+    all.find(s => message && s.byHand && s.byHand.test(subject || '') && pdfAttachments(message).length > 0) || null;
 }
 
 /* ======================================================================

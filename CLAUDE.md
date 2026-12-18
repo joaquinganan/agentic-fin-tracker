@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.179** (18 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.180** (18 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.179)
+## 2. Estado actual (v1.1.180)
 
-- **869 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **874 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -40,7 +40,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | `05_dailySummary.gs` / `06_monthlySummary.gs` | Correos de resumen diario y mensual (el mensual, v1.1.141: calendario con tonos desde el percentil 90, ritmo del día a día y días más altos, cashback del mes). |
 | `07_investments.gs` | Ledger, Holdings, Portfolio History, rendimiento, HAPI, formularios de saldos y de posiciones. |
 | `08_startHere.gs` | Panel 📘 Start here (lista de pasos que se verifica sola = health check). |
-| `09_pdfText.gs` | Lector de PDF en JavaScript puro (inflate, fuentes, posiciones de texto). Sin Drive API. |
+| `09_pdfText.gs` | Lector de PDF en JavaScript puro (inflate, ASCII85, fuentes, posiciones de texto). Sin Drive API. |
 | `10_ibkr.gs` | Interactive Brokers: conexión al Flex Web Service (🔗 Connect IBKR), lector del XML de Flex, reporte → Investment Ledger y comparación con IBKR. |
 | `11_split.gs` | ✂️ Split Transaction: un movimiento repartido en varias categorías (la fila queda como *Split*; las partes, `split:<id>:<n>`). |
 | `13_promotions.gs` | 🏷️ Promotions: la hoja de promociones, la lista compartida (`data/promotions.json`, descargada de `main`) y su uso en los resúmenes (agrupadas por tarjeta y porcentaje con `groupPromotions`, en `14_rewards.gs`: el diario desde v1.1.135, el mensual desde v1.1.140). |
@@ -63,7 +63,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | BANESCO | Consumos, transferencias enviadas y recibidas (el correo no nombra al remitente; dos plantillas, la nueva desde `canalesdigitales@`), **estado de cuenta de ahorros en PDF** (créditos y débitos; el impuesto de 0.15 % en una fila por mes) y **de la tarjeta** (`cardStatement`) | notificaciones@banesco.com.do, estadodecuenta@banesco.com.do, canalesdigitales@banesco.com.do (solo asuntos con "transferencia") |
 | BHD | Consumos (tabla con varias filas; "Denegada- …" es rechazada), transferencias, **estado de la tarjeta en PDF** (con contraseña; "AHORRO MI PAIS" es el cashback) | Alertas@bhd.com.do, servicios@bhd.com.do (solo el estado de la tarjeta) |
 | POPULAR | Consumos (el comercio puede caer en la línea siguiente: el texto se corta a ~76 columnas), Código Cash, **estado de la cuenta corriente en PDF** (con contraseña) | notificaciones@popularenlinea.com, estados@popularenlinea.com (solo "Cuenta: XXXX-…") |
-| BDI | Consumos (solo filas APROBADA), transferencias interbancarias enviadas y recibidas, pago de tarjeta desde la cuenta, transferencia a otra cuenta BDI (a menudo un cambio de moneda), **estados de la tarjeta y de las cuentas en PDF** (con contraseña) | bdi.com.do |
+| BDI | Consumos (solo filas APROBADA), transferencias interbancarias enviadas y recibidas, pago de tarjeta desde la cuenta, transferencia a otra cuenta BDI (a menudo un cambio de moneda), **estados de la tarjeta y de las cuentas en PDF** (con contraseña; los de las cuentas, también enviados a mano por el banco, v1.1.180: `byHand`, todos los PDF del correo, con "Fecha Hasta" como corte) | bdi.com.do |
 | SCOTIABANK | Autorizaciones con tarjeta, Pagos al Instante recibidos, transferencias enviadas (a cuentas propias: a la tarjeta, pago de tarjeta; a un préstamo, gasto; a otra cuenta, Exclude) | alertas@scotiabank.com |
 | QIK | Consumos con tarjeta de crédito, retiros con Código CASH, **estado de cuenta de la tarjeta en PDF** | notificaciones@qik.do, no-reply-qik@qik.com.do |
 | BANRESERVAS | Transferencias enviadas (impuesto aparte) y recibidas, retiros TuEfectivo, pagos de préstamo desde la app, depósitos en oficina | NotificacionesTuBancoApp@banreservas.com, notificaciones@banreservas.com |

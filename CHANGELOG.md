@@ -2,6 +2,15 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.180 (Dec 18, 2026) — BDI account statements sent by hand
+- **Reported with the email:** BDI had not sent the November statements and a person of the bank sent them, on request: one email
+  with both accounts' PDFs, another subject, any range of days. None of it was read. Now an email of BDI about the statements of the
+  *Cuentas Digitales* that brings PDFs is read like the monthly ones, every PDF of it; the replies around it, without PDFs, are not.
+- Those PDFs come from another program (ASCII85 compression), which the PDF reader now opens.
+- In them "Fecha de Corte" is the first day and "Fecha Hasta" the last: the balance for Holdings takes the last one.
+- The next monthly statement repeats some of their rows: they are recognized and not saved twice.
+- Tests: `tests/v280.test.js`.
+
 ### v1.1.179 (Dec 18, 2026) — 📊 Dashboard goes back to the current year
 - **Requested:** the menu's 📊 Dashboard puts the Year cell on **Current year**, so a year left there doesn't stay after January 1. To
   see another year, choose it in the cell: the numbers follow by themselves. If the cell was on another year, the month goes back to
