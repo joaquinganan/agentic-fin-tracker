@@ -1607,6 +1607,15 @@ function dashboardYearInput(value) {
     ? n : DASH_CURRENT_YEAR;
 }
 
+/**
+ * v1.1.179 (requested): 📊 Dashboard goes back to "Current year". Another year can be seen without it (every number is a formula
+ * over the Year cell). Coming back from another year, its month goes too: December 2026 would become an empty December 2027. Pure.
+ */
+function dashboardOnCurrentYear(inputs, thisYear) {
+  const elsewhere = inputs.year !== DASH_CURRENT_YEAR && inputs.year !== thisYear;
+  return Object.assign({}, inputs, { year: DASH_CURRENT_YEAR, month: elsewhere ? DASH_CURRENT_MONTH : inputs.month });
+}
+
 /** v1.1.95: the Year dropdown — "Current year", the last five years and the next, and the chosen year if older. Pure. */
 function dashboardYearOptions(chosen, thisYear) {
   const years = [];
@@ -1939,7 +1948,7 @@ function buildYearSheet(ss, lines, netRef) {
   return Y;
 }
 
-function buildOrRefreshDashboard() {
+function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the menu's Dashboard
   const timeLap = lapTimer('Dashboard');   // v1.1.172
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const config = getConfig();
@@ -1948,7 +1957,8 @@ function buildOrRefreshDashboard() {
   ensureConfigNamedRanges();
 
   let sheet = ss.getSheetByName(DASH_SHEET);
-  const inputs = readDashboardInputs(ss, sheet);
+  let inputs = readDashboardInputs(ss, sheet);
+  if (opts && opts.currentYear) inputs = dashboardOnCurrentYear(inputs, new Date().getFullYear());
   if (!sheet) sheet = ss.insertSheet(DASH_SHEET);
   else resetDashboardSheet(sheet);
   // v1.1.125: 🖥️ Display size — wide: a third panel in S:X (the month chart and its table, open), two more cards. No

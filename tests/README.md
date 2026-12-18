@@ -97,6 +97,8 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
 | `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
 | `v275.test.js` | v1.1.175: the Dashboard, the daily and the monthly email give the same spending and pace, with transfers without a category and fixed costs over their usual. |
+| `v279.test.js` | v1.1.179: the menu's Dashboard puts the year on "Current year" (and the month, coming from another year); other rebuilds keep both. |
+| `v278.test.js` | v1.1.178: Holdings' "By year": each year's and each account's dividends, deposits, fees, realized P/L and return; the value at the turn of the year, accounts opened and closed, a late December statement, no value → no return; both sizes. |
 | `v277.test.js` | v1.1.177: a month below zero is subtracted from the usual month: categories add up to their group, as in both emails; January to March too. |
 | `v276.test.js` | v1.1.176: the Year tab's "Usual month", the one the Dashboard reads; "Variable in a usual month" computed, and every formula of the Dashboard, Year and Cards well written, in both sizes. |
 | `v274.test.js` | v1.1.174: the usual month in January to March takes the last months of the year before; the pace from day 5; Configuration styled again after the Wizard; Uber receipts looked for during a week. |

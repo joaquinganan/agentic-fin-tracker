@@ -2,6 +2,25 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.179 (Dec 18, 2026) — 📊 Dashboard goes back to the current year
+- **Requested:** the menu's 📊 Dashboard puts the Year cell on **Current year**, so a year left there doesn't stay after January 1. To
+  see another year, choose it in the cell: the numbers follow by themselves. If the cell was on another year, the month goes back to
+  **Current month** too (December 2026 would have become an empty December 2027); otherwise the month chosen is kept.
+- Display size and the Setup Wizard rebuild the Dashboard without touching either.
+- Tests: `tests/v279.test.js`.
+
+### v1.1.178 (Dec 18, 2026) — Holdings, by year
+- **Asked: what happens to Holdings in 2027.** It turns by itself, but its cards count the running year only: on January 1 the dividends,
+  fees and realized P/L of 2026 would no longer be anywhere on the sheet. A new table, **By year**, has one row for each and, under it,
+  one per account: start, net deposits, dividends, realized P/L, fees, end, gain and the year's own return. It takes the positions'
+  width: right under them at 2K / 4K, under the two columns below them at FHD.
+- The return is measured as Performance's, between two turns of the year. An account kept by its balance uses its last statement up to
+  then, so a December statement that arrives in January corrects the closed year; one with positions uses Portfolio History's day
+  closest to January 1 (December 25 to January 3), or a balance typed for those days. Without that value the return is "—" and the
+  cell's note says which account lacks it; the other accounts keep theirs.
+- A past year with no return, dividends, deposits nor realized P/L (only some fees, say) is not listed.
+- Tests: `tests/v278.test.js`.
+
 ### v1.1.177 (Dec 18, 2026) — a refund lowers the usual month
 - **Seen in the Year tab's new column:** a category with a month below zero (a refund larger than that month's purchases) had a usual
   month that left that month out instead of subtracting it, so the categories added up to more than their group, and the bar turned red

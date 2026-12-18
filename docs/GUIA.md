@@ -113,6 +113,7 @@ promedio de cada categoría en **Usual month** (los demás meses, sin el elegido
 promociones del mes y **Which card for what** (qué tarjeta conviene para cada tipo de gasto).
 
 **Solo se escribe en las celdas amarillas:** el mes, el año y las tasas de cambio. Lo demás son fórmulas y se reconstruye.
+Para ver otro año, elígelo en su celda; al correr **📊 Dashboard** vuelve a **Current year**.
 
 ## 6. Categorías
 
@@ -334,6 +335,9 @@ inversiones y los ahorros.
   Las criptomonedas cuentan desde las 12:00 AM.
 - **Accounts:** cada cuenta en RD$ y en US$: los brókers con sus posiciones y su efectivo, y los fondos y la pensión con su último
   estado. El total es la suma de todas.
+- **By year:** debajo de las posiciones, una fila por año y otra por cuenta: valor al inicio y al final, depósitos netos, dividendos,
+  ganancia realizada, comisiones, ganancia y rendimiento. Un año pasado que solo tenga comisiones no sale. Las tarjetas de arriba cuentan solo el año en curso; aquí quedan los anteriores. Un "—" en *Return* quiere decir que falta el valor de alguna
+  cuenta cerca del 1 de enero: la nota de la celda dice cuál.
 - **Performance:** la ganancia de cada cuenta es *valor actual − valor inicial − dinero que metiste*. Las compras no
   cuentan como aporte, porque solo convierten efectivo en acciones; los **depósitos** sí. El rendimiento anualizado
   aparece a partir de 180 días.

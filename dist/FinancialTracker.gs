@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.177 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.179 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.177"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.179"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -1720,7 +1720,7 @@ function getOrCreateSheet(sheetName) {
  * 04_sheetsWriter.gs) and activates it so the user lands on it directly.
  */
 function openDashboard() {
-  const sheet = buildOrRefreshDashboard();
+  const sheet = buildOrRefreshDashboard({ currentYear: true });   // v1.1.179
   SpreadsheetApp.setActiveSheet(sheet);
 }
 
@@ -6886,6 +6886,15 @@ function dashboardYearInput(value) {
     ? n : DASH_CURRENT_YEAR;
 }
 
+/**
+ * v1.1.179 (requested): 📊 Dashboard goes back to "Current year". Another year can be seen without it (every number is a formula
+ * over the Year cell). Coming back from another year, its month goes too: December 2026 would become an empty December 2027. Pure.
+ */
+function dashboardOnCurrentYear(inputs, thisYear) {
+  const elsewhere = inputs.year !== DASH_CURRENT_YEAR && inputs.year !== thisYear;
+  return Object.assign({}, inputs, { year: DASH_CURRENT_YEAR, month: elsewhere ? DASH_CURRENT_MONTH : inputs.month });
+}
+
 /** v1.1.95: the Year dropdown — "Current year", the last five years and the next, and the chosen year if older. Pure. */
 function dashboardYearOptions(chosen, thisYear) {
   const years = [];
@@ -7218,7 +7227,7 @@ function buildYearSheet(ss, lines, netRef) {
   return Y;
 }
 
-function buildOrRefreshDashboard() {
+function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the menu's Dashboard
   const timeLap = lapTimer('Dashboard');   // v1.1.172
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const config = getConfig();
@@ -7227,7 +7236,8 @@ function buildOrRefreshDashboard() {
   ensureConfigNamedRanges();
 
   let sheet = ss.getSheetByName(DASH_SHEET);
-  const inputs = readDashboardInputs(ss, sheet);
+  let inputs = readDashboardInputs(ss, sheet);
+  if (opts && opts.currentYear) inputs = dashboardOnCurrentYear(inputs, new Date().getFullYear());
   if (!sheet) sheet = ss.insertSheet(DASH_SHEET);
   else resetDashboardSheet(sheet);
   // v1.1.125: 🖥️ Display size — wide: a third panel in S:X (the month chart and its table, open), two more cards. No
@@ -11387,11 +11397,16 @@ function refreshHoldings(timeLap) {
   const byAccount = {};
   valueRows.forEach(r => { byAccount[r.account] = (byAccount[r.account] || 0) + (Number(r.value) || 0); });
   // v1.1.117: Performance and the value over time at the right of Other accounts, "Where it is" under them; then the notes
-  const end = writePerformanceBlock(built.sheet, built.rows.lower, h.returns, readHistory(),
+  const history = readHistory();
+  h.years = investmentYears(ledger.getDataRange().getValues(), history, current,   // v1.1.178
+    { usdRate: usdRate, today: todayKey, savings: savings.map(a => a.account) });
+  const end = writePerformanceBlock(built.sheet, built.rows.lower, h.returns, history,
     Object.keys(byAccount).map(a => ({ account: a, value: byAccount[a] })),
     { whereRow: built.rows.whereHead, warnings: h.warnings,
       perf: built.layout.perf, chartRows: built.layout.chartRows, whereCard: built.layout.wide });   // v1.1.124: the layout's
-  writeHoldingsNotes(built.sheet, h.warnings, Math.max(end, built.rows.bottom) + 2);
+  // v1.1.178: by year, the whole width of the positions — wide: right under them; FHD: under the two columns below them
+  const below = Math.max(end, built.rows.bottom), yearsEnd = writeYearsBlock(built.sheet, built.layout.wide ? built.rows.posTotal + 2 : below + 2, h.years, built.layout);
+  writeHoldingsNotes(built.sheet, h.warnings, Math.max(below, yearsEnd) + 2);
   timeLap('performance');
   // v1.1.42: every deposit notice without a recorded deposit goes to Unrecognized; recorded ones drop off it
   const notices = checkDepositNotices(ledger.getDataRange().getValues());
@@ -11760,6 +11775,151 @@ function computeReturns(ledgerValues, currentValues, opts) {
     total.netDeposits = list.reduce((s, x) => s + x.netDeposits, 0);
   }
   return { accounts: list, total: total };
+}
+
+/**
+ * v1.1.178 (asked: what happens to Holdings in 2027): the cards count the running year, so on January 1 the year before was
+ * nowhere on the sheet. One row per year, newest first, and one per account: dividends, fees and realized P/L as the cards count them
+ * (computeHoldings), deposits less withdrawals, and the year's return, measured as Performance's (computeReturns) between
+ * two turns of the year. An account's value at a turn: one kept by its balance, its last Valuation up to then (a December
+ * statement that comes in January corrects it); one with positions, Portfolio History's day closest to January 1, or a
+ * Valuation typed for those days. An account first tracked during the year counts from that day. A value missing → no
+ * return (and `missing` says whose), never a guess. currentValues: { account: US$ } today. Pure.
+ */
+const YEAR_TURN_FROM = '-12-25', YEAR_TURN_TO = '-01-03', YEAR_TURN_BALANCE_DAYS = 62;
+function investmentYears(ledgerValues, historyValues, currentValues, opts) {
+  const usdRate = Number(opts.usdRate) || 0, today = opts.today, thisYear = Number(today.slice(0, 4));
+  const isSavings = new Set((opts.savings || []).map(a => String(a).trim().toLowerCase()));
+  const toUsd = (amount, cur) => String(cur || 'USD').toUpperCase() === 'DOP' ? (usdRate > 0 ? amount / usdRate : 0) : amount;
+  const MOVES = ['Deposit', 'Withdrawal', 'Dividend', 'Fee', 'Buy', 'Sell'];
+  const rows = ledgerValues.slice(1).filter(r => r[LG.DATE] && String(r[LG.ACCOUNT]).trim())
+    .map(r => ({ r: r, type: r[LG.TYPE], key: normalizeDateForCompare(r[LG.DATE]), account: String(r[LG.ACCOUNT]).trim() }))
+    .filter(x => !isSavings.has(x.account.toLowerCase()) && (MOVES.indexOf(x.type) !== -1 || x.type === 'Snapshot' || x.type === 'Valuation'))
+    .sort((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  const accounts = {};
+  rows.forEach(x => {
+    const a = accounts[x.account] = accounts[x.account] || { rows: [], first: x.key, tracked: '', positions: false };
+    a.rows.push(x);
+    if (x.type === 'Snapshot' || x.type === 'Valuation') a.tracked = a.tracked || x.key;
+    if (['Snapshot', 'Buy', 'Sell'].indexOf(x.type) !== -1) a.positions = true;
+  });
+  // Portfolio History's days around each January 1, and each account's value on them
+  const history = {};
+  historyValues.slice(1).forEach(r => {
+    if (!r[0] || r[1] === HISTORY_TOTAL) return;
+    const key = normalizeDateForCompare(r[0]), md = key.slice(4);
+    if (md < YEAR_TURN_FROM && md > YEAR_TURN_TO) return;
+    const day = history[key] = history[key] || {}, a = String(r[1]).trim();
+    day[a] = (day[a] || 0) + invNumber(r[5]);
+  });
+  const rowValue = x => toUsd(invNumber(x.r[LG.AMOUNT]) || invNumber(x.r[LG.QTY]) * invNumber(x.r[LG.PRICE]), x.r[LG.CURRENCY]);
+  // an account's value when `year` starts: { isNew } not tracked before that turn; { day, value }; null when it isn't known
+  const atTurn = (name, year) => {
+    const a = accounts[name], from = (year - 1) + YEAR_TURN_FROM, to = year + YEAR_TURN_TO, jan1 = year + '-01-01';
+    if ((a.tracked || a.first) >= from) return { isNew: true };
+    const balances = a.rows.filter(x => x.type === 'Valuation' && x.key <= to);
+    const last = balances[balances.length - 1];
+    if (!a.positions) return last && daysBetween(last.key, jan1) <= YEAR_TURN_BALANCE_DAYS ? { day: last.key, value: rowValue(last) } : null;
+    const days = Object.keys(history).filter(k => k >= from && k <= to)
+      .sort((x, y) => Math.abs(daysBetween(x, jan1)) - Math.abs(daysBetween(y, jan1)) || (x < y ? -1 : 1));
+    if (days.length) return { day: days[0], value: history[days[0]][name] || 0 };
+    return last && last.key >= from ? { day: last.key, value: rowValue(last) } : null;
+  };
+  const returnsOf = year => {
+    const ledger = [ledgerValues[0]], values = {}, missing = [];
+    let end = year === thisYear ? today : '';
+    Object.keys(accounts).forEach(name => {
+      const a = accounts[name], start = atTurn(name, year);
+      if ((a.tracked || a.first) > (year === thisYear ? today : year + '-12-24')) return;   // not yet: it is the next year's
+      const close = year === thisYear ? { day: today, value: Number(currentValues[name]) || 0 } : atTurn(name, year + 1);
+      if (!start || !close) { missing.push(name); return; }
+      if (!start.isNew && start.value > 0) {
+        const r = ledgerValues[0].map(() => '');
+        r[LG.DATE] = start.day; r[LG.ACCOUNT] = name; r[LG.TYPE] = 'Valuation'; r[LG.AMOUNT] = start.value; r[LG.CURRENCY] = 'USD';
+        ledger.push(r);
+      }
+      a.rows.forEach(x => { if ((start.isNew || x.key > start.day) && x.key <= close.day) ledger.push(x.r); });
+      values[name] = close.value;
+      if (close.day > end) end = close.day;
+    });
+    const back = computeReturns(ledger, values, { usdRate: usdRate, today: end });
+    return { missing: missing, accounts: back.accounts, total: missing.length ? null : back.total, to: end };
+  };
+  const accountOf = r => String(r[LG.ACCOUNT]).trim();
+  // the figures as the cards count them, of every account or of one (with its splits)
+  const figures = (year, name) => {
+    const t = computeHoldings(name ? ledgerValues.filter((r, i) => !i || accountOf(r) === name) : ledgerValues,
+      { usdRate: usdRate, year: year, savings: opts.savings }).totals;
+    const moved = rows.filter(x => Number(x.key.slice(0, 4)) === year && (!name || x.account === name) && (x.type === 'Deposit' || x.type === 'Withdrawal'));
+    return { dividends: t.dividendsYtd, fees: t.feesYtd, realized: t.realizedYtd, sales: t.salesYtd, salesNoCost: t.salesBeforeSnapshotYtd,
+      moves: moved.length, netDeposits: moved.reduce((s, x) => s + (x.type === 'Deposit' ? 1 : -1) * toUsd(invNumber(x.r[LG.AMOUNT]), x.r[LG.CURRENCY]), 0) };
+  };
+  // with a return, the deposits it counted: start + deposits + gain = end (one inside the start value isn't a deposit again)
+  const withReturn = (f, x, to) => Object.assign(f, { startValue: null, endValue: null, gain: null, periodReturn: null },
+    x ? { startValue: x.startValue, endValue: x.value, gain: x.gain, periodReturn: x.periodReturn, netDeposits: x.netDeposits, from: x.start, to: to } : {});
+  const years = rows.filter(x => MOVES.indexOf(x.type) !== -1 && x.key <= today).map(x => Number(x.key.slice(0, 4))).concat([thisYear])
+    .filter((y, i, all) => all.indexOf(y) === i).sort((a, b) => b - a);
+  return years.map(year => {
+    const back = returnsOf(year);
+    const list = Object.keys(accounts).map(name => {
+      const x = back.accounts.filter(r => r.account === name)[0], f = figures(year, name);
+      const shown = x || back.missing.indexOf(name) !== -1 || f.dividends || f.fees || f.sales || f.salesNoCost || f.moves;
+      return shown ? Object.assign({ account: name }, withReturn(f, x, back.to)) : null;
+    }).filter(x => x).sort((a, b) => (b.endValue || 0) - (a.endValue || 0));
+    return Object.assign({ year: year, running: year === thisYear, missing: back.missing, accounts: list }, withReturn(figures(year), back.total, back.to));
+  // reported: a 2025 with a few cents of fees, every other cell empty — a past year needs a figure that says something
+  }).filter(y => y.running || y.periodReturn !== null || y.dividends || y.sales || Math.round(y.netDeposits));
+}
+
+/**
+ * v1.1.178: "By year" across the positions' width (B:P): a row per year and, under it, one per account. No column under the
+ * folded F:H: the net deposits go across E:I. → its last row.
+ */
+function writeYearsBlock(sheet, row, years, HL) {
+  const T = DASH_THEME, border = SpreadsheetApp.BorderStyle, c1 = HC.ticker, width = HC.source - HC.ticker + 1;
+  const lines = [];
+  (years || []).forEach(y => {
+    lines.push({ name: y.year + (y.running ? ' to date' : ''), x: y, year: y.year, total: true, missing: y.missing });
+    y.accounts.forEach(a => lines.push({ name: a.account, x: a, year: y.year, missing: y.missing.indexOf(a.account) !== -1 ? [a.account] : [] }));
+  });
+  if (!lines.length) return row;
+  const n = lines.length, first = row + 2, last = first + n - 1;
+  ensureRowCapacity(sheet, last + 12);
+  const all = sheet.getRange(row, c1, n + 2, width);
+  all.setFontFamily('Roboto').setFontSize(9).setVerticalAlignment('middle').setHorizontalAlignment('right');
+  sheet.getRange(row, c1, 1, width).setBackground(T.panel).setBorder(null, null, true, null, null, null, T.line, border.SOLID);
+  sheet.getRange(row, c1, 1, 4).merge().setValue('🗓️  By year').setFontWeight('bold').setFontSize(11).setFontColor(HOLDINGS_TEAL).setHorizontalAlignment('left');
+  sheet.getRange(row, HC.pl, 1, 4).merge().setValue('US$  ·  gain and return with deposits left out').setFontSize(8).setFontColor(T.muted);
+  if (!HL.wide) sheet.setRowHeight(row, 28);   // wide: it shares its row with the right panel
+  const cells = (name, x) => {
+    const out = new Array(width).fill(''), put = (c, v) => { out[c - c1] = v; };
+    put(HC.ticker, name); put(HC.weightBar, x.start); put(HC.weight, x.deposits); put(HC.price, x.dividends); put(HC.value, x.realized);
+    put(HC.day, x.fees); put(HC.pl, x.end); put(HC.plPct, x.gain); put(HC.source, x.back);
+    return out;
+  };
+  const known = v => v === null || v === undefined ? '—' : v;
+  const pct = v => (v >= 0 ? '▲ ' : '▼ ') + Math.abs(v * 100).toFixed(1) + '%';
+  const table = [cells('Year  ·  account', { start: 'Start', deposits: 'Net deposits', dividends: 'Dividends', realized: 'Realized P/L', fees: 'Fees', end: 'End',
+    gain: 'Gain', back: 'Return' })].concat(lines.map(l => cells(l.name, { start: known(l.x.startValue), deposits: l.x.netDeposits, dividends: l.x.dividends,
+    realized: l.x.sales ? l.x.realized : '—', fees: l.x.fees, end: known(l.x.endValue), gain: known(l.x.gain), back: known(l.x.periodReturn) === '—' ? '—' : pct(l.x.periodReturn) })));
+  [[HC.ticker, 2], [HC.weight, 5], [HC.plPct, 2]].forEach(([c, w]) => sheet.getRange(row + 1, c, n + 1, w).mergeAcross());
+  sheet.getRange(row + 1, c1, n + 1, width).setValues(table)
+    .setBackgrounds([new Array(width).fill(T.soft)].concat(lines.map((l, i) => new Array(width).fill(l.total ? '#E3EEF0' : i % 2 ? T.stripe : '#FFFFFF'))));
+  sheet.getRange(row + 1, c1, 1, width).setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBorder(null, null, true, null, null, null, T.line, border.SOLID);
+  sheet.getRange(row + 1, c1, n + 1, 1).setHorizontalAlignment('left');
+  const column = c => sheet.getRange(first, c, n, 1), usd0 = '"US$"#,##0;"−US$"#,##0', signed = '"▲ US$"#,##0;"▼ US$"#,##0;"US$"0';
+  [HC.weightBar, HC.weight, HC.price, HC.pl].forEach(c => column(c).setNumberFormat(usd0));
+  column(HC.day).setNumberFormat('"US$"#,##0.00');
+  [HC.value, HC.plPct].forEach(c => column(c).setNumberFormat(signed));
+  lines.forEach((l, i) => { if (l.total) sheet.getRange(first + i, c1, 1, width).setFontWeight('bold').setBorder(true, null, null, null, null, null, HOLDINGS_TEAL, border.SOLID); });
+  column(HC.value).setNotes(lines.map(l => [l.x.salesNoCost ? l.x.salesNoCost + ' sale' + (l.x.salesNoCost === 1 ? '' : 's') + ' with no known cost, not counted.' : '']));
+  column(HC.source).setNotes(lines.map(l => [l.x.periodReturn !== null ? 'From ' + l.x.from + ' to ' + l.x.to + '.'
+    : l.missing.length ? 'No value near the start or the end of ' + l.year + ': ' + l.missing.join(', ') + '.' : 'Not tracked yet that year.']));
+  const rule = () => SpreadsheetApp.newConditionalFormatRule(), money = [column(HC.value), column(HC.plPct)], back = [column(HC.source)];
+  sheet.setConditionalFormatRules(sheet.getConditionalFormatRules().concat([
+    rule().whenTextContains('▲').setFontColor(T.good).setRanges(back).build(), rule().whenTextContains('▼').setFontColor(T.bad).setRanges(back).build(),
+    rule().whenNumberGreaterThan(0).setFontColor(T.good).setRanges(money).build(), rule().whenNumberLessThan(0).setFontColor(T.bad).setRanges(money).build()]));
+  return last;
 }
 
 /** v1.1.81: n when a change looks like an n-for-1 split (1/n for a 1-for-n reverse split), else null. Pure. */
