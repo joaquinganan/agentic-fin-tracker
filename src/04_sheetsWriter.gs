@@ -1892,13 +1892,14 @@ function buildYearSheet(ss, lines, netRef) {
     `=COUNTIF(${totals},">0")-IF(INDEX(${totals},1,$C$3)>0,1,0)`, `=$E$3+${withSpending('$E$3')}`,
     `=COUNTIF(${totals},">0")-IF($D$3=YEAR(TODAY()),IF(INDEX(${totals},1,MONTH(TODAY()))>0,1,0),0)`, `=$G$3+${withSpending('$G$3')}`]]);
   sheet.getRange(Y.first, 21, rowsN, 2).setFormulas(Array.from({ length: rowsN }, (_, i) => ['$E$3', '$G$3'].map(n =>
-    '=' + ['T', 'S', 'R'].map((L, k) => `IF(${n}<=${2 - k},MAX(0,$${L}${Y.first + i}),0)`).join('+'))));
+    '=' + ['T', 'S', 'R'].map((L, k) => `IF(${n}<=${2 - k},$${L}${Y.first + i},0)`).join('+'))));
   // v1.1.176 (asked: where to see each category's average): P, the usual month — it was only in the Dashboard's hidden
-  // column M, which now reads it from here: one number for the column, the bars and the cards
+  // column M, which now reads it from here: one number for the column, the bars and the cards. v1.1.177: a month below
+  // zero (a refund) is subtracted, as both emails do; left out, the categories added up to more than their group
   sheet.getRange(Y.first, 16, rowsN, 1).setFormulas(Array.from({ length: rowsN }, (_, i) => {
     const r = Y.first + i, months = `$C$${r}:$N$${r}`;
     return [r === Y.pct ? `=IFERROR($P$${Y.total}/${netRef},0)`
-      : `=IFERROR((SUMIF(${months},">0")-MAX(0,INDEX(${months},1,$C$3))+$U$${r})/$F$3,0)`];
+      : `=IFERROR((SUM(${months})-INDEX(${months},1,$C$3)+$U$${r})/$F$3,0)`];
   }));
   // v1.1.175: W, each fixed category's usual cost not paid yet this month, over the three months before — exactly the daily
   // email's (computeDailySummary, pendingFixed). As one sum, a fixed cost above its usual hid another one still to pay
@@ -2115,7 +2116,7 @@ function buildOrRefreshDashboard() {
   // paid on day 1 counted as if paid every day.
   const curYear = `$E$3=YEAR(TODAY())`;
   // v1.1.174: both averages are over the other months with spending, plus the last ones of the year before (Year, U:V and row 3)
-  const withoutCurrent = r => `IFERROR((SUMIF(${yr(r)},">0")-IF(${curYear},MAX(0,INDEX(${yr(r)},1,MONTH(TODAY()))),0)+Year!$V$${r})/Year!$H$3,0)`;
+  const withoutCurrent = r => `IFERROR((SUM(${yr(r)})-IF(${curYear},INDEX(${yr(r)},1,MONTH(TODAY())),0)+Year!$V$${r})/Year!$H$3,0)`;
   const curOf = r => `INDEX(${yr(r)},1,MONTH(TODAY()))`;
   sheet.getRange('N3').setFormula(`=Year!$W$${Y.fixed}`);   // v1.1.175: the fixed costs still to pay, as the email's pace
   sheet.getRange('L3').setFormula(`=IF(${curYear},${curOf(Y.fixed)}+$N$3+${curOf(Y.transfers)}+` +
@@ -2199,7 +2200,7 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.catFirst, 2, leftRows.length, 1).setValues(leftRows.map(x => [x.label]));
   sheet.getRange(R.catFirst, 4, leftRows.length, 2).setFormulas(leftRows.map((x, i) =>
     [`=${ofMonth(x.g)}`, `=IFERROR(D${R.catFirst + i}/$D$${R.total},0)`]));
-  sheet.getRange(R.catFirst, 13, leftRows.length, 1).setFormulas(leftRows.map(x => [`=${usualOf(x.g)}`]));
+  sheet.getRange(R.catFirst, 13, leftRows.length, 1).setFormulas(leftRows.map(x => [`=MAX(0,${usualOf(x.g)})`]));   // v1.1.177: more refunds than purchases draw no bar
   // v1.1.113: a category's bar in two parts — this month up to the smaller of it and its usual month, then grey up to the
   // usual month (under it) or red past it (over it): a bar can't draw the mock's marker line
   sheet.getRange(R.catFirst, 3, leftRows.length, 1).setFormulas(leftRows.map((x, i) => {

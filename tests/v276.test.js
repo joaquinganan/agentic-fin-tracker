@@ -66,7 +66,7 @@ for (const size of ['FHD', 'WIDE']) {
     assert.equal(usual('Subtotal variable'), 5000);
     assert.equal(year.getRange(rowOf('Groceries'), 17).getValue(), 'Variable');
     assert.ok(onYear.cellValue(rowOf('% of net income'), 16) > 0);
-    const m = [...dash.cells.entries()].filter(([k, v]) => k.endsWith(',13') && v === '=Year!$P$' + rowOf('Groceries'));
+    const m = [...dash.cells.entries()].filter(([k, v]) => k.endsWith(',13') && v === '=MAX(0,Year!$P$' + rowOf('Groceries') + ')');
     assert.equal(m.length, 1);
     assert.equal(onDash.cellValue(Number(m[0][0].split(',')[0]), 13), 5000);
   });

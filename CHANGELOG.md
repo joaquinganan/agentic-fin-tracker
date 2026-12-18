@@ -2,6 +2,14 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.177 (Dec 18, 2026) — a refund lowers the usual month
+- **Seen in the Year tab's new column:** a category with a month below zero (a refund larger than that month's purchases) had a usual
+  month that left that month out instead of subtracting it, so the categories added up to more than their group, and the bar turned red
+  later than it should. Both emails already subtracted it: now the Dashboard and the Year tab do too.
+- A category with more refunds than purchases in its other months shows its negative average in the Year tab, and no usual month in
+  the Dashboard's bar.
+- Tests: `tests/v277.test.js` checks that categories add up to their group and compares the usual months with both emails'.
+
 ### v1.1.176 (Dec 18, 2026) — each category's usual month, in the Year tab; "#ERROR!" under FIXED VS. VARIABLE
 - **Asked: where to see each category's average.** It was only in a hidden column of the Dashboard. The Year tab now shows it as
   **Usual month**, between Total and Type: the average of the other months with spending, without the month chosen in the Dashboard
