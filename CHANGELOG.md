@@ -2,6 +2,20 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.174 (Dec 18, 2026) — the Dashboard in January, and what a full review found
+- **Found simulating January 2027:** a category's usual month is the average of the other months of the year on show, and in January
+  there is none: every bar would be red, "vs. usual" and "vs. average" empty, and February would compare with January alone. While the
+  year has fewer than three other months, the last ones of the year before complete them (hidden in the Year tab). The emails, which use
+  the three months before, were right. SPENT's "vs. previous month" for January is now December, not "n/a".
+- **Found reviewing v1.1.173:** the Setup Wizard clears Configuration with its look, and the sheet then counted as already styled. It is
+  styled again.
+- **The pace** in SPENT and the month table starts on day 5, as in the daily email: on day 1, one purchase was multiplied by 31.
+- **The first month ever** has nothing to compare with: its bars are blue, not red.
+- **Uber receipts:** one ride alert without a receipt had every receipt of the month read again each morning (13 s on Dec 18). The daily
+  run looks for a week, and only among the receipts of those days; Monitor by Date Range still covers its whole range.
+- Two leftovers nothing used, `addCustomCategoryRule` and `SHEET_NAME`, are gone.
+- Tests: `tests/v274.test.js`; `tests/v211` follows the formulas; the tests' evaluator gives an error for a division by zero, as Sheets.
+
 ### v1.1.173 (Dec 18, 2026) — the 6 AM run makes fewer calls
 - **Reported (execution log):** the run of 6:57 AM took 299 s of the 360 Apps Script allows, with nothing new to save. A run the
   afternoon before did the same steps two to ten times faster (Holdings' table 7 s instead of 48 s, styles 22 s instead of 58 s): Sheets is

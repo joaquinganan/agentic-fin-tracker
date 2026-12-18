@@ -100,7 +100,7 @@ que esas líneas no aparezcan: los correos ya leídos se saltan, así que cada v
   fin de mes; el **% del ingreso gastado**, cuya barra completa es todo tu ingreso (verde si vas bien, naranja si vas adelantado
   al mes); lo que queda; y lo que falta por revisar.
 - **Where the money went:** cada categoría con su barra contra un **mes usual** tuyo: lo gastado en ella en los
-  otros meses del año, entre todos esos meses (un viaje al año pesa poco cada mes, y el mes en que ocurre sale en rojo).
+  otros meses del año (de enero a marzo, también los últimos del año anterior), entre todos esos meses (un viaje al año pesa poco cada mes, y el mes en que ocurre sale en rojo).
   **vs. usual** (v1.1.169): en el mes en curso muestra, en rojo, solo lo que ya pasó de tu mes usual completo; vacío si no te has
   pasado. En un mes cerrado, ▲ si gastaste más de lo usual y ▼ si gastaste menos.
 - **Your cards:** qué necesita cada tarjeta ahora (un mínimo, un tope, una promoción de hoy). **By bank** y **Not spending**:

@@ -110,6 +110,7 @@ function computeNetIncomeDop(config, rates) {
   return salary + moneyLinesDop(incomes, rates) - moneyLinesDop(config.otherDeductions || [], rates);
 }
 
+const SUMMARY_PACE_FROM_DAY = 5;   // before it, one purchase decides the month's pace (the Dashboard too, v1.1.174)
 /**
  * Everything the email needs about the day before `opts.today`. Pure (no
  * Gmail/Sheets calls) — see tests/.
@@ -347,7 +348,7 @@ function summaryRecommendations(s) {
     out.push({ icon: '🟢', text: 'Nice — day-to-day spending was ' + summaryPct(s.vsTypical) + ' below a typical day (' +
       summaryMoney(s.typicalDay) + ').' });
   }
-  if (s.projectedPct !== null && s.dayOfMonth >= 5) {
+  if (s.projectedPct !== null && s.dayOfMonth >= SUMMARY_PACE_FROM_DAY) {
     if (s.projectedPct > 1) {
       out.push({ icon: '🔴', text: 'At this pace the month ends around ' + summaryMoney(s.projected) + ' — ' +
         summaryPct(s.projectedPct) + ' of your net income.' });
@@ -714,9 +715,9 @@ function buildDailySummaryEmail(s, opts) {
     const prevSame = s.prevMonthName + ' 1–' + s.dayOfMonth;
     const tiles = [{ label: 'This month', value: summaryMoneyShort(s.mtd),
       sub: s.prevMonthAny ? prevSame + ': ' + summaryMoneyShort(s.prevMtd) : s.mtdPct !== null ? summaryPct(s.mtdPct) + ' of net income' : 'day ' + s.dayOfMonth + ' of ' + s.daysInMonth }];
-    tiles.push({ label: 'Month-end pace', value: s.dayOfMonth >= 5 ? summaryMoneyShort(s.projected) : '—',
-      sub: s.dayOfMonth < 5 ? 'from day 5' : (s.projectedPct !== null ? summaryPct(s.projectedPct) + ' of net income' : 'projected'),
-      tone: s.projectedPct !== null && s.dayOfMonth >= 5 ? (s.projectedPct > 1 ? 'bad' : s.projectedPct > 0.85 ? 'warn' : null) : null });
+    tiles.push({ label: 'Month-end pace', value: s.dayOfMonth >= SUMMARY_PACE_FROM_DAY ? summaryMoneyShort(s.projected) : '—',
+      sub: s.dayOfMonth < SUMMARY_PACE_FROM_DAY ? 'from day ' + SUMMARY_PACE_FROM_DAY : (s.projectedPct !== null ? summaryPct(s.projectedPct) + ' of net income' : 'projected'),
+      tone: s.projectedPct !== null && s.dayOfMonth >= SUMMARY_PACE_FROM_DAY ? (s.projectedPct > 1 ? 'bad' : s.projectedPct > 0.85 ? 'warn' : null) : null });
     // v1.1.145: the month's cashback so far (the typical day is in the chip above); without cards, the typical day as before
     if (s.hasCards) {
       tiles.push({ label: 'Cashback (est.)', value: summaryMoneyShort(s.cashbackEarned),
@@ -737,7 +738,7 @@ function buildDailySummaryEmail(s, opts) {
     T.push('', 'This month so far: ' + summaryMoney(s.mtd) + (s.mtdPct !== null ? ' (' + summaryPct(s.mtdPct) + ' of net income)' : '') +
       (s.prevMonthAny ? ' · ' + prevSame + ': ' + summaryMoney(s.prevMtd) : ''));
     if (s.hasCards) T.push('Cashback this month (estimated): ' + summaryMoney(s.cashbackEarned) + (s.cashbackMissed >= 50 ? ' (≈ ' + summaryMoney(s.cashbackMissed) + ' missed)' : ''));
-    if (s.dayOfMonth >= 5) T.push('At this pace: ' + summaryMoney(s.projected) + (s.projectedPct !== null ? ' (' + summaryPct(s.projectedPct) + ' of net income)' : '') + ' by month-end');
+    if (s.dayOfMonth >= SUMMARY_PACE_FROM_DAY) T.push('At this pace: ' + summaryMoney(s.projected) + (s.projectedPct !== null ? ' (' + summaryPct(s.projectedPct) + ' of net income)' : '') + ' by month-end');
     if (s.typicalDay === null) T.push('Typical day: not enough history yet (needs ' + SUMMARY_MIN_HISTORY_DAYS + ' days).');
   }
 

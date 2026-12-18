@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.173 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.174 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,8 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.173"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
-const SHEET_NAME = "Financial Tracker";
+const SCRIPT_VERSION = "1.1.174"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -940,6 +939,7 @@ function saveSetupConfig(config) {
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       const sheet = ss.getSheetByName(CONFIG_SHEET);
       sheet.clear();
+      forgetSheetStyle(CONFIG_SHEET);   // v1.1.174
 
       if (!Array.isArray(config.otherIncomes) && Number(config.otherIncome) > 0) {   // v1.1.59: the older single field
         config.otherIncomes = [{ label: '', amount: Number(config.otherIncome), currency: config.otherIncomeCurrency === 'USD' ? 'USD' : 'DOP' }];
@@ -1178,7 +1178,7 @@ function runGmailMonitorCore(search, config, opts) {
     const steps = [
       ["sort", () => sortAllDataSheets()],
       // v1.1.67: Uber ride alerts checked against Uber's trip receipts — before Recategorize rebuilds the sheets
-      ["uber receipts", () => { rides = reconcileRideReceipts(new Date(), search.range ? search.range.start : null); }],
+      ["uber receipts", () => { rides = reconcileRideReceipts(new Date(), search.range ? search.range.start : null, opts && opts.skipReadStatements); }],
       // v1.1.29: broker emails → Investment Ledger, bank deposits → ledger, Holdings rebuilt.
       // Isolated like every step here: an investments problem never affects the bank side.
       // v1.1.129; v1.1.132 (reported: Holdings said "RD$ at 59.50" with the Dashboard at 61.93): before investments, which
@@ -2274,25 +2274,6 @@ function getCategoryWithIcon(category) {
     return DEFAULT_CATEGORIES[category].icon + ' ' + category;
   }
   return '📌 ' + category;
-}
-
-/**
- * Add custom rule to user config
- */
-function addCustomCategoryRule(userEmail, category, keyword) {
-  try {
-    const sheet = getOrCreateSheet(CUSTOM_RULES_SHEET);
-    sheet.appendRow([
-      userEmail,
-      category,
-      normalizeKeyword(keyword),
-      new Date().toISOString()
-    ]);
-    return true;
-  } catch (error) {
-    Logger.log("Error adding custom rule: " + error);
-    return false;
-  }
 }
 
 /**
@@ -5680,6 +5661,11 @@ function rememberSheetStyle(name, signature) {
     PropertiesService.getScriptProperties().setProperty(SHEET_STYLES_PROPERTY, JSON.stringify(all));
   } catch (error) { /* only saves time next run */ }
 }
+/** v1.1.174: a sheet cleared whole (clear() takes its look too) is styled again by the next run. */
+function forgetSheetStyle(name) {
+  STYLED_NOT_FITTED[name] = undefined;
+  rememberSheetStyle(name, '');
+}
 /** A short number for a text (the palette), to tell whether it changed. Pure. */
 function textHash(text) {
   let h = 0;
@@ -7154,6 +7140,32 @@ function buildYearSheet(ss, lines, netRef) {
     Array.from({ length: 13 }, (_, k) => k < 12
       ? `=SUMPRODUCT((${flags}="${kind}")*(${colL(3 + k)}${Y.first}:${colL(3 + k)}${Y.lastCat}))`
       : `=SUM(C${Y.fixed + j}:N${Y.fixed + j})`)));
+  // v1.1.174 (found simulating January 2027): a usual month is the average of the OTHER months of the year on show, and in
+  // January there is none: every bar of the Dashboard red and no "vs. usual" until February, with January alone. While the
+  // year has fewer than three others, the last months of the year before complete them (the emails use the three months
+  // before, whatever the year). Hidden: R:T that year's October, November and December; U:V what they add to each row for the
+  // month on show and for the month running; row 3, how many others there are (E, G) and how many months it is over (F, H)
+  const beforeCol = 18, rowsN = Y.variable - Y.first + 1;
+  sheet.getRange(Y.head, beforeCol, 1, 3).setFormulas([[-2, -1, 0].map(m => `=DATE($D$3,${m},1)`)]);
+  sheet.getRange(Y.first, beforeCol, rowsN, 3).setFormulas(Array.from({ length: rowsN }, (_, i) => {
+    const row = Y.first + i, x = lines[i];
+    return [0, 1, 2].map(k => {
+      const L = colL(beforeCol + k);
+      if (row === Y.transfers) return '=' + fxSum(`Transactions!$L:$L,"Transfer",Transactions!$F:$F,"",` + monthCrit(L));
+      if (row === Y.total) return `=SUM(${groupRows.concat([Y.transfers]).map(r => L + r).join(',')})`;
+      if (row === Y.pct) return '=0';
+      if (row > Y.pct) return `=SUMPRODUCT((${flags}="${row === Y.fixed ? 'Fixed' : 'Variable'}")*(${L}${Y.first}:${L}${Y.lastCat}))`;
+      return x.category ? '=' + fxSum(`Transactions!$F:$F,$B${row},${spend},` + monthCrit(L)) : `=SUM(${L}${row + 1}:${L}${row + x.cats})`;
+    });
+  }));
+  const totals = `$C$${Y.total}:$N$${Y.total}`;
+  const withSpending = n => ['T', 'S', 'R'].map((L, k) => `IF(AND(${n}<=${2 - k},$${L}$${Y.total}>0),1,0)`).join('+');
+  sheet.getRange(3, 5, 1, 4).setFormulas([[
+    `=COUNTIF(${totals},">0")-IF(INDEX(${totals},1,$C$3)>0,1,0)`, `=$E$3+${withSpending('$E$3')}`,
+    `=COUNTIF(${totals},">0")-IF($D$3=YEAR(TODAY()),IF(INDEX(${totals},1,MONTH(TODAY()))>0,1,0),0)`, `=$G$3+${withSpending('$G$3')}`]]);
+  sheet.getRange(Y.first, 21, rowsN, 2).setFormulas(Array.from({ length: rowsN }, (_, i) => ['$E$3', '$G$3'].map(n =>
+    '=' + ['T', 'S', 'R'].map((L, k) => `IF(${n}<=${2 - k},MAX(0,$${L}${Y.first + i}),0)`).join('+'))));
+  sheet.hideColumns(beforeCol, 5);
   // the look
   sheet.getRange(Y.first, 3, Y.variable - Y.first + 1, 13).setNumberFormat(moneyFmt).setFontSize(9);
   sheet.getRange(Y.pct, 3, 1, 13).setNumberFormat('0.0%');
@@ -7360,12 +7372,10 @@ function buildOrRefreshDashboard() {
   // not paid yet are added); only the rest is extrapolated — the daily email's pace (v1.1.65). It was linear: a rent
   // paid on day 1 counted as if paid every day.
   const curYear = `$E$3=YEAR(TODAY())`;
-  const withoutCurrent = (range, column) => {   // a row of 12 months (Year), or a column (the month table)
-    const cur = column ? `INDEX(${range},MONTH(TODAY()),1)` : `INDEX(${range},1,MONTH(TODAY()))`;
-    return `IFERROR((SUMIF(${range},">0")-IF(${curYear},MAX(0,${cur}),0))/(COUNTIF(${range},">0")-IF(AND(${curYear},${cur}>0),1,0)),0)`;
-  };
+  // v1.1.174: both averages are over the other months with spending, plus the last ones of the year before (Year, U:V and row 3)
+  const withoutCurrent = r => `IFERROR((SUMIF(${yr(r)},">0")-IF(${curYear},MAX(0,INDEX(${yr(r)},1,MONTH(TODAY()))),0)+Year!$V$${r})/Year!$H$3,0)`;
   const curOf = r => `INDEX(${yr(r)},1,MONTH(TODAY()))`;
-  sheet.getRange('N3').setFormula(`=${withoutCurrent(yr(Y.fixed))}`);
+  sheet.getRange('N3').setFormula(`=${withoutCurrent(Y.fixed)}`);
   sheet.getRange('L3').setFormula(`=IF(${curYear},${curOf(Y.fixed)}+MAX(0,$N$3-${curOf(Y.fixed)})+` +
     `${curOf(Y.variable)}/DAY(TODAY())*DAY(EOMONTH(TODAY(),0)),"")`);
   const PACE = '$L$3';
@@ -7373,8 +7383,7 @@ function buildOrRefreshDashboard() {
   // OTHER months with spending — the month on show (half of it, while it runs) lowered it
   // v1.1.163: over every other month with any spending, as the emails do — over the category's own months, a yearly trip was
   // "usual" every month, and the categories' usual months added up to more than the average month
-  const usualOf = range => `IFERROR((SUMIF(${range},">0")-MAX(0,INDEX(${range},1,${MONTH_NUM})))/` +
-    `(COUNTIF(${yr(Y.total)},">0")-IF(INDEX(${yr(Y.total)},1,${MONTH_NUM})>0,1,0)),0)`;
+  const usualOf = r => `IFERROR((SUMIF(${yr(r)},">0")-MAX(0,INDEX(${yr(r)},1,${MONTH_NUM}))+Year!$U$${r})/Year!$F$3,0)`;
 
   timeLap('Year tab');
   // ---- 7-10 KPI cards: B · C · D:F · H · I:K
@@ -7388,8 +7397,8 @@ function buildOrRefreshDashboard() {
     { c1: 3, c2: 3, label: `="SPENT  ·  " & UPPER(TEXT(${PERIOD},"mmm yyyy"))`, value: `=$D$${R.total}`, fmt: moneyFmt,
       // v1.1.116: while the month runs, against the same days of the month before, and its pace
       note: `=IF(${thisMonth},"vs. "&TEXT(EDATE(${PERIOD},-1),"mmm")&" at day "&DAY(TODAY())&": "&IFERROR(TEXT($F$3/$G$3-1,"▲ 0%;▼ 0%;= 0%"),"—")&` +
-        `"  ·  pace RD$"&TEXT(${PACE},"#,##0"),` +
-        `IF(${MONTH_NUM}=1,"vs. previous month: n/a",IFERROR("vs. previous month: "&TEXT(INDEX(${yr(gt)},1,${MONTH_NUM})/INDEX(${yr(gt)},1,${MONTH_NUM}-1)-1,"▲ 0%;▼ 0%;= 0%"),"vs. previous month: —")))` },
+        `IF(DAY(TODAY())<${SUMMARY_PACE_FROM_DAY},"  ·  pace from day ${SUMMARY_PACE_FROM_DAY}","  ·  pace RD$"&TEXT(${PACE},"#,##0")),` +   // v1.1.174: as the email
+        `IFERROR("vs. previous month: "&TEXT(INDEX(${yr(gt)},1,${MONTH_NUM})/IF(${MONTH_NUM}=1,Year!$T$${gt},INDEX(${yr(gt)},1,MAX(1,${MONTH_NUM}-1)))-1,"▲ 0%;▼ 0%;= 0%"),"vs. previous month: —"))` },   // v1.1.174: January's is December
     { c1: 4, c2: 6, label: '% OF INCOME SPENT', value: `=IFERROR($D$${R.total}/${NET_DOP},0)`, fmt: '0%',
       // v1.1.161 (reported: the bar stayed at one side): the spent part of the income, then grey up to all of it — the whole
       // width. It ended at how much of the month has gone, which the line under it says. Orange when that line warns
@@ -7448,19 +7457,19 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.catFirst, 2, leftRows.length, 1).setValues(leftRows.map(x => [x.label]));
   sheet.getRange(R.catFirst, 4, leftRows.length, 2).setFormulas(leftRows.map((x, i) =>
     [`=${ofMonth(x.g)}`, `=IFERROR(D${R.catFirst + i}/$D$${R.total},0)`]));
-  sheet.getRange(R.catFirst, 13, leftRows.length, 1).setFormulas(leftRows.map(x => [`=${usualOf(yr(x.g))}`]));
+  sheet.getRange(R.catFirst, 13, leftRows.length, 1).setFormulas(leftRows.map(x => [`=${usualOf(x.g)}`]));
   // v1.1.113: a category's bar in two parts — this month up to the smaller of it and its usual month, then grey up to the
   // usual month (under it) or red past it (over it): a bar can't draw the mock's marker line
   sheet.getRange(R.catFirst, 3, leftRows.length, 1).setFormulas(leftRows.map((x, i) => {
     const r = R.catFirst + i;
     if (x.kind !== 'cat') return [bar(`D${r}`, groupMax, x.kind === 'group' ? T.navy : T.grey)];
     return [`=SPARKLINE({MIN(D${r},M${r}),ABS(D${r}-M${r})},{"charttype","bar";"max",${catMax};"color1","${T.accent}";` +
-      `"color2",IF(D${r}>M${r},"${T.over}","${T.usual}")})`];
+      `"color2",IF(D${r}>M${r},IF(Year!$F$3=0,"${T.accent}","${T.over}"),"${T.usual}")})`];   // v1.1.174: no month to compare with yet is not "past it"
   }));
   sheet.getRange(R.total, 2).setValue('TOTAL spent');
   // v1.1.70: the grid's TOTAL for the month (groups + transfers) — a SUM of this column would count each group twice
   sheet.getRange(R.total, 4, 1, 2).setFormulas([[`=${ofMonth(gt)}`, `=IF(D${R.total}>0,1,0)`]]);
-  sheet.getRange(R.total, 13).setFormula(`=${usualOf(yr(gt))}`);
+  sheet.getRange(R.total, 13).setFormula(`=${usualOf(gt)}`);
   // v1.1.111: this month against its usual month (▲ red, ▼ green by the rules below); nothing when either is 0.
   // v1.1.169 (requested): while the month runs, only what is past the WHOLE usual month, as the red of the bar; under it,
   // nothing. Since v1.1.146 it was against a usual month by this day: "Groceries ▲30%" in red beside a bar still under its
@@ -7598,10 +7607,10 @@ function buildOrRefreshDashboard() {
       `=IF(AND(${curYear},${m + 1}=MONTH(TODAY())),"In progress",IF(${S}${r}>0,"Logged",IF(DATE($E$3,${m + 1},1)>TODAY(),"Upcoming","No data")))`,
       `=INDEX(${yr(gt)},1,${m + 1})`,
       `=IFERROR(${S}${r}/${NET_DOP},0)`,
-      `=IF(OR(${S}${r}=0,$M$3=0),"",ROUND(IF(AND(${curYear},${m + 1}=MONTH(TODAY())),${PACE},${S}${r})/$M$3-1,2))`
+      `=IF(OR(${S}${r}=0,$M$3=0,AND(${curYear},${m + 1}=MONTH(TODAY()),DAY(TODAY())<${SUMMARY_PACE_FROM_DAY})),"",ROUND(IF(AND(${curYear},${m + 1}=MONTH(TODAY())),${PACE},${S}${r})/$M$3-1,2))`
     ];
   }));
-  sheet.getRange('M3').setFormula(`=${withoutCurrent(`$${S}$${R.monthsFirst}:$${S}$${R.monthsLast}`, true)}`);
+  sheet.getRange('M3').setFormula(`=${withoutCurrent(gt)}`);
   sheet.getRange(R.monthsFirst, MT.c1 + 2, 12, 1).setNumberFormat(moneyFmt);
   sheet.getRange(R.monthsFirst, MT.c1 + 3, 12, 1).setNumberFormat('0.0%');
   sheet.getRange(R.monthsFirst, MT.c1 + 4, 12, 1).setNumberFormat('"▲ "0%;"▼ "0%;0%');
@@ -8278,7 +8287,10 @@ function rideRowState(description) {
   return d.indexOf(RIDE_RECEIPT_MARK) !== -1 ? 'charged' : '';
 }
 
-function reconcileRideReceipts(now, since) {
+// v1.1.174: the daily run stops looking for the receipt of a ride after this many days (one alert without a receipt had every
+// receipt of the month read again each morning, 13 s); Monitor by Date Range still looks over its whole range
+const RIDE_DAILY_DAYS = 7;
+function reconcileRideReceipts(now, since, daily) {
   now = now || new Date();
   const out = { receipts: 0, charged: 0, holds: 0, adjusted: 0, unmatched: 0, holdsTotal: 0, currency: 'DOP' };
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
@@ -8296,11 +8308,12 @@ function reconcileRideReceipts(now, since) {
     if (isStatementRef(r[TX_COL.TX_REF])) return;   // v1.1.72: a card statement's row is what was charged, not an alert
     rides.push({ i: i, gmailId: id.replace(/_\d+$/, ''), day: dayNumber(r[TX_COL.DATE]), state: rideRowState(r[TX_COL.DESCRIPTION]) });
   });
-  const open = rides.filter(x => !x.state);
+  const open = rides.filter(x => !x.state && !(daily && dayNumber(now) - x.day > RIDE_DAILY_DAYS));
   if (!open.length) return out;
 
   const receipts = [];
-  const after = Utilities.formatDate(new Date(from.getTime() - 86400000), Session.getScriptTimeZone(), 'yyyy/MM/dd');
+  const after = Utilities.formatDate(new Date(Math.max(from.getTime() - 86400000,   // v1.1.174: from a few days before the oldest one open
+    now.getTime() - (dayNumber(now) - Math.min.apply(null, open.map(x => x.day)) + 3) * 86400000)), Session.getScriptTimeZone(), 'yyyy/MM/dd');
   GmailApp.search(RIDE_RECEIPT_QUERY + ' after:' + after, 0, 200).forEach(thread => thread.getMessages().forEach(m => {
     if (!/uber\.com/i.test(String(m.getFrom() || '')) || !RIDE_RECEIPT_SUBJECT.test(String(m.getSubject() || ''))) return;
     let text = '';
@@ -8470,6 +8483,7 @@ function computeNetIncomeDop(config, rates) {
   return salary + moneyLinesDop(incomes, rates) - moneyLinesDop(config.otherDeductions || [], rates);
 }
 
+const SUMMARY_PACE_FROM_DAY = 5;   // before it, one purchase decides the month's pace (the Dashboard too, v1.1.174)
 /**
  * Everything the email needs about the day before `opts.today`. Pure (no
  * Gmail/Sheets calls) — see tests/.
@@ -8707,7 +8721,7 @@ function summaryRecommendations(s) {
     out.push({ icon: '🟢', text: 'Nice — day-to-day spending was ' + summaryPct(s.vsTypical) + ' below a typical day (' +
       summaryMoney(s.typicalDay) + ').' });
   }
-  if (s.projectedPct !== null && s.dayOfMonth >= 5) {
+  if (s.projectedPct !== null && s.dayOfMonth >= SUMMARY_PACE_FROM_DAY) {
     if (s.projectedPct > 1) {
       out.push({ icon: '🔴', text: 'At this pace the month ends around ' + summaryMoney(s.projected) + ' — ' +
         summaryPct(s.projectedPct) + ' of your net income.' });
@@ -9074,9 +9088,9 @@ function buildDailySummaryEmail(s, opts) {
     const prevSame = s.prevMonthName + ' 1–' + s.dayOfMonth;
     const tiles = [{ label: 'This month', value: summaryMoneyShort(s.mtd),
       sub: s.prevMonthAny ? prevSame + ': ' + summaryMoneyShort(s.prevMtd) : s.mtdPct !== null ? summaryPct(s.mtdPct) + ' of net income' : 'day ' + s.dayOfMonth + ' of ' + s.daysInMonth }];
-    tiles.push({ label: 'Month-end pace', value: s.dayOfMonth >= 5 ? summaryMoneyShort(s.projected) : '—',
-      sub: s.dayOfMonth < 5 ? 'from day 5' : (s.projectedPct !== null ? summaryPct(s.projectedPct) + ' of net income' : 'projected'),
-      tone: s.projectedPct !== null && s.dayOfMonth >= 5 ? (s.projectedPct > 1 ? 'bad' : s.projectedPct > 0.85 ? 'warn' : null) : null });
+    tiles.push({ label: 'Month-end pace', value: s.dayOfMonth >= SUMMARY_PACE_FROM_DAY ? summaryMoneyShort(s.projected) : '—',
+      sub: s.dayOfMonth < SUMMARY_PACE_FROM_DAY ? 'from day ' + SUMMARY_PACE_FROM_DAY : (s.projectedPct !== null ? summaryPct(s.projectedPct) + ' of net income' : 'projected'),
+      tone: s.projectedPct !== null && s.dayOfMonth >= SUMMARY_PACE_FROM_DAY ? (s.projectedPct > 1 ? 'bad' : s.projectedPct > 0.85 ? 'warn' : null) : null });
     // v1.1.145: the month's cashback so far (the typical day is in the chip above); without cards, the typical day as before
     if (s.hasCards) {
       tiles.push({ label: 'Cashback (est.)', value: summaryMoneyShort(s.cashbackEarned),
@@ -9097,7 +9111,7 @@ function buildDailySummaryEmail(s, opts) {
     T.push('', 'This month so far: ' + summaryMoney(s.mtd) + (s.mtdPct !== null ? ' (' + summaryPct(s.mtdPct) + ' of net income)' : '') +
       (s.prevMonthAny ? ' · ' + prevSame + ': ' + summaryMoney(s.prevMtd) : ''));
     if (s.hasCards) T.push('Cashback this month (estimated): ' + summaryMoney(s.cashbackEarned) + (s.cashbackMissed >= 50 ? ' (≈ ' + summaryMoney(s.cashbackMissed) + ' missed)' : ''));
-    if (s.dayOfMonth >= 5) T.push('At this pace: ' + summaryMoney(s.projected) + (s.projectedPct !== null ? ' (' + summaryPct(s.projectedPct) + ' of net income)' : '') + ' by month-end');
+    if (s.dayOfMonth >= SUMMARY_PACE_FROM_DAY) T.push('At this pace: ' + summaryMoney(s.projected) + (s.projectedPct !== null ? ' (' + summaryPct(s.projectedPct) + ' of net income)' : '') + ' by month-end');
     if (s.typicalDay === null) T.push('Typical day: not enough history yet (needs ' + SUMMARY_MIN_HISTORY_DAYS + ' days).');
   }
 

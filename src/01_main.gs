@@ -18,8 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.173"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
-const SHEET_NAME = "Financial Tracker";
+const SCRIPT_VERSION = "1.1.174"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -927,6 +926,7 @@ function saveSetupConfig(config) {
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       const sheet = ss.getSheetByName(CONFIG_SHEET);
       sheet.clear();
+      forgetSheetStyle(CONFIG_SHEET);   // v1.1.174
 
       if (!Array.isArray(config.otherIncomes) && Number(config.otherIncome) > 0) {   // v1.1.59: the older single field
         config.otherIncomes = [{ label: '', amount: Number(config.otherIncome), currency: config.otherIncomeCurrency === 'USD' ? 'USD' : 'DOP' }];
@@ -1165,7 +1165,7 @@ function runGmailMonitorCore(search, config, opts) {
     const steps = [
       ["sort", () => sortAllDataSheets()],
       // v1.1.67: Uber ride alerts checked against Uber's trip receipts — before Recategorize rebuilds the sheets
-      ["uber receipts", () => { rides = reconcileRideReceipts(new Date(), search.range ? search.range.start : null); }],
+      ["uber receipts", () => { rides = reconcileRideReceipts(new Date(), search.range ? search.range.start : null, opts && opts.skipReadStatements); }],
       // v1.1.29: broker emails → Investment Ledger, bank deposits → ledger, Holdings rebuilt.
       // Isolated like every step here: an investments problem never affects the bank side.
       // v1.1.129; v1.1.132 (reported: Holdings said "RD$ at 59.50" with the Dashboard at 61.93): before investments, which

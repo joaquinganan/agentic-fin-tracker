@@ -61,7 +61,7 @@ function evaluator(ss, today, sheetName) {
       if (isRange(v) || isRange(w)) {   // v1.1.146: element by element (SUMPRODUCT)
         const a = values(v), b = values(w);
         v = { array: a.map((x, k) => o === '*' ? Number(x) * Number(b[k]) : Number(x) / Number(b[k])) };
-      } else v = o === '*' ? v * w : v / w;
+      } else v = isErr(v) || isErr(w) || (o === '/' && Number(w) === 0) ? ERR : o === '*' ? v * w : v / w;   // v1.1.174: #DIV/0!, it was NaN
       ws(); } return v; };
     function atom() {
       ws();

@@ -475,25 +475,6 @@ function getCategoryWithIcon(category) {
 }
 
 /**
- * Add custom rule to user config
- */
-function addCustomCategoryRule(userEmail, category, keyword) {
-  try {
-    const sheet = getOrCreateSheet(CUSTOM_RULES_SHEET);
-    sheet.appendRow([
-      userEmail,
-      category,
-      normalizeKeyword(keyword),
-      new Date().toISOString()
-    ]);
-    return true;
-  } catch (error) {
-    Logger.log("Error adding custom rule: " + error);
-    return false;
-  }
-}
-
-/**
  * Get custom rules for user
  * v1.1.6: email comparison now trims whitespace and ignores case — a
  * mismatched email (extra space, different case) between what's typed into

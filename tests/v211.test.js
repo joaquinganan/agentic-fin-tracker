@@ -42,7 +42,7 @@ test('categories: the amount in D from the Year tab, the share in E, "vs. usual"
   // v1.1.169 (on purpose): in the month running, only what is past the whole usual month (tests/v269)
   assert.equal(dash.getRange(r, 6).getValue(), '=IF(OR(D' + r + '=0,M' + r + '=0),"",IF(AND(TEXT($D$3,"yyyymm")=TEXT(TODAY(),"yyyymm"),ROUND(D' + r + '/M' + r + '-1,2)<=0),"",ROUND(D' + r + '/M' + r + '-1,2)))');
   // v1.1.147 (on purpose): the average of the OTHER months with spending (the month on show left out; tests/v247)
-  assert.match(String(dash.getRange(r, 13).getValue()), /^=IFERROR\(\(SUMIF\(Year!\$C\$\d+:\$N\$\d+,">0"\)-MAX\(0,INDEX\(Year!\$C\$\d+:\$N\$\d+,1,\$C\$3\)\)\)\//, 'the usual month, hidden in M');
+  assert.match(String(dash.getRange(r, 13).getValue()), /^=IFERROR\(\(SUMIF\(Year!\$C\$\d+:\$N\$\d+,">0"\)-MAX\(0,INDEX\(Year!\$C\$\d+:\$N\$\d+,1,\$C\$3\)\)\+Year!\$U\$\d+\)\/Year!\$F\$3,0\)$/, 'the usual month, hidden in M');
   assert.ok(dash.hidden.includes(13));
   assert.ok(dash.cfRules.some(x => x.whenNumberGreaterThan === 0.1 && x.setFontColor === '#C00000'));
   assert.ok(dash.cfRules.some(x => x.whenNumberLessThan === -0.1 && x.setFontColor === '#548235'));
@@ -54,7 +54,7 @@ test('a category\'s bar comes first: this month up to its usual month, then grey
   const head = find(dash, v => v === 'vs. usual')[0], r = head.r + 2;
   const bar = String(dash.getRange(r, 3).getValue());
   assert.ok(bar.startsWith('=SPARKLINE({MIN(D' + r + ',M' + r + '),ABS(D' + r + '-M' + r + ')},'), bar);
-  assert.ok(bar.includes('"color2",IF(D' + r + '>M' + r + ',"#E9A8A8","#DCE3EE")'), bar);
+  assert.ok(bar.includes('"color2",IF(D' + r + '>M' + r + ',IF(Year!$F$3=0,"#4472C4","#E9A8A8"),"#DCE3EE")'), bar);   // v1.1.174 (on purpose)
 });
 
 test('the look: a grey page, white panels; the month, year and rates inside the navy band', () => {

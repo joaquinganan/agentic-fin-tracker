@@ -96,6 +96,7 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v218.test.js` | v1.1.118: the Dashboard builds over a Year tab left by a stopped run; no freeze cuts a merged cell (the mock refuses it, as Sheets does). |
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
 | `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
+| `v274.test.js` | v1.1.174: the usual month in January to March takes the last months of the year before; the pace from day 5; Configuration styled again after the Wizard; Uber receipts looked for during a week. |
 | `v273.test.js` | v1.1.173: fewer calls in the 6 AM run: only changed sheets are styled, Holdings' table in four writes and in order from the start, broker and fund emails marked once. |
 | `v272.test.js` | v1.1.172: formatting the data sheets logs the time of its two parts, the Dashboard's build its own; a sheet with no folded groups is searched for them once. |
 | `v271.test.js` | v1.1.171: INVESTED + SAVINGS in the title band's colors, only its own cells; the tables' totals as they were. |
