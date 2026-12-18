@@ -52,7 +52,8 @@ function computeMonthlySummary(values, opts) {
     const key = normalizeDateForCompare(r[TX_COL.DATE]);
     const mk = key.slice(0, 7);
     const type = r[TX_COL.TYPE] || 'Transaction';
-    const cat = canonicalCategory(r[TX_COL.CATEGORY]);   // v1.1.144: case and spaces as the Dashboard's SUMIFS
+    const saved = canonicalCategory(r[TX_COL.CATEGORY]);   // v1.1.144: case and spaces as the Dashboard's SUMIFS
+    const open = type === 'Transfer' && saved === '', cat = open ? OPEN_TRANSFERS_LABEL : saved;   // v1.1.175: counted, as in the Dashboard
     const amt = toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]);
     const merchant = String(r[TX_COL.MERCHANT] || '');
     const bank = String(r[TX_COL.BANK] || '');
@@ -74,7 +75,7 @@ function computeMonthlySummary(values, opts) {
         m.byBank[bank] = (m.byBank[bank] || 0) + amt;
         const g = m.merchants[merchant] || (m.merchants[merchant] = { merchant: merchant, total: 0, count: 0 });
         g.total += amt; g.count++;
-        if (isFixedCategory(cat)) m.fixed += amt; else m.variable += amt;   // v1.1.70: one list of fixed categories
+        if (isFixedCategory(cat)) m.fixed += amt; else if (!open) m.variable += amt;   // v1.1.70: one list of fixed categories
         if (amt > 0 && type === 'Transaction') {
           m.purchases++;
           if (!m.biggest || amt > m.biggest.amount) m.biggest = { merchant: merchant, amount: amt, bank: bank, date: key };
@@ -83,10 +84,10 @@ function computeMonthlySummary(values, opts) {
           const sg = m.subs[merchant] || (m.subs[merchant] = { merchant: merchant, total: 0, count: 0 });
           sg.total += amt; sg.count++;
         }
-        monthRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });   // v1.1.104
+        if (!open) monthRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });   // v1.1.104
       }
       if (type === 'Transfer' && !isReservedCategory(cat)) { m.transfersOut += amt; m.transfersCount++; }
-      if (type === 'Transfer' && cat === '') { m.openCount++; m.openTotal += amt; }
+      if (open) { m.openCount++; m.openTotal += amt; }
       if (merchant === GARBLED_PLACEHOLDER) m.placeholders++;
       if (merchant === REVERSAL_UNMATCHED) m.unmatchedReversals++;
     }
@@ -95,7 +96,7 @@ function computeMonthlySummary(values, opts) {
       if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) m.prevSubs[merchant] = true;
     }
     if (spend && usualKeys.indexOf(mk) !== -1) m.usualCatSums[cat] = (m.usualCatSums[cat] || 0) + amt;
-    if (spend && (mk === monthKey || usualKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });
+    if (spend && !open && (mk === monthKey || usualKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });
   }
 
   // comparisons
@@ -196,7 +197,7 @@ function monthlyRecommendations(m) {
   }
   if (m.openCount) {
     out.push({ tone: 'note', text: summaryCount(m.openCount, 'transfer') + (m.openCount === 1 ? ' has' : ' have') + ' no category (' + summaryMoney(m.openTotal) +
-      ') and ' + (m.openCount === 1 ? 'isn\'t' : 'aren\'t') + ' counted as spending — add a Custom Rule, or "Exclude" for your own accounts.' });
+      ') — counted in the total; add a Custom Rule to say what ' + (m.openCount === 1 ? 'it is' : 'they are') + ', or "Exclude" for your own accounts.' });
   }
   if (m.placeholders || m.unmatchedReversals) {
     out.push({ tone: 'note', text: 'Data to check: ' + [m.placeholders ? summaryCount(m.placeholders, 'row') + ' with an unreadable merchant' : '',
@@ -277,7 +278,7 @@ function buildMonthlySummaryEmail(m, opts) {
       m.incomeUsed > 1 ? ekTone('bad').fg : m.incomeUsed > 0.9 ? ekTone('warn').fg : ekTone('good').fg, summaryPct(m.incomeUsed),
       summaryEscape(summaryMoney(m.spent) + ' of ' + summaryMoney(m.netIncomeDop)));
   }
-  const fixedShare = m.spent > 0 ? m.fixed / m.spent : 0;
+  const fixedShare = m.fixed + m.variable > 0 ? m.fixed / (m.fixed + m.variable) : 0;   // v1.1.175: transfers without a category are neither
   inner += '<div style="font-size:13px;color:' + EK.text + ';margin:4px 0 6px">Fixed vs. variable</div>' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-radius:999px;overflow:hidden"><tr>' +
     (m.fixed > 0 ? '<td width="' + Math.max(1, Math.round(fixedShare * 100)) + '%" style="background:' + EK.navy + ';height:10px;font-size:0">&nbsp;</td>' : '') +

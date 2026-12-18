@@ -40,7 +40,7 @@ function build() {
 
 test('the pace counts fixed costs once and extrapolates the rest (as the daily email)', () => {
   const { ev, dash } = build();
-  assert.equal(ev.cellValue(3, 14), 20000, 'N3: the usual fixed costs, December left out');
+  assert.equal(ev.cellValue(3, 14), 0, 'N3, since v1.1.175: the fixed costs still to pay — the rent is paid');
   const pace = 20000 + 4000 / 14 * 31;
   assert.equal(Math.round(ev.cellValue(3, 12)), Math.round(pace), 'L3: rent once + groceries × 31/14 (linear said 24,000 / 14 × 31 = 53,143)');
   const spentNote = [...dash.cells.values()].find(v => typeof v === 'string' && v.includes('pace RD$'));

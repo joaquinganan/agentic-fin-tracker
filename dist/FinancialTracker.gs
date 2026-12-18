@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.174 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.175 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.174"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.175"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -2246,6 +2246,9 @@ function isReservedCategory(category) {
   const c = String(category === null || category === undefined ? '' : category).trim().toUpperCase();
   return c === EXCLUDE_CATEGORY.toUpperCase() || c === INVESTMENT_CATEGORY.toUpperCase() || c === SPLIT_CATEGORY.toUpperCase();
 }
+/** v1.1.175: how the emails name the transfers that have no category yet. They went out, so they count in the totals (as in the
+ *  Dashboard, whose TOTAL always had them); once each, never in the typical day nor times the days left of the month. */
+const OPEN_TRANSFERS_LABEL = 'Transfers without a category';
 /** v1.1.70: a row with this category counts as spending (given a spending Type): set, and not a reserved one. */
 function isSpendingCategory(category) {
   return String(category === null || category === undefined ? '' : category).trim() !== '' && !isReservedCategory(category);
@@ -7165,7 +7168,14 @@ function buildYearSheet(ss, lines, netRef) {
     `=COUNTIF(${totals},">0")-IF($D$3=YEAR(TODAY()),IF(INDEX(${totals},1,MONTH(TODAY()))>0,1,0),0)`, `=$G$3+${withSpending('$G$3')}`]]);
   sheet.getRange(Y.first, 21, rowsN, 2).setFormulas(Array.from({ length: rowsN }, (_, i) => ['$E$3', '$G$3'].map(n =>
     '=' + ['T', 'S', 'R'].map((L, k) => `IF(${n}<=${2 - k},MAX(0,$${L}${Y.first + i}),0)`).join('+'))));
-  sheet.hideColumns(beforeCol, 5);
+  // v1.1.175: W, each fixed category's usual cost not paid yet this month, over the three months before — exactly the daily
+  // email's (computeDailySummary, pendingFixed). As one sum, a fixed cost above its usual hid another one still to pay
+  const back = (r, k) => `IF(MONTH(TODAY())>${k},INDEX($C$${r}:$N$${r},1,MAX(1,MONTH(TODAY())-${k})),INDEX($R$${r}:$T$${r},1,MIN(3,MAX(1,3+MONTH(TODAY())-${k}))))`;
+  sheet.getRange(3, 9).setFormula('=' + [1, 2, 3].map(k => `IF(${back(Y.total, k)}=0,0,1)`).join('+'));
+  sheet.getRange(Y.first, 23, n, 1).setFormulas(lines.map((x, i) => [x.category && isFixedCategory(x.category)
+    ? `=MAX(0,IFERROR((${[1, 2, 3].map(k => back(Y.first + i, k)).join('+')})/$I$3,0)-INDEX($C$${Y.first + i}:$N$${Y.first + i},1,MONTH(TODAY())))` : '=0']));
+  sheet.getRange(Y.fixed, 23).setFormula(`=SUM(W${Y.first}:W${Y.lastCat})`);
+  sheet.hideColumns(beforeCol, 6);
   // the look
   sheet.getRange(Y.first, 3, Y.variable - Y.first + 1, 13).setNumberFormat(moneyFmt).setFontSize(9);
   sheet.getRange(Y.pct, 3, 1, 13).setNumberFormat('0.0%');
@@ -7368,15 +7378,15 @@ function buildOrRefreshDashboard() {
   const yr = r => `Year!$C$${r}:$N$${r}`;
   const ofMonth = r => `INDEX(${yr(r)},1,${MONTH_NUM})`;
   // v1.1.146: the current calendar month's pace and the usual months without it (hidden row 3: L pace, M the month
-  // table's average of the other months, N the usual fixed costs). Fixed costs count once (and those of a usual month
+  // table's average of the other months, N the fixed costs still to pay). Fixed costs count once (and those of a usual month
   // not paid yet are added); only the rest is extrapolated — the daily email's pace (v1.1.65). It was linear: a rent
   // paid on day 1 counted as if paid every day.
   const curYear = `$E$3=YEAR(TODAY())`;
   // v1.1.174: both averages are over the other months with spending, plus the last ones of the year before (Year, U:V and row 3)
   const withoutCurrent = r => `IFERROR((SUMIF(${yr(r)},">0")-IF(${curYear},MAX(0,INDEX(${yr(r)},1,MONTH(TODAY()))),0)+Year!$V$${r})/Year!$H$3,0)`;
   const curOf = r => `INDEX(${yr(r)},1,MONTH(TODAY()))`;
-  sheet.getRange('N3').setFormula(`=${withoutCurrent(Y.fixed)}`);
-  sheet.getRange('L3').setFormula(`=IF(${curYear},${curOf(Y.fixed)}+MAX(0,$N$3-${curOf(Y.fixed)})+` +
+  sheet.getRange('N3').setFormula(`=Year!$W$${Y.fixed}`);   // v1.1.175: the fixed costs still to pay, as the email's pace
+  sheet.getRange('L3').setFormula(`=IF(${curYear},${curOf(Y.fixed)}+$N$3+${curOf(Y.transfers)}+` +
     `${curOf(Y.variable)}/DAY(TODAY())*DAY(EOMONTH(TODAY(),0)),"")`);
   const PACE = '$L$3';
   // v1.1.147 (reported: "Restaurants ▲80%" where the email said about +40%): a usual month is the average of the year's
@@ -8396,7 +8406,7 @@ const SUMMARY_MIN_HISTORY_DAYS = 7;
 // or electricity payment would otherwise make any day look like an alarming spike.
 // v1.1.70: the fixed categories of DEFAULT_CATEGORIES (02_categorizer.gs) — one list with the Dashboard's, which had
 // drifted from this one (Electricity was a bill here but variable there)
-function isBillCategory(cat) { return isFixedCategory(cat); }
+function isBillCategory(cat) { return isFixedCategory(cat) || cat === OPEN_TRANSFERS_LABEL; }   // v1.1.175: those count once too
 const SUMMARY_ABOVE_USUAL = 1.05;   // v1.1.26: only flag a category once it's 5%+ over its usual month
 // v1.1.148 (reported: one RD$250 parking, "above your usual month (RD$83)"): and by at least this many RD$
 const SUMMARY_ABOVE_USUAL_MIN = 500;
@@ -8520,15 +8530,15 @@ function computeDailySummary(values, opts) {
     if (!r[TX_COL.DATE]) continue;
     const key = normalizeDateForCompare(r[TX_COL.DATE]);
     const type = r[TX_COL.TYPE] || 'Transaction';
-    const cat = canonicalCategory(r[TX_COL.CATEGORY]);   // v1.1.144: case and spaces as the Dashboard's SUMIFS
+    const saved = canonicalCategory(r[TX_COL.CATEGORY]);   // v1.1.144: case and spaces as the Dashboard's SUMIFS
+    const open = type === 'Transfer' && saved === '', cat = open ? OPEN_TRANSFERS_LABEL : saved;   // v1.1.175: counted, as in the Dashboard
     const amt = toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]);
     // v1.1.51: money received with a category reduces that category (its amount is negative)
     const spend = (type === 'Transaction' || type === 'Transfer' || type === 'Incoming') && isSpendingCategory(cat);   // v1.1.70
-    const open = type === 'Transfer' && cat === '';
     const month = key.slice(0, 7);
     const item = { merchant: String(r[TX_COL.MERCHANT] || ''), bank: String(r[TX_COL.BANK] || ''), category: cat, amount: amt, type: type };
     // v1.1.104: the last ~2 months, for the month's progress (v1.1.128: calendar month) and the card payments
-    if (key >= rewardsFrom && key <= dayKey) rewardRows.push(Object.assign({ day: key }, item));
+    if (key >= rewardsFrom && key <= dayKey) rewardRows.push(Object.assign({ day: key }, item, { category: saved }));
 
     // v1.1.149: by when the row was saved, not by its date — a statement arrives days after the credit
     if (type === 'Cashback' && key >= rewardsFrom && new Date(r[TX_COL.TIMESTAMP]).getTime() >= creditsSince) {
@@ -8615,7 +8625,7 @@ function computeDailySummary(values, opts) {
     .filter(c => !isBillCategory(c))
     .map(c => ({ cat: c, mtd: s.mtdByCategory[c], usual: s.usualByCategory[c] || 0 }))
     .filter(c => c.mtd > 0).sort((a, b) => b.mtd - a.mtd).slice(0, 5);
-  s.mtdBills = Object.keys(s.mtdByCategory).filter(isBillCategory)
+  s.mtdBills = Object.keys(s.mtdByCategory).filter(isFixedCategory)
     .reduce((sum, c) => sum + s.mtdByCategory[c], 0);
   s.lastRun = opts.lastRun || null;
   s.now = opts.now || today;
@@ -8742,7 +8752,7 @@ function summaryRecommendations(s) {
       ' so far this month, already above your usual month (' + summaryMoney(x.usual) + ').' }));
   if (s.mtdOpenCount > 0) {
     out.push({ icon: '📝', text: summaryCount(s.mtdOpenCount, 'transfer') + ' this month ' + (s.mtdOpenCount === 1 ? 'has' : 'have') + ' no category (' + summaryMoney(s.mtdOpenTotal) +
-      ') — add a Custom Rule, or use "Exclude" for transfers between your own accounts.' });
+      ', counted in the total) — add a Custom Rule, or use "Exclude" for transfers between your own accounts.' });
   }
   return out;
 }
@@ -9541,7 +9551,8 @@ function computeMonthlySummary(values, opts) {
     const key = normalizeDateForCompare(r[TX_COL.DATE]);
     const mk = key.slice(0, 7);
     const type = r[TX_COL.TYPE] || 'Transaction';
-    const cat = canonicalCategory(r[TX_COL.CATEGORY]);   // v1.1.144: case and spaces as the Dashboard's SUMIFS
+    const saved = canonicalCategory(r[TX_COL.CATEGORY]);   // v1.1.144: case and spaces as the Dashboard's SUMIFS
+    const open = type === 'Transfer' && saved === '', cat = open ? OPEN_TRANSFERS_LABEL : saved;   // v1.1.175: counted, as in the Dashboard
     const amt = toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]);
     const merchant = String(r[TX_COL.MERCHANT] || '');
     const bank = String(r[TX_COL.BANK] || '');
@@ -9563,7 +9574,7 @@ function computeMonthlySummary(values, opts) {
         m.byBank[bank] = (m.byBank[bank] || 0) + amt;
         const g = m.merchants[merchant] || (m.merchants[merchant] = { merchant: merchant, total: 0, count: 0 });
         g.total += amt; g.count++;
-        if (isFixedCategory(cat)) m.fixed += amt; else m.variable += amt;   // v1.1.70: one list of fixed categories
+        if (isFixedCategory(cat)) m.fixed += amt; else if (!open) m.variable += amt;   // v1.1.70: one list of fixed categories
         if (amt > 0 && type === 'Transaction') {
           m.purchases++;
           if (!m.biggest || amt > m.biggest.amount) m.biggest = { merchant: merchant, amount: amt, bank: bank, date: key };
@@ -9572,10 +9583,10 @@ function computeMonthlySummary(values, opts) {
           const sg = m.subs[merchant] || (m.subs[merchant] = { merchant: merchant, total: 0, count: 0 });
           sg.total += amt; sg.count++;
         }
-        monthRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });   // v1.1.104
+        if (!open) monthRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });   // v1.1.104
       }
       if (type === 'Transfer' && !isReservedCategory(cat)) { m.transfersOut += amt; m.transfersCount++; }
-      if (type === 'Transfer' && cat === '') { m.openCount++; m.openTotal += amt; }
+      if (open) { m.openCount++; m.openTotal += amt; }
       if (merchant === GARBLED_PLACEHOLDER) m.placeholders++;
       if (merchant === REVERSAL_UNMATCHED) m.unmatchedReversals++;
     }
@@ -9584,7 +9595,7 @@ function computeMonthlySummary(values, opts) {
       if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) m.prevSubs[merchant] = true;
     }
     if (spend && usualKeys.indexOf(mk) !== -1) m.usualCatSums[cat] = (m.usualCatSums[cat] || 0) + amt;
-    if (spend && (mk === monthKey || usualKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });
+    if (spend && !open && (mk === monthKey || usualKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });
   }
 
   // comparisons
@@ -9685,7 +9696,7 @@ function monthlyRecommendations(m) {
   }
   if (m.openCount) {
     out.push({ tone: 'note', text: summaryCount(m.openCount, 'transfer') + (m.openCount === 1 ? ' has' : ' have') + ' no category (' + summaryMoney(m.openTotal) +
-      ') and ' + (m.openCount === 1 ? 'isn\'t' : 'aren\'t') + ' counted as spending — add a Custom Rule, or "Exclude" for your own accounts.' });
+      ') — counted in the total; add a Custom Rule to say what ' + (m.openCount === 1 ? 'it is' : 'they are') + ', or "Exclude" for your own accounts.' });
   }
   if (m.placeholders || m.unmatchedReversals) {
     out.push({ tone: 'note', text: 'Data to check: ' + [m.placeholders ? summaryCount(m.placeholders, 'row') + ' with an unreadable merchant' : '',
@@ -9766,7 +9777,7 @@ function buildMonthlySummaryEmail(m, opts) {
       m.incomeUsed > 1 ? ekTone('bad').fg : m.incomeUsed > 0.9 ? ekTone('warn').fg : ekTone('good').fg, summaryPct(m.incomeUsed),
       summaryEscape(summaryMoney(m.spent) + ' of ' + summaryMoney(m.netIncomeDop)));
   }
-  const fixedShare = m.spent > 0 ? m.fixed / m.spent : 0;
+  const fixedShare = m.fixed + m.variable > 0 ? m.fixed / (m.fixed + m.variable) : 0;   // v1.1.175: transfers without a category are neither
   inner += '<div style="font-size:13px;color:' + EK.text + ';margin:4px 0 6px">Fixed vs. variable</div>' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-radius:999px;overflow:hidden"><tr>' +
     (m.fixed > 0 ? '<td width="' + Math.max(1, Math.round(fixedShare * 100)) + '%" style="background:' + EK.navy + ';height:10px;font-size:0">&nbsp;</td>' : '') +

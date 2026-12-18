@@ -35,7 +35,7 @@ test('January: the usual month is October to December; the TOTAL\'s and the aver
   assert.equal(ev.cellValue(rowOf(RENT), 13), 500);
   assert.equal(ev.cellValue(rowOf(TOTAL), 13), 3500);
   assert.equal(ev.cellValue(3, 13), 3500, 'M3, the month table\'s average');
-  assert.equal(ev.cellValue(3, 14), 500, 'N3, the usual fixed costs');
+  assert.equal(ev.cellValue(3, 14), 0, 'N3, the fixed costs still to pay (v1.1.175)');
   assert.ok(String(dash.getRange(g, 3).getValue()).includes('IF(Year!$F$3=0,"#4472C4","#E9A8A8")'));
 });
 
@@ -57,7 +57,7 @@ test('the first month ever: nothing to compare with, and the year says so', () =
   assert.equal(at(2026, 12, 10).cellValue(rowOf(GROCERIES), 13), 0);
   assert.equal(at(2026, 12, 10).cellValue(rowOf(GROCERIES), 6), '');
   assert.equal(evaluator(mock.ss, () => new Date(2026, 11, 10, 12), 'Year').cellValue(3, 6), 0);
-  assert.deepEqual([18, 19, 20, 21, 22].filter(c => mock.ss.getSheetByName('Year').hidden.indexOf(c) === -1), [], 'the helpers are hidden');
+  assert.deepEqual([18, 19, 20, 21, 22, 23].filter(c => mock.ss.getSheetByName('Year').hidden.indexOf(c) === -1), [], 'the helpers are hidden');
 });
 
 test('the pace waits for day 5, in SPENT and in the month table', () => {

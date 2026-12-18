@@ -1889,7 +1889,14 @@ function buildYearSheet(ss, lines, netRef) {
     `=COUNTIF(${totals},">0")-IF($D$3=YEAR(TODAY()),IF(INDEX(${totals},1,MONTH(TODAY()))>0,1,0),0)`, `=$G$3+${withSpending('$G$3')}`]]);
   sheet.getRange(Y.first, 21, rowsN, 2).setFormulas(Array.from({ length: rowsN }, (_, i) => ['$E$3', '$G$3'].map(n =>
     '=' + ['T', 'S', 'R'].map((L, k) => `IF(${n}<=${2 - k},MAX(0,$${L}${Y.first + i}),0)`).join('+'))));
-  sheet.hideColumns(beforeCol, 5);
+  // v1.1.175: W, each fixed category's usual cost not paid yet this month, over the three months before — exactly the daily
+  // email's (computeDailySummary, pendingFixed). As one sum, a fixed cost above its usual hid another one still to pay
+  const back = (r, k) => `IF(MONTH(TODAY())>${k},INDEX($C$${r}:$N$${r},1,MAX(1,MONTH(TODAY())-${k})),INDEX($R$${r}:$T$${r},1,MIN(3,MAX(1,3+MONTH(TODAY())-${k}))))`;
+  sheet.getRange(3, 9).setFormula('=' + [1, 2, 3].map(k => `IF(${back(Y.total, k)}=0,0,1)`).join('+'));
+  sheet.getRange(Y.first, 23, n, 1).setFormulas(lines.map((x, i) => [x.category && isFixedCategory(x.category)
+    ? `=MAX(0,IFERROR((${[1, 2, 3].map(k => back(Y.first + i, k)).join('+')})/$I$3,0)-INDEX($C$${Y.first + i}:$N$${Y.first + i},1,MONTH(TODAY())))` : '=0']));
+  sheet.getRange(Y.fixed, 23).setFormula(`=SUM(W${Y.first}:W${Y.lastCat})`);
+  sheet.hideColumns(beforeCol, 6);
   // the look
   sheet.getRange(Y.first, 3, Y.variable - Y.first + 1, 13).setNumberFormat(moneyFmt).setFontSize(9);
   sheet.getRange(Y.pct, 3, 1, 13).setNumberFormat('0.0%');
@@ -2092,15 +2099,15 @@ function buildOrRefreshDashboard() {
   const yr = r => `Year!$C$${r}:$N$${r}`;
   const ofMonth = r => `INDEX(${yr(r)},1,${MONTH_NUM})`;
   // v1.1.146: the current calendar month's pace and the usual months without it (hidden row 3: L pace, M the month
-  // table's average of the other months, N the usual fixed costs). Fixed costs count once (and those of a usual month
+  // table's average of the other months, N the fixed costs still to pay). Fixed costs count once (and those of a usual month
   // not paid yet are added); only the rest is extrapolated — the daily email's pace (v1.1.65). It was linear: a rent
   // paid on day 1 counted as if paid every day.
   const curYear = `$E$3=YEAR(TODAY())`;
   // v1.1.174: both averages are over the other months with spending, plus the last ones of the year before (Year, U:V and row 3)
   const withoutCurrent = r => `IFERROR((SUMIF(${yr(r)},">0")-IF(${curYear},MAX(0,INDEX(${yr(r)},1,MONTH(TODAY()))),0)+Year!$V$${r})/Year!$H$3,0)`;
   const curOf = r => `INDEX(${yr(r)},1,MONTH(TODAY()))`;
-  sheet.getRange('N3').setFormula(`=${withoutCurrent(Y.fixed)}`);
-  sheet.getRange('L3').setFormula(`=IF(${curYear},${curOf(Y.fixed)}+MAX(0,$N$3-${curOf(Y.fixed)})+` +
+  sheet.getRange('N3').setFormula(`=Year!$W$${Y.fixed}`);   // v1.1.175: the fixed costs still to pay, as the email's pace
+  sheet.getRange('L3').setFormula(`=IF(${curYear},${curOf(Y.fixed)}+$N$3+${curOf(Y.transfers)}+` +
     `${curOf(Y.variable)}/DAY(TODAY())*DAY(EOMONTH(TODAY(),0)),"")`);
   const PACE = '$L$3';
   // v1.1.147 (reported: "Restaurants ▲80%" where the email said about +40%): a usual month is the average of the year's

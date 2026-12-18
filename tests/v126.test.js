@@ -81,8 +81,8 @@ test('monthly: totals, comparisons, subscriptions, missed cashback, year to date
   const m = h.plain(h.ctx.computeMonthlySummary(monthData(h), { today: h.date(2026, 9, 1, 9), rates: RATES, netIncomeDop: 80000,
     cards: [{ bank: 'BHD', rate: 0.05 }] }));
   assert.equal(m.monthKey, '2026-08');
-  const aug = 31 * 450 + 30000 + 720 + 600 + 2000;
-  assert.equal(m.spent, aug, 'card payment and open transfer are not spending; September is ignored');
+  const aug = 31 * 450 + 30000 + 720 + 600 + 2000 + 5000;   // v1.1.175 (on purpose): and the transfer without a category
+  assert.equal(m.spent, aug, 'the card payment is not spending; September is ignored');
   assert.equal(m.prevTotal, 31 * 300 + 30000 + 720);
   assert.equal(Math.round(m.vsPrev * 1000), Math.round((aug / (31 * 300 + 30720) - 1) * 1000));
   assert.equal(m.fixed, 30000 + 1320, 'rent and subscriptions are fixed categories');
@@ -94,12 +94,12 @@ test('monthly: totals, comparisons, subscriptions, missed cashback, year to date
   assert.equal(m.byDayToDay[2], 450, 'calendar colours leave the rent out');
   assert.equal(m.byDay[2], 30450);
   const texts = m.recommendations.map(r => r.text).join(' | ');
-  assert.match(texts, /Spending was up \d+% vs\. July, mostly Ride apps & taxis/);
+  assert.match(texts, /Spending was up \d+% vs\. July, mostly Transfers without a category \(\+RD\$5,000\)/);   // v1.1.175 (on purpose): it rose more than the rides
   // v1.1.141: real plurals (was "2 subscription(s)", "1 transfer(s) have")
   assert.match(texts, /2 subscriptions cost RD\$1,320 this month — about RD\$15,840 a year/);
   // v1.1.104: worded per purchase (each purchase against the best of your cards that day)
   assert.match(texts, /About RD\$100 more cashback with the best of your cards in each purchase — the biggest: FARMA VALUE FD05 \(RD\$2,000 on POPULAR\)/);
-  assert.match(texts, /1 transfer has no category \(RD\$5,000\) and isn't counted/);
+  assert.match(texts, /1 transfer has no category \(RD\$5,000\) — counted in the total/);
 });
 
 test('monthly email: subject, preheader, calendar, sections, ASCII-safe', () => {

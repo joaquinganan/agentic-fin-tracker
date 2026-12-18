@@ -444,6 +444,9 @@ function isReservedCategory(category) {
   const c = String(category === null || category === undefined ? '' : category).trim().toUpperCase();
   return c === EXCLUDE_CATEGORY.toUpperCase() || c === INVESTMENT_CATEGORY.toUpperCase() || c === SPLIT_CATEGORY.toUpperCase();
 }
+/** v1.1.175: how the emails name the transfers that have no category yet. They went out, so they count in the totals (as in the
+ *  Dashboard, whose TOTAL always had them); once each, never in the typical day nor times the days left of the month. */
+const OPEN_TRANSFERS_LABEL = 'Transfers without a category';
 /** v1.1.70: a row with this category counts as spending (given a spending Type): set, and not a reserved one. */
 function isSpendingCategory(category) {
   return String(category === null || category === undefined ? '' : category).trim() !== '' && !isReservedCategory(category);

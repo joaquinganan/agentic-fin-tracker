@@ -23,7 +23,7 @@ const SUMMARY_MIN_HISTORY_DAYS = 7;
 // or electricity payment would otherwise make any day look like an alarming spike.
 // v1.1.70: the fixed categories of DEFAULT_CATEGORIES (02_categorizer.gs) — one list with the Dashboard's, which had
 // drifted from this one (Electricity was a bill here but variable there)
-function isBillCategory(cat) { return isFixedCategory(cat); }
+function isBillCategory(cat) { return isFixedCategory(cat) || cat === OPEN_TRANSFERS_LABEL; }   // v1.1.175: those count once too
 const SUMMARY_ABOVE_USUAL = 1.05;   // v1.1.26: only flag a category once it's 5%+ over its usual month
 // v1.1.148 (reported: one RD$250 parking, "above your usual month (RD$83)"): and by at least this many RD$
 const SUMMARY_ABOVE_USUAL_MIN = 500;
@@ -147,15 +147,15 @@ function computeDailySummary(values, opts) {
     if (!r[TX_COL.DATE]) continue;
     const key = normalizeDateForCompare(r[TX_COL.DATE]);
     const type = r[TX_COL.TYPE] || 'Transaction';
-    const cat = canonicalCategory(r[TX_COL.CATEGORY]);   // v1.1.144: case and spaces as the Dashboard's SUMIFS
+    const saved = canonicalCategory(r[TX_COL.CATEGORY]);   // v1.1.144: case and spaces as the Dashboard's SUMIFS
+    const open = type === 'Transfer' && saved === '', cat = open ? OPEN_TRANSFERS_LABEL : saved;   // v1.1.175: counted, as in the Dashboard
     const amt = toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]);
     // v1.1.51: money received with a category reduces that category (its amount is negative)
     const spend = (type === 'Transaction' || type === 'Transfer' || type === 'Incoming') && isSpendingCategory(cat);   // v1.1.70
-    const open = type === 'Transfer' && cat === '';
     const month = key.slice(0, 7);
     const item = { merchant: String(r[TX_COL.MERCHANT] || ''), bank: String(r[TX_COL.BANK] || ''), category: cat, amount: amt, type: type };
     // v1.1.104: the last ~2 months, for the month's progress (v1.1.128: calendar month) and the card payments
-    if (key >= rewardsFrom && key <= dayKey) rewardRows.push(Object.assign({ day: key }, item));
+    if (key >= rewardsFrom && key <= dayKey) rewardRows.push(Object.assign({ day: key }, item, { category: saved }));
 
     // v1.1.149: by when the row was saved, not by its date — a statement arrives days after the credit
     if (type === 'Cashback' && key >= rewardsFrom && new Date(r[TX_COL.TIMESTAMP]).getTime() >= creditsSince) {
@@ -242,7 +242,7 @@ function computeDailySummary(values, opts) {
     .filter(c => !isBillCategory(c))
     .map(c => ({ cat: c, mtd: s.mtdByCategory[c], usual: s.usualByCategory[c] || 0 }))
     .filter(c => c.mtd > 0).sort((a, b) => b.mtd - a.mtd).slice(0, 5);
-  s.mtdBills = Object.keys(s.mtdByCategory).filter(isBillCategory)
+  s.mtdBills = Object.keys(s.mtdByCategory).filter(isFixedCategory)
     .reduce((sum, c) => sum + s.mtdByCategory[c], 0);
   s.lastRun = opts.lastRun || null;
   s.now = opts.now || today;
@@ -369,7 +369,7 @@ function summaryRecommendations(s) {
       ' so far this month, already above your usual month (' + summaryMoney(x.usual) + ').' }));
   if (s.mtdOpenCount > 0) {
     out.push({ icon: '📝', text: summaryCount(s.mtdOpenCount, 'transfer') + ' this month ' + (s.mtdOpenCount === 1 ? 'has' : 'have') + ' no category (' + summaryMoney(s.mtdOpenTotal) +
-      ') — add a Custom Rule, or use "Exclude" for transfers between your own accounts.' });
+      ', counted in the total) — add a Custom Rule, or use "Exclude" for transfers between your own accounts.' });
   }
   return out;
 }

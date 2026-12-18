@@ -2,6 +2,15 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.175 (Dec 18, 2026) — one total and one pace, in the Dashboard and in the emails
+- **Found comparing them on the same data:** a transfer without a category was in the Dashboard's TOTAL, while the emails only mentioned it.
+  It went out, so the daily and the monthly email count it too, under "Transfers without a category", and say it is in the total. Once
+  each: not in the typical day, nor multiplied by the days left. Months with such transfers show a higher total in the emails.
+- **The pace:** the Dashboard compared the fixed costs as one sum, so one over its usual (a yearly gym fee) hid another still to pay. It
+  now goes category by category, over the three months before, as the daily email. Both give the same number.
+- The monthly email's "Fixed" share is of fixed + variable, as the Dashboard's.
+- Tests: `tests/v275.test.js` compares the three; `tests/v124`, `v126`, `v246` and `v274` follow.
+
 ### v1.1.174 (Dec 18, 2026) — the Dashboard in January, and what a full review found
 - **Found simulating January 2027:** a category's usual month is the average of the other months of the year on show, and in January
   there is none: every bar would be red, "vs. usual" and "vs. average" empty, and February would compare with January alone. While the
