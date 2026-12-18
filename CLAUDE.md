@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.167** (17 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.173** (18 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.167)
+## 2. Estado actual (v1.1.173)
 
-- **805 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **829 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -151,6 +151,8 @@ git push
   El texto del origen del precio ("live", "last known — possible 3-for-1 split") vive oculto en `HC.sourceRaw`: lo leen
   la espera de precios y el aviso de splits; la columna visible le agrega ✓ / ⚠. Portfolio History lee el valor de
   `HC.value`; T guarda el changepct oculto. Las pruebas leen las columnas por nombre (`tests/holdings_rows.js`).
+- **TODAY de Holdings (v1.1.168):** `changepct` es el de la última sesión hasta que abre la siguiente. El título de la tarjeta y el de los
+  movers salen de `sessionLabel()`, con el día de la última operación (`tradetime`) de la acción más grande, oculto en W7.
 - **Cuentas de ahorro (v1.1.165):** Kind *Savings* en Investment Accounts. Su saldo es una fila Valuation del ledger, pero `computeHoldings` la
   aparta (`opts.savings` → `h.savings`): no entra en totales, rendimientos, aportes, efectivo ni Portfolio History. Quien lea las Valuation
   por su cuenta debe apartarlas también. BDI las llena desde el estado (`parsed.savings`); otro banco, devolviendo lo mismo.
@@ -165,7 +167,7 @@ git push
   cada posición sale de `dashBand(wide)` (FHD: mes y año apilados en D:F, tasas en H:K; ancho: mes y año en H:K, tasas en U:X); las tasas siguen a Google (`RATE_GOOGLE`, fila 3 oculta) mientras `RATE_UPDATED` no tenga fecha. El Dashboard ancho (v1.1.125) deja izquierda B:F, centro H:K y los
   auxiliares M:R donde estaban, y pone el tercer panel (gráfico y tabla de meses, `MT`) en S:X; ahí la tabla de meses
   comparte filas con las categorías, así que no se pliega. La fila 3 oculta (v1.1.146): L el ritmo del mes en curso (el del correo),
-  M el promedio de los otros meses, N los fijos de un mes usual; mientras el mes corre, "vs. usual" compara con un mes usual a esta altura. Un mes usual es el promedio de los OTROS meses
+  M el promedio de los otros meses, N los fijos de un mes usual; mientras el mes corre, "vs. usual" muestra solo lo que pasó del mes usual completo, como el rojo de la barra (v1.1.169; antes, a esta altura). Un mes usual es el promedio de los OTROS meses
   (v1.1.147, `usualOf`: incluir el mes a medias lo bajaba), entre todos los que tienen algún gasto, no solo los de esa categoría
   (v1.1.163: así suman lo mismo que el TOTAL, y los correos usan la misma regla). La hoja Cards (v1.1.138) pone en el ancho las promociones en Q:U,
   en las filas de "Which card for what" (todas de 32 px): no se ocultan sus filas vacías, se dejan en blanco; los términos de
@@ -216,7 +218,7 @@ git push
   construcción (v1.1.118, pestaña Year). El simulador de pruebas lo rechaza igual que Sheets.
 - **Quitar un grupo plegado no muestra sus filas:** siguen ocultas. Al reconstruir una hoja con grupos, mostrar todas las
   filas (`showRows`) después de quitarlos (v1.1.119). **Cada grupo que se crea se anota** (`rememberSheetGroup`) y la
-  siguiente construcción quita esos (`removeSheetGroups`): preguntar la profundidad fila por fila hasta la 600 costó
+  siguiente construcción quita esos (`removeSheetGroups`; una hoja sin grupos anota que no tiene, v1.1.172): preguntar la profundidad fila por fila hasta la 600 costó
   ~160 s en Holdings (v1.1.134). Las alturas de fila también sobreviven a `clear()`: Holdings y el Dashboard las ponen en 21
   al reconstruir.
 - **Un formato de número puede sobrevivir a `clear()` y `clearFormats()`.** La columna H del Dashboard conservó el `;;;`
@@ -322,6 +324,7 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   `tools/promotions-update.md`; la tarea programada abre un PR, nunca escribe en `main`). Popular y BHD rechazan las
   lecturas automáticas (403): no se rodea el bloqueo; van a mano en la hoja. Falta: los reglamentos PDF de LAFISE
   (tarjetas y topes; usan *object streams*, que `09_pdfText.gs` no lee) y usarlas en "Which card for what".
+- **Retiros de efectivo (v1.1.169):** son gasto, pero no compras con tarjeta: `isCashWithdrawal` los saca de millas, cashback y promociones.
 - **Programas de tarjeta (v1.1.105):** una tarjeta nueva del catálogo con cashback necesita su entrada en `CARD_PROGRAMS`
   (y, si paga un tipo de gasto nuevo, una fila en `SPENDING_KINDS`): de ahí salen la tabla y los cálculos de los resúmenes.
 - **Pagos de tarjeta (v1.1.104):** el monto y la fecha salen del estado de BDI, BANESCO y BHD; LAFISE y QIK dan solo el día
@@ -369,6 +372,8 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   enero, con *Current year*, el Dashboard muestre enero de 2027.
 - **IBKR:** cuánto tarda en preparar el reporte a las 6 AM (si el resumen dice "⏳" a diario, pedirlo antes); el aviso
   del vencimiento del token (v1.1.89) cuando se acerque la fecha.
+- **TODAY (v1.1.168):** que antes de la apertura diga "LAST SESSION · <fecha>" y cambie a TODAY después (que `tradetime` no traiga ya el
+  día de hoy en el *pre-market* es una hipótesis). Si dice "DAY CHANGE", Google no dio la fecha.
 - **Splits (v1.1.81):** que Price source muestre "possible 3-for-1 split" y que, con la fila Split, la acción pase a *live*.
 - **Resumen diario:** que los umbrales del "día típico" (60 días, percentil 90, 3×; constantes `SUMMARY_*` en
   `05_dailySummary.gs`, v1.1.64) se sientan bien; que *Day change* (`changepct`) a las 6 AM sea el de la sesión
@@ -388,9 +393,13 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   otras, "EXITO" en "TRANSFERENCIA EXITOSA"; nombres genéricos y procesadores de pago, a Custom Rules).
 
 **Límites conocidos (y qué hacer)**
-- **Tiempo de la corrida de las 6 AM:** ~2 min (17 nov., v1.1.87–88). Si vuelve a acercarse a 6 minutos, mirar qué
+- **Tiempo de la corrida de las 6 AM:** ~2 min (17 nov., v1.1.87–88); 299 s el 18 dic., sin nada nuevo. De madrugada cada llamada a Sheets
+  es varias veces más lenta que de tarde: se recortan llamadas. Desde v1.1.173 solo se da estilo a las hojas que cambiaron
+  (`styleIfChanged`, propiedad `SHEET_STYLES`; "🎨 Styled: …"): un cambio de estilo en el código llega con la versión, y una hoja nueva con
+  estilo debe pasar por ahí. Confirmar el tiempo con el registro de las próximas mañanas. Si vuelve a acercarse a 6 minutos, mirar qué
   línea `⏱ <paso> › <parte>` creció antes de cambiar nada (lección: contar llamadas a Sheets antes de suponer qué es
-  lento). El formato del Dashboard tarda ~80 s en hojas grandes (no corre a diario).
+  lento). El formato del Dashboard tarda ~80 s en hojas grandes (no corre a diario);
+  el de las hojas de datos, ~39 s en un Refresh Investments (18 dic.): `⏱ data sheets › styles` y `› column widths` (v1.1.172) dicen cuál pesa.
 - **Fotos de inversiones (v1.1.74–81):** una acción comprada ese día suma 0 su primer día; si la **primera** corrida del
   día es después del cierre, esa sesión cuenta 0 (se arreglaría guardando `tradetime`); un resumen enviado antes de la
   corrida de las 6 AM usa la foto del día anterior.

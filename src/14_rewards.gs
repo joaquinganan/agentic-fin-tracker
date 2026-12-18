@@ -111,10 +111,14 @@ function cardRules(card) {
 }
 
 function ruleCovers(rule, item) {
+  if (isCashWithdrawal(item)) return false;   // v1.1.169
   const text = normalizeKeyword(item.merchant);
   return (rule.test && rule.test.test(text)) || (rule.merchants || []).some(m => keywordMatches(text, m)) ||
     (rule.categories || []).some(c => c === '*' ? isSpendingCategory(item.category) : c === item.category);
 }
+
+/** v1.1.169: a cash withdrawal (Código Cash, TuEfectivo, an ATM) is spending, not a card purchase: no miles, no cashback. */
+function isCashWithdrawal(r) { return r.category === 'Cash' || /\(cash withdrawal\)/i.test(String(r.merchant || '')); }
 
 /** The rule of a card that pays most for a purchase, or null. Merchant rules first (they are more specific). */
 function bestCardRule(card, item) {
@@ -646,7 +650,7 @@ function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey,
 function cardMonthEarned(card, cards, rows, promotions, todayKey, usdRate) {
   if ((cards || []).filter(c => c.bank === card.bank).length > 1) return '';   // which card was used isn't saved
   const month = todayKey.slice(0, 7);
-  const mine = (rows || []).filter(r => r.bank === card.bank && r.type === 'Transaction' && r.amount > 0 && r.day.slice(0, 7) === month && r.day <= todayKey);
+  const mine = (rows || []).filter(r => r.bank === card.bank && r.type === 'Transaction' && r.amount > 0 && !isCashWithdrawal(r) && r.day.slice(0, 7) === month && r.day <= todayKey);
   if (!mine.length) return '';
   const program = card.product ? CARD_PROGRAMS[card.product] : null;
   if (program && program.milesPerUsd) {

@@ -76,9 +76,9 @@ test('the Savings block, at both sizes: the balance in its currency, US$, its da
     assert.match(at(usd, O.units), /^=IF\(.*"⚠ US\$"&TEXT\(2500-.*" short".*"✓ min\. US\$2,500".*Mar 31/);
     assert.equal(at(dop, O.units), 'Mar 31');
     assert.match(at(dop, O.usd), /\/IFERROR\(1\*RATE_USD/);
-    const total = head + 4;
+    const total = head + 6;   // v1.1.170 (on purpose): past TOTAL SAVINGS and an empty row
     assert.equal(at(total, O.acct), 'INVESTED + SAVINGS');
-    assert.ok(at(total, O.usd).includes(String(grand)) && at(total, O.usd).includes('SUM('));
+    assert.ok(at(total, O.usd).includes(String(grand)) && at(total, O.usd).includes(String(head + 4)));
     if (size === 'WIDE') assert.ok(perf > total, 'Performance under it');
     if (size === 'WIDE') assert.equal(sheet().rowHeights[head], 21, 'it shares its row with a position: not taller');
     sheet().merges.forEach(m => assert.ok(size === 'FHD' || m.c2 < 18 || m.c1 > 23));

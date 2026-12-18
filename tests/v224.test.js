@@ -50,7 +50,7 @@ test('FHD (the default): as before — avg cost / cost basis / dividends folded,
   const sheet = mock.ss.getSheetByName('Holdings');
   assert.equal(sheet.getColumnGroupDepth(6), 1);
   assert.ok(cellsWith(sheet, /^📐  Performance$/).some(([, c]) => c === 11));
-  assert.equal(cellsWith(sheet, /^CASH$|^TODAY'S MOVERS$/).length, 0);
+  assert.equal(cellsWith(sheet, /^CASH$|MOVERS/).length, 0);
 });
 
 test('wide: every column open, the right panel in X:AC past the hidden helpers, the notes across', () => {
@@ -102,7 +102,7 @@ test('wide: the cards — cash, the day\'s movers from the hidden changepct, whe
   assert.match(String(sheet.getRange(5, 15).getValue()), /^=SUM\(K\d+:K\d+\)$/);
   assert.match(String(sheet.getRange(6, 15).getValue()), /HAPI US\$25/);
   // v1.1.154: realized P/L took J:K; the return moved to L:N, dividends to X:Y, the movers to Z:AA, where it is to AB:AC
-  assert.equal(sheet.getRange(4, 26).getValue(), 'TODAY\'S MOVERS');
+  assert.match(String(sheet.getRange(4, 26).getValue()), /"TODAY'S MOVERS"/);   // v1.1.168 (on purpose): a formula
   assert.match(String(sheet.getRange(5, 26).getValue()), /INDEX\(B10:B11,MATCH\(MAX\(T10:T11\),T10:T11,0\)\)/);
   assert.equal(sheet.getRange(4, 28).getValue(), 'WHERE IT IS');
   assert.match(String(sheet.getRange(3, 23).getValue()),   // the hidden cell the card reads (v1.1.156)

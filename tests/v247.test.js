@@ -32,7 +32,7 @@ test('a usual month leaves the month on show out', () => {
   const { mock, row } = build();
   const ev = evaluator(mock.ss, () => new Date(2026, 11, 14, 12));   // December 14
   assert.equal(ev.cellValue(row, 13), 6000, 'September–November (it said (3 × 6,000 + 4,000) / 4 = 5,500)');
-  assert.equal(Math.round(ev.cellValue(row, 6) * 100), Math.round((4000 / (6000 * 14 / 31) - 1) * 100), 'vs. usual: +48% by this day (it said +61%)');
+  assert.equal(ev.cellValue(row, 6), '', 'vs. usual: 4,000 of 6,000, nothing while the month runs (v1.1.169, on purpose)');
 });
 
 test('a past month on show: its usual month is the others, it included', () => {

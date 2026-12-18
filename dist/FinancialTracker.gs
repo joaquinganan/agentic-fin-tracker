@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.167 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.173 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.167"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.173"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -1205,7 +1205,7 @@ function runGmailMonitorCore(search, config, opts) {
         unrecognizedOpen = recordUnrecognized(stats.unrecognized.concat(investments ? investments.unrecognized : []),
           stats.readIds.concat(investments ? investments.readIds : []), new Date());
         const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
-        if (sheet) styleUnrecognizedSheet(sheet);
+        if (sheet) styleUnrecognizedIfChanged(sheet);   // v1.1.173
       }],
       ["promotions", () => { Logger.log('Dashboard promotions: ' + refreshDashboardPromotions() + ' row(s)'); }],   // v1.1.104
       ["cards", () => { Logger.log('Dashboard cards: ' + refreshDashboardCards() + ' row(s)'); }],   // v1.1.109
@@ -1528,7 +1528,7 @@ function recategorizeAllTransactionsPrompt() {
   withRunLock(() => { // v1.1.19 (C2)
     try {
       SpreadsheetApp.getActiveSpreadsheet().toast("Recategorizing...", "📊 Financial Tracker", -1);
-      const changed = recategorizeAllTransactions(config.email);
+      const changed = recategorizeAllTransactions(config.email, { restyle: true });   // v1.1.173
       ensureSheetOrder();   // v1.1.38: this menu item didn't reorder tabs
       SpreadsheetApp.getActiveSpreadsheet().toast("Done.", "📊 Financial Tracker", 3);
       safeAlert("✅ Done — " + changed + " cell(s) updated.");   // v1.1.77: after the run lock is released
@@ -3857,10 +3857,12 @@ function markEmailsAsProcessed(threads, failedThreadIds, opts) {
   // runs; over a year-long range that was minutes of Gmail calls (reported: a run killed right after "Parsed 1
   // transactions"). Gmail lists the ones still unread or without the label; only those are marked.
   let alreadyMarked = 0;
-  if (opts.query && done.length) {
+  const queries = opts.queries || (opts.query ? [opts.query] : []);   // v1.1.173: several (one per broker, per fund)
+  if (queries.length && done.length) {
     try {
-      const pending = new Set(gmailSearchAll(opts.query + ' {is:unread -label:' + PROCESSED_LABEL + '}', MAX_THREADS_PER_RUN)
-        .threads.map(t => t.getId()));
+      const pending = new Set();
+      queries.forEach(q => gmailSearchAll(q + ' {is:unread -label:' + PROCESSED_LABEL + '}', MAX_THREADS_PER_RUN)
+        .threads.forEach(t => pending.add(t.getId())));
       const before = done.length;
       done = done.filter(t => pending.has(t.getId()));
       alreadyMarked = before - done.length;
@@ -5526,7 +5528,7 @@ function autoFitColumns(sheet, options) {
   const grown = known ? lens.findIndex((n, c) => c >= 1 && !(last.cols[c] && n <= last.cols[c].len)) : -1;
   if (known && grown === -1) {
     // nothing wider: only a sheet whose styling just set its base widths gets the fitted ones back (writes, no reads)
-    if (widthsResetByStyle().indexOf(sheet.getName()) !== -1) {
+    if (STYLED_NOT_FITTED[sheet.getName()]) {   // v1.1.173: only when this run styled it
       Object.keys(last.cols).forEach(c => { if (last.cols[c].width) sheet.setColumnWidth(Number(c), last.cols[c].width); });
     }
     return;
@@ -5657,32 +5659,84 @@ function styleConfigurationSheet(sheet) {
   sheet.getRange(1, 1).setNote('Written by 📊 Tracker › Setup Wizard — change your settings there.');
 }
 
-/** v1.1.28: styles every tracker sheet except the Dashboard (built by its own code). */
-function styleTrackerSheets() {
+/**
+ * v1.1.173 (the 6:57 AM run of Dec 18 took 299 s of the 360 allowed, 66 of them styling sheets where nothing had changed):
+ * a sheet is styled again only when something its look depends on did — the version, the sheet (made again), its size, its
+ * last row (rows typed or pasted) or the categories' colors. What each was styled for is kept in the script properties.
+ * Portfolio History's last row doesn't count: only the tracker writes it, every day. Recategorize from the menu styles
+ * everything (`force`), so a look changed by hand has a way back.
+ */
+const SHEET_STYLES_PROPERTY = 'SHEET_STYLES';
+// styled by this run, its fitted widths not back yet (widthsResetByStyle): recorded once they are, so that a run cut off in
+// between doesn't leave the base widths for good
+let STYLED_NOT_FITTED = {};
+function readSheetStyles() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(SHEET_STYLES_PROPERTY) || '{}') || {}; } catch (error) { return {}; }
+}
+function rememberSheetStyle(name, signature) {
+  try {
+    const all = readSheetStyles();
+    all[name] = signature;
+    PropertiesService.getScriptProperties().setProperty(SHEET_STYLES_PROPERTY, JSON.stringify(all));
+  } catch (error) { /* only saves time next run */ }
+}
+/** A short number for a text (the palette), to tell whether it changed. Pure. */
+function textHash(text) {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+  return h;
+}
+/** Runs `style(sheet)` unless the sheet was already styled for what it is now. → whether it ran. `known`: readSheetStyles(). */
+function styleIfChanged(sheet, style, opts) {
+  opts = opts || {};
+  const name = sheet.getName();
+  const signature = [SCRIPT_VERSION, sheet.getSheetId(), sheet.getMaxRows(), name === HISTORY_SHEET ? '' : sheet.getLastRow(), opts.extra || ''].join('|');
+  if (STYLED_NOT_FITTED[name] === signature) return false;   // by this same run
+  if (!opts.force && (opts.known || readSheetStyles())[name] === signature) return false;
+  style(sheet);
+  if (widthsResetByStyle().indexOf(name) !== -1) STYLED_NOT_FITTED[name] = signature; else rememberSheetStyle(name, signature);
+  return true;
+}
+/** Unrecognized: its Subject column fits its text (v1.1.152), so a longer one styles it again. */
+function styleUnrecognizedIfChanged(sheet, opts) {
+  const last = sheet.getLastRow();
+  const longest = last > 1 ? Math.max.apply(null, sheet.getRange(2, 3, last - 1, 1).getValues().map(r => String(r[0]).length)) : 0;
+  return styleIfChanged(sheet, styleUnrecognizedSheet, Object.assign({}, opts, { extra: longest }));
+}
+
+/** v1.1.28: styles every tracker sheet except the Dashboard (built by its own code). v1.1.173: the ones that changed, or all (`force`). */
+function styleTrackerSheets(force) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const config = getConfig();
   const palette = categoryPalette(config && config.email ? getCustomCategoryNames(config.email) : []);
+  const opts = { force: !!force, known: readSheetStyles() }, colors = Object.assign({ extra: textHash(JSON.stringify(palette)) }, opts);
+  const styled = [];
   ss.getSheets().forEach(sheet => {
     const name = sheet.getName();
     try {
       const layout = dataSheetLayout(name);
-      if (layout) styleDataSheet(sheet, layout, palette);
-      else if (name === CUSTOM_RULES_SHEET) styleCustomRulesSheet(sheet, palette);
-      else if (name === CONFIG_SHEET) styleConfigurationSheet(sheet);
-      else if (name === INVESTMENT_LEDGER_SHEET) styleLedgerSheet(sheet);                 // v1.1.29
-      else if (name === INVESTMENT_ACCOUNTS_SHEET) styleAccountsSheet(sheet);   // v1.1.34
-      else if (name === HISTORY_SHEET) styleHistorySheet(sheet);
-      else if (name === UNRECOGNIZED_SHEET) styleUnrecognizedSheet(sheet);           // v1.1.35
+      const ran = layout ? styleIfChanged(sheet, s => styleDataSheet(s, layout, palette), colors)
+        : name === CUSTOM_RULES_SHEET ? styleIfChanged(sheet, s => styleCustomRulesSheet(s, palette), colors)
+        : name === CONFIG_SHEET ? styleIfChanged(sheet, styleConfigurationSheet, opts)
+        : name === INVESTMENT_LEDGER_SHEET ? styleIfChanged(sheet, styleLedgerSheet, opts)                 // v1.1.29
+        : name === INVESTMENT_ACCOUNTS_SHEET ? styleIfChanged(sheet, styleAccountsSheet, opts)   // v1.1.34
+        : name === HISTORY_SHEET ? styleIfChanged(sheet, styleHistorySheet, opts)
+        : name === UNRECOGNIZED_SHEET ? styleUnrecognizedIfChanged(sheet, opts) : false;           // v1.1.35
+      if (ran) styled.push(name);
     } catch (error) {
       Logger.log("Could not style " + name + ": " + error);
     }
   });
+  Logger.log('🎨 Styled: ' + (styled.join(', ') || 'none, nothing changed'));   // v1.1.173
 }
 
 /** v1.1.28: style, then fit the columns — run after each recategorize and each Dashboard build. */
 function formatDataSheets() {
+  const timeLap = lapTimer('data sheets');   // v1.1.172: 39 s of a Refresh Investments had no line in the log
   styleTrackerSheets();
+  timeLap('styles');
   autoFitDataSheets();
+  timeLap('column widths');
 }
 
 /** v1.1.24: every data sheet — run after each recategorize and each Dashboard build. */
@@ -5694,7 +5748,10 @@ function autoFitDataSheets() {
       name === CUSTOM_RULES_SHEET || name === CONFIG_SHEET || name === INVESTMENT_LEDGER_SHEET || name === INVESTMENT_ACCOUNTS_SHEET ||
       name === HISTORY_SHEET;
     if (!isData) return;
-    try { autoFitColumns(sheet); } catch (error) { Logger.log("Could not fit columns on " + name + ": " + error); }
+    try {
+      autoFitColumns(sheet);
+      if (STYLED_NOT_FITTED[name]) { rememberSheetStyle(name, STYLED_NOT_FITTED[name]); delete STYLED_NOT_FITTED[name]; }   // v1.1.173
+    } catch (error) { Logger.log("Could not fit columns on " + name + ": " + error); }
   });
 }
 
@@ -6261,7 +6318,7 @@ function computeRecategorization(row, rawCustomRules, investmentKeywords) {
  *  - uses the raw Custom Rules only (getMergedCategoryRules() is gone).
  * Returns the number of cells changed.
  */
-function recategorizeAllTransactions(userEmail) {
+function recategorizeAllTransactions(userEmail, opts) {   // v1.1.173: opts.restyle, every sheet styled again
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   // v1.1.80: where its time goes (167 s in the 6 AM run of Nov 4, which then reached the 5-minute brake)
   let lap = Date.now();
@@ -6346,7 +6403,7 @@ function recategorizeAllTransactions(userEmail) {
   const rebuildCounts = rebuildDerivedSheets();
   timeLap('derived sheets');
   // v1.1.24; v1.1.28: styles too (formatDataSheets, in its two parts to time each)
-  styleTrackerSheets();
+  styleTrackerSheets(opts && opts.restyle);
   timeLap('styles');
   autoFitDataSheets();
   timeLap('column widths');
@@ -6914,14 +6971,16 @@ function removeSheetGroups(sheet) {
         else { calls++; if (sheet.getColumnGroupDepth(g.first) > 0) { calls++; sheet.getRange(1, g.first, 1, g.last - g.first + 1).shiftColumnGroupDepth(-1); } else missed = true; }
       } catch (error) { missed = true; Logger.log('Group of ' + name + ' not removed: ' + error); }
     });
-    delete all[name];
-    try { PropertiesService.getScriptProperties().setProperty(SHEET_GROUPS_PROPERTY, JSON.stringify(all)); } catch (error) { /* kept: removed again next time */ }
   }
   if (missed) {
     const rows = Math.min(sheet.getMaxRows(), 600, sheet.getLastRow() + 2), cols = Math.min(sheet.getMaxColumns(), 30, sheet.getLastColumn() + 1);
     for (let r = 1; r <= rows; r++) { calls++; const d = sheet.getRowGroupDepth(r); if (d > 0) { calls++; sheet.getRange(r, 1).shiftRowGroupDepth(-d); } }
     for (let c = 1; c <= cols; c++) { calls++; const d = sheet.getColumnGroupDepth(c); if (d > 0) { calls++; sheet.getRange(1, c).shiftColumnGroupDepth(-d); } }
   }
+  // v1.1.172 (seen in a log: "Cards › groups (56 calls): 9 s"): none left now, and recorded so. Without a record, a sheet whose
+  // build makes no groups (Cards) was searched whole every time
+  all[name] = [];
+  try { PropertiesService.getScriptProperties().setProperty(SHEET_GROUPS_PROPERTY, JSON.stringify(all)); } catch (error) { /* searched again next time */ }
   Logger.log('⏱ ' + name + ' › groups (' + calls + ' calls): ' + Math.round((Date.now() - started) / 1000) + ' s');
   return calls;
 }
@@ -7126,6 +7185,7 @@ function buildYearSheet(ss, lines, netRef) {
 }
 
 function buildOrRefreshDashboard() {
+  const timeLap = lapTimer('Dashboard');   // v1.1.172
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const config = getConfig();
   const userEmail = config ? config.email : '';
@@ -7290,6 +7350,7 @@ function buildOrRefreshDashboard() {
   nameRange('googleRates', a1(3, BAND.rateCols[0]) + ':' + a1(3, BAND.rateCols[2]));
   sheet.setRowHeight(6, 10);
 
+  timeLap('reset and title band');
   // ---- the Year tab: every number below reads from it (built now: its formulas read the names just set)
   const Y = buildYearSheet(ss, lines, `Dashboard!${NET_DOP}`);
   const yr = r => `Year!$C$${r}:$N$${r}`;
@@ -7315,6 +7376,7 @@ function buildOrRefreshDashboard() {
   const usualOf = range => `IFERROR((SUMIF(${range},">0")-MAX(0,INDEX(${range},1,${MONTH_NUM})))/` +
     `(COUNTIF(${yr(Y.total)},">0")-IF(INDEX(${yr(Y.total)},1,${MONTH_NUM})>0,1,0)),0)`;
 
+  timeLap('Year tab');
   // ---- 7-10 KPI cards: B · C · D:F · H · I:K
   const gt = Y.total;
   const fixedCell = `$Q$${R.fvBar}`, varCell = `$R$${R.fvBar}`;   // fixed and variable this month (hidden)
@@ -7400,23 +7462,13 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.total, 4, 1, 2).setFormulas([[`=${ofMonth(gt)}`, `=IF(D${R.total}>0,1,0)`]]);
   sheet.getRange(R.total, 13).setFormula(`=${usualOf(yr(gt))}`);
   // v1.1.111: this month against its usual month (▲ red, ▼ green by the rules below); nothing when either is 0.
-  // v1.1.146 (reported: "Groceries ▼63%" with the month 45% gone): while the month runs, against what a usual month has
-  // spent by now — a fixed category its whole usual month (paid once), any other its usual month × the month gone (H3,
-  // 1 for a past month); a group, the sum of its categories'; the TOTAL, its pace against its usual month.
-  const expected = leftRows.map((x, i) => {
-    const r = R.catFirst + i;
-    return x.kind === 'cat' ? (isFixedCategory(lines[i].category) ? `M${r}` : `(M${r}*${ELAPSED})`) : x.kind === 'transfers' ? `(M${r}*${ELAPSED})` : null;
-  });
-  leftRows.forEach((x, i) => {
-    if (x.kind !== 'group') return;
-    const parts = [];
-    for (let k = i + 1; k < leftRows.length && leftRows[k].kind === 'cat'; k++) parts.push(expected[k]);
-    expected[i] = parts.length ? '(' + parts.join('+') + ')' : `(M${R.catFirst + i}*${ELAPSED})`;
-  });
-  sheet.getRange(R.catFirst, 6, leftRows.length + 1, 1).setFormulas(leftRows.map((x, i) => {
-    const r = R.catFirst + i;
-    return [`=IF(OR(D${r}=0,M${r}=0),"",IFERROR(D${r}/${expected[i]}-1,""))`];
-  }).concat([[`=IF(OR(D${R.total}=0,M${R.total}=0),"",IF(AND(${thisMonth},${PACE}<>""),${PACE},D${R.total})/M${R.total}-1)`]]))
+  // v1.1.169 (requested): while the month runs, only what is past the WHOLE usual month, as the red of the bar; under it,
+  // nothing. Since v1.1.146 it was against a usual month by this day: "Groceries ▲30%" in red beside a bar still under its
+  // usual month (the early warning stays in SPENT's pace). A past month, ▲ and ▼. Rounded: no arrow on a 0%.
+  sheet.getRange(R.catFirst, 6, leftRows.length + 1, 1).setFormulas(Array.from({ length: leftRows.length + 1 }, (_, i) => {
+    const r = R.catFirst + i, over = `ROUND(D${r}/M${r}-1,2)`;
+    return [`=IF(OR(D${r}=0,M${r}=0),"",IF(AND(${thisMonth},${over}<=0),"",${over}))`];
+  }))
     .setNumberFormat('"▲ "0%;"▼ "0%;"= "0%').setFontSize(9).setHorizontalAlignment('right');
   stripe(R.catFirst, 2, leftRows.length, 5);
   leftRows.forEach((x, i) => {
@@ -7427,7 +7479,7 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.catFirst, 5, leftRows.length + 1, 1).setNumberFormat('0%').setHorizontalAlignment('right');
   sheet.getRange(R.transfers, 2, 1, 5).setFontStyle('italic');
   totalRow(R.total, 2, 5);
-  sheet.getRange(R.legend, 2, 1, 5).merge().setValue('Bar: grey up to the usual month, red past it  ·  vs. usual: while the month runs, against a usual month by this day (fixed costs: the whole month).')
+  sheet.getRange(R.legend, 2, 1, 5).merge().setValue('Bar: grey up to the usual month, red past it  ·  vs. usual: while the month runs, only what is past the whole usual month.')
     .setFontSize(8).setFontColor(T.muted).setBackground(T.panel);
 
   // ---- left, under the categories: income & deductions — v1.1.109: a group of rows, folded; v1.1.116: its title has
@@ -7522,6 +7574,7 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.fvBar, 8, 3, 4).setBackground(T.panel);
   }
 
+  timeLap('cards and panels');
   // ---- month by month: the chart across the page; its table folded under it
   // v1.1.125: its columns are MT's — FHD across B:K under the categories, wide in S:X from the top
   const mw = MT.c2 - MT.c1 + 1, S = mtSpent;
@@ -7530,7 +7583,12 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.chartFirst, MT.c1, DASH_CHART_ROWS, mw).setBackground(T.panel);
   sheet.getRange(R.monthsLabel, MT.c1, 1, mw).merge().setValue('Month table — spent · % of income · vs. average · status' + (wide ? '' : '   (+ at the left)'))
     .setFontWeight('bold').setFontSize(9).setFontColor(T.navy).setBackground(T.panel);
-  tableHead(R.monthsCols, MT.c1, ['Month', 'Status', 'Spent', '% of income', 'vs. average']);
+  // v1.1.169 (seen in a screenshot): each title over its figures; wide, the table as wide as its panel (the last column takes two)
+  const mtCols = wide ? mw : 5;
+  tableHead(R.monthsCols, MT.c1, ['Month', 'Status', 'Spent', '% of income', 'vs. average'].concat(wide ? [''] : []));
+  if (wide) sheet.getRange(R.monthsCols, MT.c1 + 4, 13, 2).mergeAcross();
+  sheet.getRange(R.monthsCols, MT.c1 + 1).setHorizontalAlignment('center');
+  sheet.getRange(R.monthsCols, MT.c1 + 2, 13, mtCols - 2).setHorizontalAlignment('right');
   sheet.getRange(R.monthsFirst, MT.c1, 12, mw).setBackground(T.panel);
   sheet.getRange(R.monthsFirst, MT.c1, 12, 5).setFormulas(MONTHS12.map(m => {
     const r = R.monthsFirst + m;
@@ -7540,7 +7598,7 @@ function buildOrRefreshDashboard() {
       `=IF(AND(${curYear},${m + 1}=MONTH(TODAY())),"In progress",IF(${S}${r}>0,"Logged",IF(DATE($E$3,${m + 1},1)>TODAY(),"Upcoming","No data")))`,
       `=INDEX(${yr(gt)},1,${m + 1})`,
       `=IFERROR(${S}${r}/${NET_DOP},0)`,
-      `=IF(OR(${S}${r}=0,$M$3=0),"",IF(AND(${curYear},${m + 1}=MONTH(TODAY())),${PACE},${S}${r})/$M$3-1)`
+      `=IF(OR(${S}${r}=0,$M$3=0),"",ROUND(IF(AND(${curYear},${m + 1}=MONTH(TODAY())),${PACE},${S}${r})/$M$3-1,2))`
     ];
   }));
   sheet.getRange('M3').setFormula(`=${withoutCurrent(`$${S}$${R.monthsFirst}:$${S}$${R.monthsLast}`, true)}`);
@@ -7548,7 +7606,7 @@ function buildOrRefreshDashboard() {
   sheet.getRange(R.monthsFirst, MT.c1 + 3, 12, 1).setNumberFormat('0.0%');
   sheet.getRange(R.monthsFirst, MT.c1 + 4, 12, 1).setNumberFormat('"▲ "0%;"▼ "0%;0%');
   sheet.getRange(R.monthsFirst, MT.c1 + 1, 12, 1).setFontSize(9).setHorizontalAlignment('center');
-  stripe(R.monthsFirst, MT.c1, 12, 5);
+  stripe(R.monthsFirst, MT.c1, 12, mtCols);
   // v1.1.111: the month on show in the accent, the others grey — two stacked series in hidden O:P (NA() leaves a gap)
   sheet.getRange(R.monthsCols, 15, 1, 2).setValues([['Other months', 'Month on show']]);
   sheet.getRange(R.monthsFirst, 15, 12, 2).setFormulas(MONTHS12.map(m => {
@@ -7597,12 +7655,15 @@ function buildOrRefreshDashboard() {
     cf().whenNumberLessThan(0).setFontColor(T.bad).setRanges([rng(R.kpiValue, 8, 1, 1)]).build(),      // REMAINING
     cf().whenNumberGreaterThan(0).setFontColor(T.warn).setRanges([rng(R.kpiValue, 9, 1, 1)]).build(),  // TO REVIEW
     cf().whenFormulaSatisfied(`=ROW()-${R.monthsFirst - 1}=$C$3`).setBackground(T.input).setBold(true)
-      .setRanges([rng(R.monthsFirst, MT.c1, 12, 5)]).build(),
+      .setRanges([rng(R.monthsFirst, MT.c1, 12, mtCols)]).build(),
     cf().whenTextEqualTo('Logged').setFontColor(T.good).setRanges([rng(R.monthsFirst, MT.c1 + 1, 12, 1)]).build(),
     cf().whenTextEqualTo('In progress').setFontColor(T.accent).setRanges([rng(R.monthsFirst, MT.c1 + 1, 12, 1)]).build(),
     cf().whenTextEqualTo('No data').setFontColor(T.warn).setRanges([rng(R.monthsFirst, MT.c1 + 1, 12, 1)]).build(),
     cf().whenTextEqualTo('Upcoming').setFontColor(T.grey).setRanges([rng(R.monthsFirst, MT.c1 + 1, 12, 1)]).build(),
     // v1.1.111: above its usual month red, below green; a category with nothing this month in grey
+    // v1.1.169: in the month running, anything past it is red (a past month keeps its 10% margin)
+    cf().whenFormulaSatisfied(`=AND(ISNUMBER($F${R.catFirst}),$F${R.catFirst}>0,${thisMonth})`).setFontColor(T.bad)
+      .setRanges([rng(R.catFirst, 6, R.total - R.catFirst + 1, 1)]).build(),
     cf().whenNumberGreaterThan(0.1).setFontColor(T.bad).setRanges([rng(R.catFirst, 6, R.total - R.catFirst + 1, 1)]).build(),
     cf().whenNumberLessThan(-0.1).setFontColor(T.good).setRanges([rng(R.catFirst, 6, R.total - R.catFirst + 1, 1)]).build(),
     cf().whenFormulaSatisfied(`=$D${R.catFirst}=0`).setFontColor('#B4B4B4').setRanges([rng(R.catFirst, 2, R.total - R.catFirst, 3)]).build(),
@@ -7614,8 +7675,11 @@ function buildOrRefreshDashboard() {
   sheet.setHiddenGridlines(true);
   sheet.setTabColor(TAB_COLORS[DASH_SHEET]);
 
+  timeLap('month table, chart and colors');
   buildCardsSheet(ss, config, inputs);   // v1.1.109
+  timeLap('Cards tab');
   buildOrRefreshCategoriesSheet(userEmail);
+  timeLap('Categories tab');
   formatDataSheets();                    // v1.1.24; v1.1.28: styles too
   ensureSheetOrder();
   ss.setActiveSheet(sheet);              // LAST — creating the Categories sheet changes the active sheet
@@ -10233,10 +10297,11 @@ function parseHapiMessage(message) {
 /** Broker emails in the run's range → { events, parsed, skipped, unparsed, threads, failedThreadIds }. */
 function captureBrokerEmails(range, skipIds) {
   skipIds = skipIds || new Set();   // v1.1.36: emails already in the ledger aren't read again
-  const out = { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
+  const out = { events: [], parsed: 0, skipped: 0, unparsed: 0, queries: [], threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
   Object.keys(BROKER_PATTERNS).forEach(broker => {
     const p = BROKER_PATTERNS[broker];
     const query = p.searchQuery + ' after:' + toEpochSeconds(range.start) + ' before:' + toEpochSeconds(range.endExclusive);
+    out.queries.push(query);   // v1.1.173: to mark only the threads not marked yet
     gmailSearchAll(query, MAX_THREADS_PER_RUN).threads.forEach(thread => {
       thread.getMessages().forEach(message => {
         if (String(message.getFrom()).toLowerCase().indexOf(p.sender) === -1) return;
@@ -10626,6 +10691,19 @@ const HC = {
 // v1.1.156: hidden cells (column W) for what the cards show and is only known at the end, after the prices: the cards hold
 // their formulas from the start, and nothing writes in a merged card once Sheets has drawn it
 const HOLDINGS_LATE = { whereValue: 3, whereNote: 4, returnValue: 5, returnNote: 6 };
+const HOLDINGS_SESSION_ROW = 7;   // v1.1.168: in the same hidden column, the day of the stocks' last trade
+
+/**
+ * v1.1.168 (reported: before the market opened, TODAY showed the day before's change): GOOGLEFINANCE's changepct is the last
+ * session's until the next one starts, so the card's title follows the day of the last trade: `today` on that day,
+ * `before` and the date otherwise (also weekends and holidays), `unknown` without a date. Only crypto: its change is
+ * since 12:00 AM, always today's. A formula, so it turns by itself when the market opens. Pure.
+ */
+function sessionLabel(hasStocks, today, before, unknown) {
+  if (!hasStocks) return today;
+  const day = '$' + columnLetter(HC.returnNum) + '$' + HOLDINGS_SESSION_ROW;
+  return '=IF(' + day + '="","' + unknown + '",IF(' + day + '>=TODAY(),"' + today + '","' + before + ' · "&UPPER(TEXT(' + day + ',"mmm d"))))';
+}
 const HOLDINGS_WIDTHS = { 1: 14, 2: 92, 3: 110, 4: 120, 5: 52, 6: 90, 7: 100, 8: 90, 9: 104, 10: 112, 11: 140, 12: 74, 13: 104, 14: 74, 15: 130, 16: 120, 17: 14 };
 const HOLDINGS_TEAL = '#0F5257', HOLDINGS_CARD_TINT = '#EAF3F4';
 // v1.1.124: the wide layout (2K / 4K, 2560 wide; the mock approved): every column open, and the right panel in X:AC — past
@@ -10653,6 +10731,13 @@ function writeHoldingPositions(sheet, h, prices, R) {
     sheet.getRange(R.posFirst, HC.ticker).setValue('No positions yet — add a Snapshot to the Investment Ledger');
     return;
   }
+  // v1.1.168: the day of the last trade, of the largest stock (the rows are written again by weight): one in another market,
+  // open hours before, doesn't make the rest today's
+  const stock = h.positions.find(p => !isCryptoPair(p.ticker)), session = sheet.getRange(HOLDINGS_SESSION_ROW, HC.returnNum);
+  if (stock) session.setFormula('=IFERROR(INT(GOOGLEFINANCE("' + priceSymbol(stock.ticker) + '","tradetime")),"")'); else session.clearContent();
+  // v1.1.173: the whole table in four writes, not some 16 a row — at 6 AM each call is slow (48 s for 18 rows, and 19 s more to
+  // write them again by weight; 7 s and 1 s the afternoon before). A "=…" in setValues is a formula
+  const names = [], cells = [], raws = [], days = [];
   h.positions.forEach((p, i) => {
     const known = lastKnownPrice(p, prices.seen);
     const r = R.posFirst + i, f = holdingPriceFormulas(p.ticker, known.price, { lastPriceDay: known.day, maxAge: known.maxAge,
@@ -10672,24 +10757,28 @@ function writeHoldingPositions(sheet, h, prices, R) {
     // v1.1.119: "✓ Coinbase" (its time is in the hidden text) — the whole of it overflowed the table
     row[HC.source] = '=IF(' + raw + '="live","✓ live",IF(LEFT(' + raw + ',8)="Coinbase","✓ Coinbase",IF(' + raw + '="","","⚠ "&SUBSTITUTE(' + raw + ',"last known — ",""))))';   // v1.1.153: "⚠ check symbol" — the whole ran under the next panel
     row[HC.day] = '=IF(T' + r + '="","",T' + r + ')';
-    [HC.ticker, HC.account, HC.weight, HC.avg, HC.cost, HC.div, HC.qty, HC.price, HC.value, HC.pl, HC.plPct, HC.sourceRaw, HC.source, HC.day]
-      .forEach(c => { const v = row[c]; const cell = sheet.getRange(r, c); typeof v === 'string' && v.charAt(0) === '=' ? cell.setFormula(v) : cell.setValue(v); });
     // v1.1.56: each stock's change in the last session, in a hidden helper column — the "biggest moves" of the daily report
-    const dayCell = sheet.getRange(r, DAY_CHANGE_COL);
     // v1.1.134: crypto — since 12:00 AM, from Coinbase (it has no session); before, left empty
     if (isCryptoPair(p.ticker)) {
-      const change = cryptoDayChange((prices.fetched || {})[p.ticker], (prices.cryptoMidnight || {})[p.ticker]);
-      if (change === '') dayCell.clearContent(); else dayCell.setValue(change);
-    } else dayCell.setFormula('=IFERROR(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","changepct")/100,"")');
+      row[DAY_CHANGE_COL] = cryptoDayChange((prices.fetched || {})[p.ticker], (prices.cryptoMidnight || {})[p.ticker]);
+    } else row[DAY_CHANGE_COL] = '=IFERROR(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","changepct")/100,"")';
     // v1.1.110: the last 30 days; v1.1.134: crypto's from Coinbase's daily closes (GOOGLEFINANCE has no crypto history)
-    const spark = sheet.getRange(r, HC.spark);
     if (isCryptoPair(p.ticker)) {
       const closes = (prices.cryptoCloses || {})[p.ticker];
-      const f = cryptoSparkFormula(closes, closes && closes[closes.length - 1] < closes[0] ? DASH_THEME.bad : DASH_THEME.accent);
-      if (f) spark.setFormula(f); else spark.clearContent();
-    } else spark.setFormula('=IFERROR(SPARKLINE(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","close",TODAY()-30,TODAY())' +
-      ',{"charttype","line";"color",IF(' + at(HC.plPct) + '<0,"' + DASH_THEME.bad + '","' + DASH_THEME.accent + '");"linewidth",1.5}),"")');
+      row[HC.spark] = cryptoSparkFormula(closes, closes && closes[closes.length - 1] < closes[0] ? DASH_THEME.bad : DASH_THEME.accent);
+    } else row[HC.spark] = '=IFERROR(SPARKLINE(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","close",TODAY()-30,TODAY())' +
+      ',{"charttype","line";"color",IF(' + at(HC.plPct) + '<0,"' + DASH_THEME.bad + '","' + DASH_THEME.accent + '");"linewidth",1.5}),"")';
+    const from = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => row[a + k] === undefined ? '' : row[a + k]);
+    names.push(from(HC.ticker, HC.account));
+    cells.push(from(HC.weight, HC.source));
+    raws.push([row[HC.sourceRaw]]);
+    days.push([row[DAY_CHANGE_COL]]);
   });
+  const n = h.positions.length;
+  sheet.getRange(R.posFirst, HC.ticker, n, 2).setValues(names);
+  sheet.getRange(R.posFirst, HC.weight, n, HC.source - HC.weight + 1).setValues(cells);
+  sheet.getRange(R.posFirst, HC.sourceRaw, n, 1).setValues(raws);
+  sheet.getRange(R.posFirst, DAY_CHANGE_COL, n, 1).setValues(days);
 }
 
 /**
@@ -10757,7 +10846,8 @@ function buildHoldingsSheet(h, prices) {
   R.valCols = R.valHead + 1; R.brokerFirst = R.valCols + 1; R.valFirst = R.brokerFirst + brokers.length; R.valLast = R.valFirst + nVal - 1;
   R.grand = R.valLast + 1;
   const saved = h.savings || [];   // v1.1.165: the savings accounts, under the total of what is invested
-  R.savHead = R.grand + 2; R.savFirst = R.savHead + 2; R.savTotal = R.savFirst + saved.length;
+  R.savHead = R.grand + 2; R.savFirst = R.savHead + 2; R.savSum = R.savFirst + saved.length;
+  R.savTotal = R.savSum + 2;   // v1.1.170: on its own, a row below the table
   const accountsEnd = saved.length ? R.savTotal : R.grand;
   if (HL.wide) { R.lower = accountsEnd + 2; R.whereHead = null; R.bottom = Math.max(R.posTotal, accountsEnd); }   // Performance under it
   else { R.whereHead = accountsEnd + 2; R.bottom = accountsEnd; }
@@ -10818,12 +10908,13 @@ function buildHoldingsSheet(h, prices) {
   const sales = h.totals.salesYtd, early = h.totals.salesBeforeSnapshotYtd, gained = h.totals.realizedYtd, plural = n => n + ' sale' + (n === 1 ? '' : 's');
   const realizedText = (gained < -0.5 ? '−' : gained >= 0.5 ? '+' : '') + 'US$' + Math.abs(Math.round(gained)).toLocaleString('en-US');
   const late = (key, empty) => { const cell = '$' + at(HC.returnNum, '$' + HOLDINGS_LATE[key]); return '=IF(' + cell + '="","' + empty + '",' + cell + ')'; };
+  const hasStocks = h.positions.some(p => !isCryptoPair(p.ticker));   // v1.1.168
   const kpis = [
     { c: 2, w: 2, label: 'PORTFOLIO VALUE', value: '=' + at(O.usd, R.grand) + '', fmt: usd0,
       note: '=IFERROR("RD$"&TEXT(' + at(O.usd, R.grand) + '*' + RATE + ',"#,##0")&" · ' +
         // v1.1.166 (requested): the savings beside it, never in the figure — it is what the returns are measured on
         (saved.length ? 'US$"&TEXT(' + at(O.usd, R.savTotal) + ',"#,##0")&" w/ savings' : 'DOP-equivalent') + '","")' },
-    { c: 4, w: 2, label: 'TODAY', value: h.positions.length ? '=IFERROR(' + dayUsd + ',"")' : '—', fmt: '"▲ US$"#,##0;"▼ US$"#,##0;"US$"0',
+    { c: 4, w: 2, label: sessionLabel(hasStocks, 'TODAY', 'LAST SESSION', 'DAY CHANGE'), value: h.positions.length ? '=IFERROR(' + dayUsd + ',"")' : '—', fmt: '"▲ US$"#,##0;"▼ US$"#,##0;"US$"0',
       note: h.positions.length ? '=IFERROR(TEXT(' + dayUsd + '/(' + at(HC.value, R.posTotal) + '-' + dayUsd + '),"+0.00%;-0.00%")&" on positions","")' : 'No positions' },
     { c: HC.qty, w: 2, label: 'INVESTED (COST)', value: '=' + at(HC.cost, R.posTotal), fmt: usd0, note: 'positions + cash, from the ledger' },
     { c: HC.value, w: 2, label: 'UNREALIZED P/L', value: '=' + at(HC.pl, R.posTotal), fmt: '"▲ US$"#,##0;"▼ US$"#,##0',
@@ -10842,7 +10933,7 @@ function buildHoldingsSheet(h, prices) {
       note: (sales ? plural(sales) : 'no sales') + (early ? ' · ' + early + ' with no known cost' : '') });
     kpis.push({ c: 15, w: 2, label: 'CASH', value: nCash ? '=SUM(' + at(HC.value, R.cashFirst) + ':' + at(HC.value, R.posTotal - 1) + ')' : 0, fmt: usd0,
       note: nCash ? h.cash.map(c => c.account + ' US$' + Math.round(c.amount).toLocaleString('en-US')).join(' · ') : 'no cash in the ledger' });
-    kpis.push({ c: 26, w: 2, label: 'TODAY\'S MOVERS', value: h.positions.length ? '=IFERROR(' + pick('MAX') + ',"—")' : '—', fmt: '@',
+    kpis.push({ c: 26, w: 2, label: sessionLabel(hasStocks, 'TODAY\'S MOVERS', 'MOVERS', 'MOVERS'), value: h.positions.length ? '=IFERROR(' + pick('MAX') + ',"—")' : '—', fmt: '@',
       note: h.positions.length ? '=IFERROR("worst: "&' + pick('MIN') + ',"")' : '' });
     kpis.push({ c: 28, w: 2, label: 'WHERE IT IS', value: late('whereValue', '—'), fmt: '@', note: late('whereNote', 'by account, after the refresh') });
   }
@@ -10977,11 +11068,21 @@ function buildHoldingsSheet(h, prices) {
       } else status.setValue(shortDay(v.day));
       sheet.getRange(r, O.usd).setFormula(v.currency === 'DOP' ? '=IFERROR(' + at(O.value, r) + '/' + RATE + ',"")' : '=' + at(O.value, r)).setNumberFormat('"US$"#,##0');
     });
-    const both = sheet.getRange(R.savTotal, O.acct, 1, O.acctN);
-    (O.acctN > 1 ? both.merge() : both).setValue('INVESTED + SAVINGS');
-    sheet.getRange(R.savTotal, O.value).setFormula('=IFERROR(' + at(O.usd, R.savTotal) + '*' + RATE + ',"")').setNumberFormat('"RD$"#,##0');
-    sheet.getRange(R.savTotal, O.usd).setFormula('=' + at(O.usd, R.grand) + '+SUM(' + at(O.usd, R.savFirst) + ':' + at(O.usd, R.savTotal - 1) + ')').setNumberFormat('"US$"#,##0');
-    totalRow(R.savTotal, O.c1, O.c2 - O.c1 + 1);
+    // v1.1.170 (reported: INVESTED + SAVINGS read as the table's own total): the table closes with its total, and the sum with
+    // the investments goes apart, past an empty row
+    const line = (row, text, usdFormula) => {
+      const name = sheet.getRange(row, O.acct, 1, O.acctN);
+      (O.acctN > 1 ? name.merge() : name).setValue(text);
+      sheet.getRange(row, O.value).setFormula('=IFERROR(' + at(O.usd, row) + '*' + RATE + ',"")').setNumberFormat('"RD$"#,##0');
+      sheet.getRange(row, O.usd).setFormula(usdFormula).setNumberFormat('"US$"#,##0');
+      totalRow(row, O.c1, O.c2 - O.c1 + 1);
+    };
+    line(R.savSum, 'TOTAL SAVINGS', '=SUM(' + at(O.usd, R.savFirst) + ':' + at(O.usd, R.savSum - 1) + ')');
+    line(R.savTotal, 'INVESTED + SAVINGS', '=' + at(O.usd, R.grand) + '+' + at(O.usd, R.savSum));
+    // v1.1.171 (requested): the total of everything, in the title band's colors — not one more table's total. The row keeps its
+    // height: at 2K / 4K it can share it with a position
+    sheet.getRange(R.savTotal, O.c1, 1, O.c2 - O.c1 + 1).setBackground(HOLDINGS_TEAL).setFontColor('#FFFFFF').setFontSize(11)
+      .setBorder(false, null, null, null, null, null);
   }
 
   // ---- the conditional looks: P/L and day colours, the price's sign
@@ -11153,9 +11254,9 @@ function runInvestmentsStep(range, opts) {
   if (ibkr) timeLap('IBKR report');
   const saved = saveInvestmentEvents(capture.events.concat(deposits, ibkr ? ibkr.events : [], fundEvents, balances));
   if (savedBalances.length) PropertiesService.getScriptProperties().deleteProperty(SAVINGS_BALANCES_PROPERTY);
-  if (capture.threads.length) markEmailsAsProcessed(capture.threads, capture.failedThreadIds);
+  if (capture.threads.length) markEmailsAsProcessed(capture.threads, capture.failedThreadIds, { queries: capture.queries });
   noteStatements(funds.statements, []);   // v1.1.167
-  if (funds.threads.length) markEmailsAsProcessed(funds.threads, funds.failedThreadIds);   // v1.1.108
+  if (funds.threads.length) markEmailsAsProcessed(funds.threads, funds.failedThreadIds, { queries: funds.queries });   // v1.1.108
   timeLap('ledger save');
   let ibkrWarnings = [];
   if (ibkr) {
@@ -11211,6 +11312,9 @@ function refreshHoldings(timeLap) {
   priceOpts.seen = {};
   Object.keys(seenWithDay).forEach(k => { priceOpts.seen[k] = { day: seenWithDay[k].day, price: prevPrices[k] }; });
   h.usdRate = usdRate;   // v1.1.115: the fallback of RATE_USD in its formulas
+  // v1.1.173: from the start in the order of the last prices known, so the rows are rarely written again by weight
+  const about = h.positions.map(p => (fetched[p.ticker] > 0 ? fetched[p.ticker] : prevPrices[p.account + '|' + p.ticker] || p.lastPrice) * p.qty);
+  h.positions = positionOrderByValue(about).map(i => h.positions[i]);
   const built = buildHoldingsSheet(h, priceOpts);
   timeLap('holdings table');
   // v1.1.32: read what GOOGLEFINANCE computed, record today's values, then the Performance block
@@ -11258,7 +11362,7 @@ function refreshHoldings(timeLap) {
     recordUnrecognized(notices.missing, notices.matchedIds, new Date());
     h.unmatchedDeposits = notices.missing.length;
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
-    if (sheet) styleUnrecognizedSheet(sheet);
+    if (sheet) styleUnrecognizedIfChanged(sheet);   // v1.1.173
   }
   timeLap('deposit notices');
   return h;
@@ -11368,7 +11472,7 @@ function refreshInvestmentsNow() {
       if (r.unrecognized.length || r.readIds.length) {
         recordUnrecognized(r.unrecognized, r.readIds, new Date());
         const unrecognized = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
-        if (unrecognized) styleUnrecognizedSheet(unrecognized);
+        if (unrecognized) styleUnrecognizedIfChanged(unrecognized);   // v1.1.173
       }
       formatDataSheets();
       ensureSheetOrder();
@@ -11855,7 +11959,7 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
   const heads = ['Account', 'Since', 'Start', 'Net deposits', 'Now  ·  gain', 'Return  ·  annual.'];
   sheet.getRange(startRow + 1, c1, 1, width).setValues([heads]).setFontWeight('bold').setFontSize(8).setFontColor(T.muted)
     .setBackground(T.soft).setBorder(null, null, true, null, null, null, T.line, border.SOLID);
-  sheet.getRange(startRow + 1, c1 + 2, 1, width - 2).setHorizontalAlignment('right');
+  sheet.getRange(startRow + 1, c1 + 1, 1, width - 1).setHorizontalAlignment('right');   // v1.1.169: Since too, over its dates
   const dayDate = k => { const p = String(k).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2], 12); };
   const n0 = v => Math.round(v).toLocaleString('en-US');
   const pct = v => (v >= 0 ? '▲ ' : '▼ ') + Math.abs(v * 100).toFixed(1) + '%';
@@ -12210,7 +12314,7 @@ function styleInvestmentSheets() {
     .forEach(([name, style]) => {
       const sheet = ss.getSheetByName(name);
       if (!sheet) return;
-      try { style(sheet); } catch (error) { Logger.log('Could not style ' + name + ': ' + error); }
+      try { styleIfChanged(sheet, style); } catch (error) { Logger.log('Could not style ' + name + ': ' + error); }
     });
 }
 
@@ -14726,6 +14830,7 @@ function activePromotions(promotions, dayKey, cards) {
 
 /** Whether a promotion covers a purchase: its merchant keyword in the merchant, or its category. */
 function promoCovers(promo, item) {
+  if (isCashWithdrawal(item)) return false;   // v1.1.169
   const text = normalizeKeyword(item.merchant);
   return promo.merchants.some(m => keywordMatches(text, m)) || promo.categories.indexOf(item.category) !== -1;
 }
@@ -14951,10 +15056,14 @@ function cardRules(card) {
 }
 
 function ruleCovers(rule, item) {
+  if (isCashWithdrawal(item)) return false;   // v1.1.169
   const text = normalizeKeyword(item.merchant);
   return (rule.test && rule.test.test(text)) || (rule.merchants || []).some(m => keywordMatches(text, m)) ||
     (rule.categories || []).some(c => c === '*' ? isSpendingCategory(item.category) : c === item.category);
 }
+
+/** v1.1.169: a cash withdrawal (Código Cash, TuEfectivo, an ATM) is spending, not a card purchase: no miles, no cashback. */
+function isCashWithdrawal(r) { return r.category === 'Cash' || /\(cash withdrawal\)/i.test(String(r.merchant || '')); }
 
 /** The rule of a card that pays most for a purchase, or null. Merchant rules first (they are more specific). */
 function bestCardRule(card, item) {
@@ -15486,7 +15595,7 @@ function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey,
 function cardMonthEarned(card, cards, rows, promotions, todayKey, usdRate) {
   if ((cards || []).filter(c => c.bank === card.bank).length > 1) return '';   // which card was used isn't saved
   const month = todayKey.slice(0, 7);
-  const mine = (rows || []).filter(r => r.bank === card.bank && r.type === 'Transaction' && r.amount > 0 && r.day.slice(0, 7) === month && r.day <= todayKey);
+  const mine = (rows || []).filter(r => r.bank === card.bank && r.type === 'Transaction' && r.amount > 0 && !isCashWithdrawal(r) && r.day.slice(0, 7) === month && r.day <= todayKey);
   if (!mine.length) return '';
   const program = card.product ? CARD_PROGRAMS[card.product] : null;
   if (program && program.milesPerUsd) {
@@ -15686,10 +15795,11 @@ function fundStatementNotes(message, events) {
 
 /** The pension and fund statement emails in a date range → like captureBrokerEmails' result. */
 function captureFundStatements(range, skipIds, accounts) {
-  const out = { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [], statements: [] };
+  const out = { events: [], parsed: 0, skipped: 0, unparsed: 0, queries: [], threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [], statements: [] };
   Object.keys(FUND_STATEMENT_PATTERNS).forEach(name => {
     const p = FUND_STATEMENT_PATTERNS[name];
     const query = p.searchQuery + ' after:' + toEpochSeconds(range.start) + ' before:' + toEpochSeconds(range.endExclusive);
+    out.queries.push(query);   // v1.1.173: to mark only the threads not marked yet
     gmailSearchAll(query, MAX_THREADS_PER_RUN).threads.forEach(thread => {
       thread.getMessages().forEach(message => {
         if (String(message.getFrom()).toLowerCase().indexOf(p.sender) === -1) return;

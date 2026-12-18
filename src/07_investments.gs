@@ -330,10 +330,11 @@ function parseHapiMessage(message) {
 /** Broker emails in the run's range → { events, parsed, skipped, unparsed, threads, failedThreadIds }. */
 function captureBrokerEmails(range, skipIds) {
   skipIds = skipIds || new Set();   // v1.1.36: emails already in the ledger aren't read again
-  const out = { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
+  const out = { events: [], parsed: 0, skipped: 0, unparsed: 0, queries: [], threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
   Object.keys(BROKER_PATTERNS).forEach(broker => {
     const p = BROKER_PATTERNS[broker];
     const query = p.searchQuery + ' after:' + toEpochSeconds(range.start) + ' before:' + toEpochSeconds(range.endExclusive);
+    out.queries.push(query);   // v1.1.173: to mark only the threads not marked yet
     gmailSearchAll(query, MAX_THREADS_PER_RUN).threads.forEach(thread => {
       thread.getMessages().forEach(message => {
         if (String(message.getFrom()).toLowerCase().indexOf(p.sender) === -1) return;
@@ -723,6 +724,19 @@ const HC = {
 // v1.1.156: hidden cells (column W) for what the cards show and is only known at the end, after the prices: the cards hold
 // their formulas from the start, and nothing writes in a merged card once Sheets has drawn it
 const HOLDINGS_LATE = { whereValue: 3, whereNote: 4, returnValue: 5, returnNote: 6 };
+const HOLDINGS_SESSION_ROW = 7;   // v1.1.168: in the same hidden column, the day of the stocks' last trade
+
+/**
+ * v1.1.168 (reported: before the market opened, TODAY showed the day before's change): GOOGLEFINANCE's changepct is the last
+ * session's until the next one starts, so the card's title follows the day of the last trade: `today` on that day,
+ * `before` and the date otherwise (also weekends and holidays), `unknown` without a date. Only crypto: its change is
+ * since 12:00 AM, always today's. A formula, so it turns by itself when the market opens. Pure.
+ */
+function sessionLabel(hasStocks, today, before, unknown) {
+  if (!hasStocks) return today;
+  const day = '$' + columnLetter(HC.returnNum) + '$' + HOLDINGS_SESSION_ROW;
+  return '=IF(' + day + '="","' + unknown + '",IF(' + day + '>=TODAY(),"' + today + '","' + before + ' · "&UPPER(TEXT(' + day + ',"mmm d"))))';
+}
 const HOLDINGS_WIDTHS = { 1: 14, 2: 92, 3: 110, 4: 120, 5: 52, 6: 90, 7: 100, 8: 90, 9: 104, 10: 112, 11: 140, 12: 74, 13: 104, 14: 74, 15: 130, 16: 120, 17: 14 };
 const HOLDINGS_TEAL = '#0F5257', HOLDINGS_CARD_TINT = '#EAF3F4';
 // v1.1.124: the wide layout (2K / 4K, 2560 wide; the mock approved): every column open, and the right panel in X:AC — past
@@ -750,6 +764,13 @@ function writeHoldingPositions(sheet, h, prices, R) {
     sheet.getRange(R.posFirst, HC.ticker).setValue('No positions yet — add a Snapshot to the Investment Ledger');
     return;
   }
+  // v1.1.168: the day of the last trade, of the largest stock (the rows are written again by weight): one in another market,
+  // open hours before, doesn't make the rest today's
+  const stock = h.positions.find(p => !isCryptoPair(p.ticker)), session = sheet.getRange(HOLDINGS_SESSION_ROW, HC.returnNum);
+  if (stock) session.setFormula('=IFERROR(INT(GOOGLEFINANCE("' + priceSymbol(stock.ticker) + '","tradetime")),"")'); else session.clearContent();
+  // v1.1.173: the whole table in four writes, not some 16 a row — at 6 AM each call is slow (48 s for 18 rows, and 19 s more to
+  // write them again by weight; 7 s and 1 s the afternoon before). A "=…" in setValues is a formula
+  const names = [], cells = [], raws = [], days = [];
   h.positions.forEach((p, i) => {
     const known = lastKnownPrice(p, prices.seen);
     const r = R.posFirst + i, f = holdingPriceFormulas(p.ticker, known.price, { lastPriceDay: known.day, maxAge: known.maxAge,
@@ -769,24 +790,28 @@ function writeHoldingPositions(sheet, h, prices, R) {
     // v1.1.119: "✓ Coinbase" (its time is in the hidden text) — the whole of it overflowed the table
     row[HC.source] = '=IF(' + raw + '="live","✓ live",IF(LEFT(' + raw + ',8)="Coinbase","✓ Coinbase",IF(' + raw + '="","","⚠ "&SUBSTITUTE(' + raw + ',"last known — ",""))))';   // v1.1.153: "⚠ check symbol" — the whole ran under the next panel
     row[HC.day] = '=IF(T' + r + '="","",T' + r + ')';
-    [HC.ticker, HC.account, HC.weight, HC.avg, HC.cost, HC.div, HC.qty, HC.price, HC.value, HC.pl, HC.plPct, HC.sourceRaw, HC.source, HC.day]
-      .forEach(c => { const v = row[c]; const cell = sheet.getRange(r, c); typeof v === 'string' && v.charAt(0) === '=' ? cell.setFormula(v) : cell.setValue(v); });
     // v1.1.56: each stock's change in the last session, in a hidden helper column — the "biggest moves" of the daily report
-    const dayCell = sheet.getRange(r, DAY_CHANGE_COL);
     // v1.1.134: crypto — since 12:00 AM, from Coinbase (it has no session); before, left empty
     if (isCryptoPair(p.ticker)) {
-      const change = cryptoDayChange((prices.fetched || {})[p.ticker], (prices.cryptoMidnight || {})[p.ticker]);
-      if (change === '') dayCell.clearContent(); else dayCell.setValue(change);
-    } else dayCell.setFormula('=IFERROR(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","changepct")/100,"")');
+      row[DAY_CHANGE_COL] = cryptoDayChange((prices.fetched || {})[p.ticker], (prices.cryptoMidnight || {})[p.ticker]);
+    } else row[DAY_CHANGE_COL] = '=IFERROR(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","changepct")/100,"")';
     // v1.1.110: the last 30 days; v1.1.134: crypto's from Coinbase's daily closes (GOOGLEFINANCE has no crypto history)
-    const spark = sheet.getRange(r, HC.spark);
     if (isCryptoPair(p.ticker)) {
       const closes = (prices.cryptoCloses || {})[p.ticker];
-      const f = cryptoSparkFormula(closes, closes && closes[closes.length - 1] < closes[0] ? DASH_THEME.bad : DASH_THEME.accent);
-      if (f) spark.setFormula(f); else spark.clearContent();
-    } else spark.setFormula('=IFERROR(SPARKLINE(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","close",TODAY()-30,TODAY())' +
-      ',{"charttype","line";"color",IF(' + at(HC.plPct) + '<0,"' + DASH_THEME.bad + '","' + DASH_THEME.accent + '");"linewidth",1.5}),"")');
+      row[HC.spark] = cryptoSparkFormula(closes, closes && closes[closes.length - 1] < closes[0] ? DASH_THEME.bad : DASH_THEME.accent);
+    } else row[HC.spark] = '=IFERROR(SPARKLINE(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","close",TODAY()-30,TODAY())' +
+      ',{"charttype","line";"color",IF(' + at(HC.plPct) + '<0,"' + DASH_THEME.bad + '","' + DASH_THEME.accent + '");"linewidth",1.5}),"")';
+    const from = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => row[a + k] === undefined ? '' : row[a + k]);
+    names.push(from(HC.ticker, HC.account));
+    cells.push(from(HC.weight, HC.source));
+    raws.push([row[HC.sourceRaw]]);
+    days.push([row[DAY_CHANGE_COL]]);
   });
+  const n = h.positions.length;
+  sheet.getRange(R.posFirst, HC.ticker, n, 2).setValues(names);
+  sheet.getRange(R.posFirst, HC.weight, n, HC.source - HC.weight + 1).setValues(cells);
+  sheet.getRange(R.posFirst, HC.sourceRaw, n, 1).setValues(raws);
+  sheet.getRange(R.posFirst, DAY_CHANGE_COL, n, 1).setValues(days);
 }
 
 /**
@@ -854,7 +879,8 @@ function buildHoldingsSheet(h, prices) {
   R.valCols = R.valHead + 1; R.brokerFirst = R.valCols + 1; R.valFirst = R.brokerFirst + brokers.length; R.valLast = R.valFirst + nVal - 1;
   R.grand = R.valLast + 1;
   const saved = h.savings || [];   // v1.1.165: the savings accounts, under the total of what is invested
-  R.savHead = R.grand + 2; R.savFirst = R.savHead + 2; R.savTotal = R.savFirst + saved.length;
+  R.savHead = R.grand + 2; R.savFirst = R.savHead + 2; R.savSum = R.savFirst + saved.length;
+  R.savTotal = R.savSum + 2;   // v1.1.170: on its own, a row below the table
   const accountsEnd = saved.length ? R.savTotal : R.grand;
   if (HL.wide) { R.lower = accountsEnd + 2; R.whereHead = null; R.bottom = Math.max(R.posTotal, accountsEnd); }   // Performance under it
   else { R.whereHead = accountsEnd + 2; R.bottom = accountsEnd; }
@@ -915,12 +941,13 @@ function buildHoldingsSheet(h, prices) {
   const sales = h.totals.salesYtd, early = h.totals.salesBeforeSnapshotYtd, gained = h.totals.realizedYtd, plural = n => n + ' sale' + (n === 1 ? '' : 's');
   const realizedText = (gained < -0.5 ? '−' : gained >= 0.5 ? '+' : '') + 'US$' + Math.abs(Math.round(gained)).toLocaleString('en-US');
   const late = (key, empty) => { const cell = '$' + at(HC.returnNum, '$' + HOLDINGS_LATE[key]); return '=IF(' + cell + '="","' + empty + '",' + cell + ')'; };
+  const hasStocks = h.positions.some(p => !isCryptoPair(p.ticker));   // v1.1.168
   const kpis = [
     { c: 2, w: 2, label: 'PORTFOLIO VALUE', value: '=' + at(O.usd, R.grand) + '', fmt: usd0,
       note: '=IFERROR("RD$"&TEXT(' + at(O.usd, R.grand) + '*' + RATE + ',"#,##0")&" · ' +
         // v1.1.166 (requested): the savings beside it, never in the figure — it is what the returns are measured on
         (saved.length ? 'US$"&TEXT(' + at(O.usd, R.savTotal) + ',"#,##0")&" w/ savings' : 'DOP-equivalent') + '","")' },
-    { c: 4, w: 2, label: 'TODAY', value: h.positions.length ? '=IFERROR(' + dayUsd + ',"")' : '—', fmt: '"▲ US$"#,##0;"▼ US$"#,##0;"US$"0',
+    { c: 4, w: 2, label: sessionLabel(hasStocks, 'TODAY', 'LAST SESSION', 'DAY CHANGE'), value: h.positions.length ? '=IFERROR(' + dayUsd + ',"")' : '—', fmt: '"▲ US$"#,##0;"▼ US$"#,##0;"US$"0',
       note: h.positions.length ? '=IFERROR(TEXT(' + dayUsd + '/(' + at(HC.value, R.posTotal) + '-' + dayUsd + '),"+0.00%;-0.00%")&" on positions","")' : 'No positions' },
     { c: HC.qty, w: 2, label: 'INVESTED (COST)', value: '=' + at(HC.cost, R.posTotal), fmt: usd0, note: 'positions + cash, from the ledger' },
     { c: HC.value, w: 2, label: 'UNREALIZED P/L', value: '=' + at(HC.pl, R.posTotal), fmt: '"▲ US$"#,##0;"▼ US$"#,##0',
@@ -939,7 +966,7 @@ function buildHoldingsSheet(h, prices) {
       note: (sales ? plural(sales) : 'no sales') + (early ? ' · ' + early + ' with no known cost' : '') });
     kpis.push({ c: 15, w: 2, label: 'CASH', value: nCash ? '=SUM(' + at(HC.value, R.cashFirst) + ':' + at(HC.value, R.posTotal - 1) + ')' : 0, fmt: usd0,
       note: nCash ? h.cash.map(c => c.account + ' US$' + Math.round(c.amount).toLocaleString('en-US')).join(' · ') : 'no cash in the ledger' });
-    kpis.push({ c: 26, w: 2, label: 'TODAY\'S MOVERS', value: h.positions.length ? '=IFERROR(' + pick('MAX') + ',"—")' : '—', fmt: '@',
+    kpis.push({ c: 26, w: 2, label: sessionLabel(hasStocks, 'TODAY\'S MOVERS', 'MOVERS', 'MOVERS'), value: h.positions.length ? '=IFERROR(' + pick('MAX') + ',"—")' : '—', fmt: '@',
       note: h.positions.length ? '=IFERROR("worst: "&' + pick('MIN') + ',"")' : '' });
     kpis.push({ c: 28, w: 2, label: 'WHERE IT IS', value: late('whereValue', '—'), fmt: '@', note: late('whereNote', 'by account, after the refresh') });
   }
@@ -1074,11 +1101,21 @@ function buildHoldingsSheet(h, prices) {
       } else status.setValue(shortDay(v.day));
       sheet.getRange(r, O.usd).setFormula(v.currency === 'DOP' ? '=IFERROR(' + at(O.value, r) + '/' + RATE + ',"")' : '=' + at(O.value, r)).setNumberFormat('"US$"#,##0');
     });
-    const both = sheet.getRange(R.savTotal, O.acct, 1, O.acctN);
-    (O.acctN > 1 ? both.merge() : both).setValue('INVESTED + SAVINGS');
-    sheet.getRange(R.savTotal, O.value).setFormula('=IFERROR(' + at(O.usd, R.savTotal) + '*' + RATE + ',"")').setNumberFormat('"RD$"#,##0');
-    sheet.getRange(R.savTotal, O.usd).setFormula('=' + at(O.usd, R.grand) + '+SUM(' + at(O.usd, R.savFirst) + ':' + at(O.usd, R.savTotal - 1) + ')').setNumberFormat('"US$"#,##0');
-    totalRow(R.savTotal, O.c1, O.c2 - O.c1 + 1);
+    // v1.1.170 (reported: INVESTED + SAVINGS read as the table's own total): the table closes with its total, and the sum with
+    // the investments goes apart, past an empty row
+    const line = (row, text, usdFormula) => {
+      const name = sheet.getRange(row, O.acct, 1, O.acctN);
+      (O.acctN > 1 ? name.merge() : name).setValue(text);
+      sheet.getRange(row, O.value).setFormula('=IFERROR(' + at(O.usd, row) + '*' + RATE + ',"")').setNumberFormat('"RD$"#,##0');
+      sheet.getRange(row, O.usd).setFormula(usdFormula).setNumberFormat('"US$"#,##0');
+      totalRow(row, O.c1, O.c2 - O.c1 + 1);
+    };
+    line(R.savSum, 'TOTAL SAVINGS', '=SUM(' + at(O.usd, R.savFirst) + ':' + at(O.usd, R.savSum - 1) + ')');
+    line(R.savTotal, 'INVESTED + SAVINGS', '=' + at(O.usd, R.grand) + '+' + at(O.usd, R.savSum));
+    // v1.1.171 (requested): the total of everything, in the title band's colors — not one more table's total. The row keeps its
+    // height: at 2K / 4K it can share it with a position
+    sheet.getRange(R.savTotal, O.c1, 1, O.c2 - O.c1 + 1).setBackground(HOLDINGS_TEAL).setFontColor('#FFFFFF').setFontSize(11)
+      .setBorder(false, null, null, null, null, null);
   }
 
   // ---- the conditional looks: P/L and day colours, the price's sign
@@ -1250,9 +1287,9 @@ function runInvestmentsStep(range, opts) {
   if (ibkr) timeLap('IBKR report');
   const saved = saveInvestmentEvents(capture.events.concat(deposits, ibkr ? ibkr.events : [], fundEvents, balances));
   if (savedBalances.length) PropertiesService.getScriptProperties().deleteProperty(SAVINGS_BALANCES_PROPERTY);
-  if (capture.threads.length) markEmailsAsProcessed(capture.threads, capture.failedThreadIds);
+  if (capture.threads.length) markEmailsAsProcessed(capture.threads, capture.failedThreadIds, { queries: capture.queries });
   noteStatements(funds.statements, []);   // v1.1.167
-  if (funds.threads.length) markEmailsAsProcessed(funds.threads, funds.failedThreadIds);   // v1.1.108
+  if (funds.threads.length) markEmailsAsProcessed(funds.threads, funds.failedThreadIds, { queries: funds.queries });   // v1.1.108
   timeLap('ledger save');
   let ibkrWarnings = [];
   if (ibkr) {
@@ -1308,6 +1345,9 @@ function refreshHoldings(timeLap) {
   priceOpts.seen = {};
   Object.keys(seenWithDay).forEach(k => { priceOpts.seen[k] = { day: seenWithDay[k].day, price: prevPrices[k] }; });
   h.usdRate = usdRate;   // v1.1.115: the fallback of RATE_USD in its formulas
+  // v1.1.173: from the start in the order of the last prices known, so the rows are rarely written again by weight
+  const about = h.positions.map(p => (fetched[p.ticker] > 0 ? fetched[p.ticker] : prevPrices[p.account + '|' + p.ticker] || p.lastPrice) * p.qty);
+  h.positions = positionOrderByValue(about).map(i => h.positions[i]);
   const built = buildHoldingsSheet(h, priceOpts);
   timeLap('holdings table');
   // v1.1.32: read what GOOGLEFINANCE computed, record today's values, then the Performance block
@@ -1355,7 +1395,7 @@ function refreshHoldings(timeLap) {
     recordUnrecognized(notices.missing, notices.matchedIds, new Date());
     h.unmatchedDeposits = notices.missing.length;
     const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
-    if (sheet) styleUnrecognizedSheet(sheet);
+    if (sheet) styleUnrecognizedIfChanged(sheet);   // v1.1.173
   }
   timeLap('deposit notices');
   return h;
@@ -1465,7 +1505,7 @@ function refreshInvestmentsNow() {
       if (r.unrecognized.length || r.readIds.length) {
         recordUnrecognized(r.unrecognized, r.readIds, new Date());
         const unrecognized = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
-        if (unrecognized) styleUnrecognizedSheet(unrecognized);
+        if (unrecognized) styleUnrecognizedIfChanged(unrecognized);   // v1.1.173
       }
       formatDataSheets();
       ensureSheetOrder();
@@ -1952,7 +1992,7 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
   const heads = ['Account', 'Since', 'Start', 'Net deposits', 'Now  ·  gain', 'Return  ·  annual.'];
   sheet.getRange(startRow + 1, c1, 1, width).setValues([heads]).setFontWeight('bold').setFontSize(8).setFontColor(T.muted)
     .setBackground(T.soft).setBorder(null, null, true, null, null, null, T.line, border.SOLID);
-  sheet.getRange(startRow + 1, c1 + 2, 1, width - 2).setHorizontalAlignment('right');
+  sheet.getRange(startRow + 1, c1 + 1, 1, width - 1).setHorizontalAlignment('right');   // v1.1.169: Since too, over its dates
   const dayDate = k => { const p = String(k).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2], 12); };
   const n0 = v => Math.round(v).toLocaleString('en-US');
   const pct = v => (v >= 0 ? '▲ ' : '▼ ') + Math.abs(v * 100).toFixed(1) + '%';
@@ -2307,7 +2347,7 @@ function styleInvestmentSheets() {
     .forEach(([name, style]) => {
       const sheet = ss.getSheetByName(name);
       if (!sheet) return;
-      try { style(sheet); } catch (error) { Logger.log('Could not style ' + name + ': ' + error); }
+      try { styleIfChanged(sheet, style); } catch (error) { Logger.log('Could not style ' + name + ': ' + error); }
     });
 }
 

@@ -153,6 +153,7 @@ function evaluator(ss, today, sheetName) {
       if (fn === 'TODAY') return serial(today ? today() : new Date());
       if (fn === 'MONTH') { const d = new Date(Date.UTC(1899, 11, 30) + a[0] * 86400000); return d.getUTCMonth() + 1; }
       if (fn === 'MATCH') { const k = a[1].list.findIndex(x => String(x).toUpperCase() === String(a[0]).toUpperCase()); return k === -1 ? ERR : k + 1; }
+      if (fn === 'ROUND') return a.some(isErr) ? ERR : Math.round(a[0] * 10 ** a[1]) / 10 ** a[1];   // v1.1.169
       if (fn === 'MIN') return Math.min.apply(null, a);
       if (fn === 'EOMONTH') { const d = new Date(Date.UTC(1899, 11, 30) + a[0] * 86400000); return serial(new Date(d.getUTCFullYear(), d.getUTCMonth() + a[1] + 1, 0)); }
       if (fn === 'DAY') { const d = new Date(Date.UTC(1899, 11, 30) + a[0] * 86400000); return d.getUTCDate(); }   // v1.1.116

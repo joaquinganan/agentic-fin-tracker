@@ -144,10 +144,11 @@ function fundStatementNotes(message, events) {
 
 /** The pension and fund statement emails in a date range → like captureBrokerEmails' result. */
 function captureFundStatements(range, skipIds, accounts) {
-  const out = { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [], statements: [] };
+  const out = { events: [], parsed: 0, skipped: 0, unparsed: 0, queries: [], threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [], statements: [] };
   Object.keys(FUND_STATEMENT_PATTERNS).forEach(name => {
     const p = FUND_STATEMENT_PATTERNS[name];
     const query = p.searchQuery + ' after:' + toEpochSeconds(range.start) + ' before:' + toEpochSeconds(range.endExclusive);
+    out.queries.push(query);   // v1.1.173: to mark only the threads not marked yet
     gmailSearchAll(query, MAX_THREADS_PER_RUN).threads.forEach(thread => {
       thread.getMessages().forEach(message => {
         if (String(message.getFrom()).toLowerCase().indexOf(p.sender) === -1) return;

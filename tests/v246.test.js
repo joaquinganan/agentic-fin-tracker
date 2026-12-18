@@ -9,8 +9,8 @@ const { evaluator } = require('./dashboard_eval');
 //  1. the pace was linear (the month so far ÷ days × days in the month): a rent paid on day 2 counted as if paid every
 //     day — "pace RD$90K" while the daily email said RD$70K. Now the daily email's: fixed costs once (and a usual
 //     month's not paid yet), only the rest extrapolated (L3; N3 the usual fixed costs without the month running);
-//  2. the month running was compared with whole months ("Groceries ▼63%" with the month 45% gone): a variable category
-//     against its usual month × the month gone, a fixed one against its whole usual month, the TOTAL by its pace; the
+//  2. the month running was compared with whole months ("Groceries ▼63%" with the month 45% gone); since v1.1.169 "vs. usual"
+//     shows only what is past the whole usual month (tests/v269); the
 //     month table says "In progress" and compares by the pace with the other months' average (M3);
 //  3. the chart's labels overlapped ("RD$101,250RD$104,800"): in thousands;
 //  4. "gross 3,400" without a currency;
@@ -48,15 +48,11 @@ test('the pace counts fixed costs once and extrapolates the rest (as the daily e
   assert.ok(!spentNote.includes('/DAY(TODAY())*DAY(EOMONTH'), 'no linear pace left');
 });
 
-test('while the month runs, a variable category against its usual month by this day; a fixed one, the whole month', () => {
+test('while the month runs, nothing in "vs. usual" under the whole usual month (v1.1.169, on purpose: it was by this day)', () => {
   const { ev, rowOf } = build();
   const groceries = rowOf(v => /Groceries$/.test(v)), rent = rowOf(v => /Rent & housing$/.test(v)), total = rowOf(v => v === 'TOTAL spent');
-  const usualGroceries = 10000;   // M: the other months with spending (v1.1.147: December left out)
-  assert.equal(Math.round(ev.cellValue(groceries, 6) * 1000), Math.round((4000 / (usualGroceries * 14 / 31) - 1) * 1000),
-    'Groceries against its usual month by this day (it said ▼53% against the whole month)');
-  assert.equal(ev.cellValue(rent, 6), 0, 'the rent, paid: = its usual month');
-  const usualTotal = 30000;   // v1.1.147: December left out
-  assert.equal(Math.round(ev.cellValue(total, 6) * 1000), Math.round(((20000 + 4000 / 14 * 31) / usualTotal - 1) * 1000), 'the TOTAL by its pace');
+  assert.equal(ev.cellValue(groceries, 13), 10000, 'M: the other months with spending (v1.1.147: December left out)');
+  assert.deepEqual([groceries, rent, total].map(r => ev.cellValue(r, 6)), ['', '', ''], '4,000 of 10,000; the rent, its usual; 24,000 of 30,000');
 });
 
 test('the month table: December "In progress", compared by its pace with the other months\' average', () => {
@@ -66,7 +62,7 @@ test('the month table: December "In progress", compared by its pace with the oth
   const col = [...dash.cells.entries()].find(([k, v]) => typeof v === 'string' && v.includes('12=MONTH(TODAY())),"In progress"'))[0].split(',')[1];
   assert.equal(ev.cellValue(dec, +col), 'In progress');
   assert.equal(ev.cellValue(3, 13), 30000, 'M3: September–November, December left out');
-  assert.equal(Math.round(ev.cellValue(dec, +col + 3) * 1000), Math.round(((20000 + 4000 / 14 * 31) / 30000 - 1) * 1000));
+  assert.equal(ev.cellValue(dec, +col + 3), Math.round(((20000 + 4000 / 14 * 31) / 30000 - 1) * 100) / 100);   // v1.1.169: rounded
   const nov = dec - 1;
   assert.equal(ev.cellValue(nov, +col), 'Logged');
   assert.equal(ev.cellValue(nov, +col + 3), 0, 'November = the average of the complete months');

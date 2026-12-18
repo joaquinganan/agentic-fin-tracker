@@ -1441,10 +1441,12 @@ function markEmailsAsProcessed(threads, failedThreadIds, opts) {
   // runs; over a year-long range that was minutes of Gmail calls (reported: a run killed right after "Parsed 1
   // transactions"). Gmail lists the ones still unread or without the label; only those are marked.
   let alreadyMarked = 0;
-  if (opts.query && done.length) {
+  const queries = opts.queries || (opts.query ? [opts.query] : []);   // v1.1.173: several (one per broker, per fund)
+  if (queries.length && done.length) {
     try {
-      const pending = new Set(gmailSearchAll(opts.query + ' {is:unread -label:' + PROCESSED_LABEL + '}', MAX_THREADS_PER_RUN)
-        .threads.map(t => t.getId()));
+      const pending = new Set();
+      queries.forEach(q => gmailSearchAll(q + ' {is:unread -label:' + PROCESSED_LABEL + '}', MAX_THREADS_PER_RUN)
+        .threads.forEach(t => pending.add(t.getId())));
       const before = done.length;
       done = done.filter(t => pending.has(t.getId()));
       alreadyMarked = before - done.length;

@@ -101,6 +101,8 @@ que esas líneas no aparezcan: los correos ya leídos se saltan, así que cada v
   al mes); lo que queda; y lo que falta por revisar.
 - **Where the money went:** cada categoría con su barra contra un **mes usual** tuyo: lo gastado en ella en los
   otros meses del año, entre todos esos meses (un viaje al año pesa poco cada mes, y el mes en que ocurre sale en rojo).
+  **vs. usual** (v1.1.169): en el mes en curso muestra, en rojo, solo lo que ya pasó de tu mes usual completo; vacío si no te has
+  pasado. En un mes cerrado, ▲ si gastaste más de lo usual y ▼ si gastaste menos.
 - **Your cards:** qué necesita cada tarjeta ahora (un mínimo, un tope, una promoción de hoy). **By bank** y **Not spending**:
   gasto por banco, y lo que no es gasto (pagos de tarjeta, movimientos entre tus cuentas, inversiones).
 - **Month by month:** el gráfico del año. En FHD su tabla está plegada, y en ambos tamaños también las líneas de ingresos y
@@ -314,7 +316,8 @@ rendimiento del año, registra también el saldo al inicio del año.
 
 Desde v1.1.165, Holdings muestra tus cuentas de ahorro en un bloque aparte, **Savings**, debajo del total invertido: el saldo, la
 fecha del estado, su valor en US$ y si está por debajo del mínimo que quieres mantener. No cuentan en *TOTAL INVESTED*, Return ni
-Performance, porque es dinero que entra y sale.
+Performance, porque es dinero que entra y sale. La tabla cierra con *TOTAL SAVINGS*; aparte, debajo, *INVESTED + SAVINGS* suma las
+inversiones y los ahorros.
 
 - **BDI (Cuenta Digital, en pesos y en dólares)** se lee sola desde su estado mensual en PDF, con la cédula del Setup Wizard.
 - **De otro banco:** **➕ Add Balance or Deposit**, con *Kind* = **Savings**.
@@ -325,6 +328,9 @@ Performance, porque es dinero que entra y sale.
 
 - **Positions:** cada acción con su precio actual (acciones y ETFs desde Google Finance; cripto desde Coinbase), valor,
   ganancia no realizada y peso.
+- **TODAY** (v1.1.168): el cambio del día de tus posiciones. Antes de que abra el mercado, en fines de semana y en feriados dice
+  **LAST SESSION** con su fecha, porque la cifra es la de la última sesión; cambia sola a TODAY con la primera operación del día.
+  Las criptomonedas cuentan desde las 12:00 AM.
 - **Accounts:** cada cuenta en RD$ y en US$: los brókers con sus posiciones y su efectivo, y los fondos y la pensión con su último
   estado. El total es la suma de todas.
 - **Performance:** la ganancia de cada cuenta es *valor actual − valor inicial − dinero que metiste*. Las compras no

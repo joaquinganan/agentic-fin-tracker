@@ -1416,16 +1416,17 @@ test('column widths: a sheet whose styling resets the widths on every run gets t
   const mock = makeServices();
   const h = load({ services: mock.services });
   const sheet = mock.ss.insertSheet('Investment Ledger');
-  const style = () => [95, 150, 95].forEach((w, i) => sheet.setColumnWidth(i + 1, w));   // as styleLedgerSheet does
+  // as styleLedgerSheet does; v1.1.173 (on purpose): through styleIfChanged — only a sheet styled by the run gets its widths back
+  const style = () => h.ctx.styleIfChanged(sheet, () => [95, 150, 95].forEach((w, i) => sheet.setColumnWidth(i + 1, w)), { force: true });
   sheet.getRange(1, 1, 2, 3).setValues([['Date', 'Account', 'Type'], ['2026-11-03 12:00:00 a long date text', 'IBKR', 'Buy']]);
   style();
-  h.ctx.autoFitColumns(sheet);
+  h.ctx.autoFitDataSheets();
   assert.equal(sheet.autoResizeCalls, 1);
   const fitted = [1, 2, 3].map(c => sheet.getColumnWidth(c));
   assert.ok(fitted[0] > 95, 'the long first column grew');
   style();                                        // the next run styles the sheet again
   const calls = spyColumns(sheet);
-  h.ctx.autoFitColumns(sheet);
+  h.ctx.autoFitDataSheets();
   assert.equal(sheet.autoResizeCalls, 1, 'no fit-to-content');
   assert.deepEqual(calls, { width: 0, hidden: 0 }, 'nothing read');
   assert.deepEqual([1, 2, 3].map(c => sheet.getColumnWidth(c)), fitted, 'the fitted widths back');

@@ -113,8 +113,9 @@ test('recategorize repairs a mis-typed row and keeps Raw_ notes (C3, C5, M7)', (
 
 // ---------- Dashboard (v1.1.21 layout)
 const SHEETS_FUNCTIONS = new Set(['IF', 'IFERROR', 'INDEX', 'MATCH', 'MONTH', 'TODAY', 'DAY', 'EOMONTH', 'OR', 'COUNTIFS', 'DATE', 'EDATE', 'SUMIFS',
-  'SUM', 'SUMPRODUCT', 'AVERAGEIF', 'TEXT', 'UPPER', 'SPARKLINE', 'MAX', 'MIN', 'GOOGLEFINANCE', 'COLUMN', 'ROW', 'LEFT',
+  'SUM', 'SUMPRODUCT', 'ROUND', 'AVERAGEIF', 'TEXT', 'UPPER', 'SPARKLINE', 'MAX', 'MIN', 'GOOGLEFINANCE', 'COLUMN', 'ROW', 'LEFT',
   'ABS',   // v1.1.70: the "Not spending" block shows amounts as positive
+  'ISNUMBER',   // v1.1.169
   'AND', 'YEAR',   // v1.1.95: the Year helper (E3)
   'SUMIF', 'COUNTIF',   // v1.1.146: the usual months without the current one (hidden row 3) — "Current year" follows the calendar
   'COUNTIF', 'SORT', 'NA', 'HYPERLINK']);   // v1.1.116: emails to read, banks largest first, the chart's gaps, the Year tab
@@ -209,7 +210,7 @@ test('Dashboard: every formula passes the lint; KPIs and tables point at the rig
   // one chart, the conditional-format rules, the LAFISE reference
   assert.equal(dash.charts.length, 1);
   assert.equal(dash.charts[0].cfg.type, 'COLUMN');
-  assert.equal(dash.cfRules.length, 11);   // v1.1.146: + "In progress"; v1.1.116: the year grid's two rules moved to the Year tab   // v1.1.109: the tints of "Which card for what" moved to the Cards sheet; v1.1.111: + vs. avg ▲▼, categories with nothing; v1.1.113: + a card's ⚠
+  assert.equal(dash.cfRules.length, 12);   // v1.1.169: + red past the usual month; v1.1.146: + "In progress"; v1.1.116: the year grid's two rules moved to the Year tab   // v1.1.109: the tints of "Which card for what" moved to the Cards sheet; v1.1.111: + vs. avg ▲▼, categories with nothing; v1.1.113: + a card's ⚠
   const all = [...dash.cells.values()];
   // "Which card for what": with no card set up, the three programs side by side (v1.1.22; v1.1.105: built from CARD_PROGRAMS)
   const mx = h.plain(h.ctx.cardMatrix(null)), row = name => mx.rows.find(r => r.kind === name);
@@ -276,7 +277,7 @@ test('Dashboard: first build migrates the v1.1.20 inputs; later builds keep ever
   assert.equal(named('DASH_CARDS').getValues()[0][4], h.get('CARD_NOTES').LAFISE, 'old default upgraded on the named path too');
   assert.equal(Object.prototype.toString.call(named('RATE_UPDATED').getValue()), '[object Date]');
   assert.equal(dash.charts.length, 1, 'rebuilds never stack charts');
-  assert.equal(dash.cfRules.length, 11, 'rebuilds never stack rules');   // v1.1.116: −2 (to the Year tab); v1.1.146: +1 "In progress"
+  assert.equal(dash.cfRules.length, 12, 'rebuilds never stack rules');   // v1.1.169: +1, red past the usual month;   // v1.1.116: −2 (to the Year tab); v1.1.146: +1 "In progress"
   assert.equal(mock.ss.getSheetByName('Year').cfRules.length, 2);   // v1.1.111: + 3; v1.1.113: + 1   // v1.1.109: the 3 tints of "Which card for what" are on Cards
   assert.equal(mock.ss.getSheetByName('Cards').cfRules.length, 3);
 });

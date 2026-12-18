@@ -133,6 +133,7 @@ function activePromotions(promotions, dayKey, cards) {
 
 /** Whether a promotion covers a purchase: its merchant keyword in the merchant, or its category. */
 function promoCovers(promo, item) {
+  if (isCashWithdrawal(item)) return false;   // v1.1.169
   const text = normalizeKeyword(item.merchant);
   return promo.merchants.some(m => keywordMatches(text, m)) || promo.categories.indexOf(item.category) !== -1;
 }

@@ -2,6 +2,56 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.173 (Dec 18, 2026) — the 6 AM run makes fewer calls
+- **Reported (execution log):** the run of 6:57 AM took 299 s of the 360 Apps Script allows, with nothing new to save. A run the
+  afternoon before did the same steps two to ten times faster (Holdings' table 7 s instead of 48 s, styles 22 s instead of 58 s): Sheets is
+  slower in the morning, so what can be cut is the number of calls.
+- **Styles:** every data sheet was styled on every run. Now only the ones whose size, rows, category colors or version changed; the log
+  names them ("🎨 Styled: …"). 🔁 Recategorize Saved Transactions still styles all of them, for a look changed by hand. The fitted widths are
+  put back only where the run's styling had reset them.
+- **Holdings' table:** four writes instead of some 16 per position, and it starts in the order of the last known prices, so it is rarely
+  written a second time "by weight".
+- **Broker and fund emails** already marked as processed were marked again on every run (4–18 s); now only the pending ones, as the banks'.
+- No figure changes. Tests: `tests/v273.test.js`; a widths test of `tests/v180` styles through the new function.
+
+### v1.1.172 (Dec 18, 2026) — the log times the Dashboard's parts and the data sheets; Cards no longer searched for groups
+- **Seen in the log of a Refresh Investments:** 39 s between "deposit notices" and "sheet order" with no line. What runs there is the
+  format of every data sheet; it now logs its two parts, "⏱ data sheets › styles" and "⏱ data sheets › column widths". Only the
+  measure: that part is not faster yet. Building the Dashboard logs its parts too ("⏱ Dashboard › …").
+- **Found in the Dashboard's log:** "Cards › groups (56 calls): 9 s". A build records where it folds rows, so the next one removes
+  those without searching (v1.1.134); Cards folds nothing, recorded nothing, and was searched whole every time. "None" is now
+  recorded too: one last search, then none.
+- Tests: `tests/v272.test.js`.
+
+### v1.1.171 (Dec 18, 2026) — Holdings: INVESTED + SAVINGS stands out
+- **Requested (screenshot):** it looked like one more table's total. It is the total of everything: now white on the teal of the title
+  band, a size larger. Same row height, since at 2K / 4K it can share its row with a position.
+- Tests: `tests/v271.test.js`.
+
+### v1.1.170 (Dec 18, 2026) — Holdings: Savings closes with its own total
+- **Reported (screenshot):** INVESTED + SAVINGS, right under the savings accounts, read as that table's total. The table now ends in
+  TOTAL SAVINGS, and INVESTED + SAVINGS goes apart, an empty row below. The figures don't change.
+- Tests: `tests/v270.test.js`; `tests/v265` follows the rows.
+
+### v1.1.169 (Dec 18, 2026) — "vs. usual" says what is past the usual month; cash earns no miles
+- **Asked:** shouldn't "vs. usual" show only what is spent past the usual? While the month ran, it compared with a usual month by that
+  day (v1.1.146), so a category read "▲ 30%" in red beside a bar still under its usual month. Now, in the month running, a
+  category, a group and the TOTAL show only what is past their whole usual month, always in red, and nothing under it. A past
+  month keeps ▲ and ▼. The early warning stays in SPENT's pace and in the month table's "vs. average".
+- **Found reviewing the Dashboard:** "Your cards" counted a cash withdrawal (Código Cash) as a purchase with the card, with its miles. A
+  withdrawal now earns no miles or cashback, counts toward no minimum, cap or promotion, and gives no tip or missed cashback.
+- **Titles over their figures:** the month table's (wide, the table now fills its panel) and "Since" in Holdings' Performance. A change that
+  rounds to 0% has no arrow.
+- Tests: `tests/v269.test.js`; `tests/v211`, `v246`, `v247` and `integration` follow the new rule.
+
+### v1.1.168 (Dec 18, 2026) — Holdings: TODAY only when it is today's
+- **Reported (screenshot, before the market opened):** TODAY showed the day before's change. GOOGLEFINANCE's `changepct` is the last
+  session's until the next one starts: every morning, weekend and holiday the figure was right and its title wrong.
+- **Fix:** the titles of TODAY and TODAY'S MOVERS follow the day of the last trade (`tradetime`) of the largest stock: "LAST SESSION ·
+  DEC 17" and "MOVERS · DEC 17" until the market trades today. They are formulas, so they turn by themselves. With no date from
+  Google, "DAY CHANGE". Crypto's change is still since 12:00 AM. The figures, Portfolio History and the emails don't change.
+- Tests: `tests/v268.test.js`; `tests/v134`, `v210` and `v224` follow the titles, now formulas.
+
 ### v1.1.167 (Dec 17, 2026) — the daily email says when a statement arrives, and when one doesn't
 - **Requested:** a statement was read silently: it only showed through its cashback, or three days before a payment.
 - **Statements received**, in the next daily email: each card, account, fund or pension whose statement was read since the last summary

@@ -72,8 +72,9 @@ test('Holdings: the Dashboard look — title band, KPI cards, sections, chips, t
   h.ctx.refreshHoldings();
   const sheet = mock.ss.getSheetByName('Holdings');
   const values = [...sheet.cells.values()].map(String);
-  for (const v of ['📈  Holdings', 'PORTFOLIO VALUE', 'TODAY', 'UNREALIZED P/L', 'RETURN SINCE START', '🏦  Accounts',
+  for (const v of ['📈  Holdings', 'PORTFOLIO VALUE', 'UNREALIZED P/L', 'RETURN SINCE START', '🏦  Accounts',
                    'TOTAL INVESTED', '📐  Performance', 'All accounts', 'Where it is']) assert.ok(values.includes(v), v);
+  assert.ok(values.some(v => v.includes('"TODAY"')), 'TODAY: a formula since v1.1.168 (on purpose)');
   assert.ok(values.some(v => v.indexOf('📊  Positions') === 0), 'Positions (v1.1.110: its title says what is folded)');
   assert.ok(sheet.styles.some(s => s.m === 'setBackground' && s.v === '#0F5257' && s.rect.r1 === 1 && s.rect.r2 === 2), 'teal title band (v1.1.117)');
   assert.ok(sheet.merges.length >= 6, 'title, subtitle and KPI cards are merged');

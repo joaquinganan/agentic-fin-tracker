@@ -96,6 +96,12 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v218.test.js` | v1.1.118: the Dashboard builds over a Year tab left by a stopped run; no freeze cuts a merged cell (the mock refuses it, as Sheets does). |
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
 | `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
+| `v273.test.js` | v1.1.173: fewer calls in the 6 AM run: only changed sheets are styled, Holdings' table in four writes and in order from the start, broker and fund emails marked once. |
+| `v272.test.js` | v1.1.172: formatting the data sheets logs the time of its two parts, the Dashboard's build its own; a sheet with no folded groups is searched for them once. |
+| `v271.test.js` | v1.1.171: INVESTED + SAVINGS in the title band's colors, only its own cells; the tables' totals as they were. |
+| `v270.test.js` | v1.1.170: Savings ends in TOTAL SAVINGS; INVESTED + SAVINGS apart, an empty row below. |
+| `v269.test.js` | v1.1.169: "vs. usual" only past the whole usual month while it runs; cash withdrawals earn nothing on a card; titles over their figures. |
+| `v268.test.js` | v1.1.168: Holdings' TODAY and movers cards say LAST SESSION and its date until the market trades today. |
 | `v267.test.js` | v1.1.167: the daily email says which statements arrived and, once, the one that didn't. |
 | `v266.test.js` | v1.1.166: the total with savings in the note of PORTFOLIO VALUE, its figure unchanged. |
 | `v265.test.js` | v1.1.165: savings accounts in Holdings, apart from every investment figure: BDI's statements, the minimum, Start here. |

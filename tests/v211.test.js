@@ -39,8 +39,8 @@ test('categories: the amount in D from the Year tab, the share in E, "vs. usual"
   const head = find(dash, v => v === 'vs. usual')[0], r = head.r + 2;
   assert.equal(head.c, 6);
   assert.match(String(dash.getRange(r, 4).getValue()), /^=INDEX\(Year!\$C\$\d+:\$N\$\d+,1,\$C\$3\)$/);
-  // v1.1.146 (on purpose): a fixed category (Rent & housing) against its whole usual month; the others by the month gone (tests/v246)
-  assert.equal(dash.getRange(r, 6).getValue(), '=IF(OR(D' + r + '=0,M' + r + '=0),"",IFERROR(D' + r + '/M' + r + '-1,""))');
+  // v1.1.169 (on purpose): in the month running, only what is past the whole usual month (tests/v269)
+  assert.equal(dash.getRange(r, 6).getValue(), '=IF(OR(D' + r + '=0,M' + r + '=0),"",IF(AND(TEXT($D$3,"yyyymm")=TEXT(TODAY(),"yyyymm"),ROUND(D' + r + '/M' + r + '-1,2)<=0),"",ROUND(D' + r + '/M' + r + '-1,2)))');
   // v1.1.147 (on purpose): the average of the OTHER months with spending (the month on show left out; tests/v247)
   assert.match(String(dash.getRange(r, 13).getValue()), /^=IFERROR\(\(SUMIF\(Year!\$C\$\d+:\$N\$\d+,">0"\)-MAX\(0,INDEX\(Year!\$C\$\d+:\$N\$\d+,1,\$C\$3\)\)\)\//, 'the usual month, hidden in M');
   assert.ok(dash.hidden.includes(13));

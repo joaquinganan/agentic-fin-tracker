@@ -57,7 +57,7 @@ test('TODAY: the positions\' change of the day from the hidden changepct column;
   h.ctx.refreshHoldings();
   const sheet = mock.ss.getSheetByName('Holdings');
   // v1.1.117 (deliberate): the mock's cards — B:C · D:E · I:J · K:L · M:N · O:P; the market value in K
-  assert.equal(sheet.getRange(4, 4).getValue(), 'TODAY');
+  assert.match(String(sheet.getRange(4, 4).getValue()), /"TODAY"/);   // v1.1.168 (on purpose): TODAY only once the market has traded today
   assert.match(String(sheet.getRange(5, 4).getValue()), /^=IFERROR\(SUMPRODUCT\(K\d+:K\d+,IFERROR\(T\d+:T\d+\/\(1\+T\d+:T\d+\),0\)\),""\)$/);
   assert.equal(sheet.getRange(4, 13).getValue(), 'RETURN SINCE START');
   assert.match(String(sheet.getRange(6, 15).getValue()), /^fees US\$0\.00 · deposits RD\$0$/);   // v1.1.121: "deposits", whole numbers (on purpose)

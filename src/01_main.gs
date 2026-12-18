@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.167"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.173"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 const SHEET_NAME = "Financial Tracker";
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
@@ -1192,7 +1192,7 @@ function runGmailMonitorCore(search, config, opts) {
         unrecognizedOpen = recordUnrecognized(stats.unrecognized.concat(investments ? investments.unrecognized : []),
           stats.readIds.concat(investments ? investments.readIds : []), new Date());
         const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
-        if (sheet) styleUnrecognizedSheet(sheet);
+        if (sheet) styleUnrecognizedIfChanged(sheet);   // v1.1.173
       }],
       ["promotions", () => { Logger.log('Dashboard promotions: ' + refreshDashboardPromotions() + ' row(s)'); }],   // v1.1.104
       ["cards", () => { Logger.log('Dashboard cards: ' + refreshDashboardCards() + ' row(s)'); }],   // v1.1.109
@@ -1515,7 +1515,7 @@ function recategorizeAllTransactionsPrompt() {
   withRunLock(() => { // v1.1.19 (C2)
     try {
       SpreadsheetApp.getActiveSpreadsheet().toast("Recategorizing...", "📊 Financial Tracker", -1);
-      const changed = recategorizeAllTransactions(config.email);
+      const changed = recategorizeAllTransactions(config.email, { restyle: true });   // v1.1.173
       ensureSheetOrder();   // v1.1.38: this menu item didn't reorder tabs
       SpreadsheetApp.getActiveSpreadsheet().toast("Done.", "📊 Financial Tracker", 3);
       safeAlert("✅ Done — " + changed + " cell(s) updated.");   // v1.1.77: after the run lock is released
