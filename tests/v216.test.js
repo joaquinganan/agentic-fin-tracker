@@ -24,8 +24,8 @@ test('the Year tab: every category by month, its type, the subtotals; after Card
   h.ctx.buildOrRefreshDashboard();
   const year = mock.ss.getSheetByName('Year'), dash = mock.ss.getSheetByName('Dashboard');
   assert.ok(year);
-  assert.deepEqual([year.getRange(4, 2).getValue(), year.getRange(4, 3).getValue(), year.getRange(4, 15).getValue(), year.getRange(4, 16).getValue()],
-    ['Category', '=DATE($D$3,1,1)', 'Total', 'Type']);
+  assert.deepEqual([year.getRange(4, 2).getValue(), year.getRange(4, 3).getValue(), year.getRange(4, 15).getValue(), year.getRange(4, 16).getValue(), year.getRange(4, 17).getValue()],
+    ['Category', '=DATE($D$3,1,1)', 'Total', 'Usual month', 'Type']);   // v1.1.176: + Usual month
   assert.ok(find(year, v => v === 'Subtotal variable').length === 1 && find(year, v => v === '% of net income').length === 1);
   assert.deepEqual(find(dash, v => v === '=DATE($E$3,1,1)'), [], 'no year grid on the Dashboard');
   assert.equal(year.frozenRows, 4);

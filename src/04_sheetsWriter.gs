@@ -1806,24 +1806,26 @@ function buildYearSheet(ss, lines, netRef) {
   Y.lastCat = Y.first + n - 1; Y.transfers = Y.lastCat + 1; Y.total = Y.transfers + 1;
   Y.pct = Y.total + 1; Y.fixed = Y.pct + 1; Y.variable = Y.fixed + 1;
   ensureRowCapacity(sheet, Y.variable + 2);
+  ensureColumnCapacity(sheet, 24);
   const moneyFmt = '"RD$"#,##0;[Red]-"RD$"#,##0;"–"';
   const spend = `Transactions!$L:$L,"<>Card Payment",Transactions!$L:$L,"<>Cashback"`;
   const fxSum = criteria => [['DOP', null], ['USD', 'RATE_USD'], ['EUR', 'RATE_EUR'], ['COP', 'RATE_COP']]
     .map(([cur, r]) => `SUMIFS(Transactions!$D:$D,${criteria},Transactions!$E:$E,"${cur}")` + (r ? `*${r}` : '')).join('+');
   const monthCrit = L => `Transactions!$A:$A,">="&${L}$${Y.head},Transactions!$A:$A,"<"&EDATE(${L}$${Y.head},1)`;
 
-  sheet.getRange(1, 1, Y.variable + 1, 17).setFontFamily('Roboto').setFontSize(10).setVerticalAlignment('middle');
+  sheet.getRange(1, 1, Y.variable + 1, 24).setFontFamily('Roboto').setFontSize(10).setVerticalAlignment('middle');
   sheet.setColumnWidth(1, 14);
   sheet.setColumnWidth(2, 220);
   for (let c = 3; c <= 14; c++) sheet.setColumnWidth(c, 80);
   sheet.setColumnWidth(15, 100);
-  sheet.setColumnWidth(16, 70);
-  sheet.setColumnWidth(17, 14);
+  sheet.setColumnWidth(16, 100);
+  sheet.setColumnWidth(17, 70);
+  sheet.setColumnWidth(24, 14);   // the margin, past the hidden R:W
   // band, and the helpers the formulas and the highlight read (hidden row 3)
   sheet.setRowHeight(1, 40);
-  sheet.getRange(1, 1, 2, 17).setBackground(T.navy);
-  sheet.getRange(1, 2, 1, 15).merge().setValue('📅  Year at a glance').setFontSize(18).setFontWeight('bold').setFontColor('#FFFFFF');
-  sheet.getRange(2, 2, 1, 15).merge()
+  sheet.getRange(1, 1, 2, 24).setBackground(T.navy);
+  sheet.getRange(1, 2, 1, 16).merge().setValue('📅  Year at a glance').setFontSize(18).setFontWeight('bold').setFontColor('#FFFFFF');
+  sheet.getRange(2, 2, 1, 16).merge()
     .setFormula('="Every category by month  ·  " & $D$3 & "  ·  DOP-equivalent  ·  the Dashboard reads its numbers from here"')
     .setFontColor(T.band);
   sheet.getRange(3, 2).setValue('helpers (hidden row)');
@@ -1832,10 +1834,12 @@ function buildYearSheet(ss, lines, netRef) {
 
   sheet.getRange(Y.head, 2).setValue('Category');
   sheet.getRange(Y.head, 3, 1, 12).setFormulas([MONTHS12.map(m => `=DATE($D$3,${m + 1},1)`)]).setNumberFormat('mmm');
-  sheet.getRange(Y.head, 15, 1, 2).setValues([['Total', 'Type']]);
-  sheet.getRange(Y.head, 2, 1, 15).setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
+  sheet.getRange(Y.head, 15, 1, 3).setValues([['Total', 'Usual month', 'Type']]);
+  sheet.getRange(Y.head, 16).setNote('The average of the other months: all those of the year with spending, without the month chosen in the Dashboard. ' +
+    'With fewer than three, the last months of the year before complete them. The bars of the Dashboard compare with this number.');
+  sheet.getRange(Y.head, 2, 1, 16).setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
     .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
-  sheet.getRange(Y.head, 3, 1, 14).setHorizontalAlignment('center');
+  sheet.getRange(Y.head, 3, 1, 15).setHorizontalAlignment('center');
 
   // PLAIN category names — SUMIFS criteria. A group's row (its name in capitals) adds up the categories under it
   sheet.getRange(Y.first, 2, n, 1).setValues(lines.map(x => [x.category || x.group.toUpperCase()]));
@@ -1845,7 +1849,7 @@ function buildYearSheet(ss, lines, netRef) {
     return MONTHS12.map(m => '=' + fxSum(`Transactions!$F:$F,$B${row},${spend},` + monthCrit(colL(3 + m))));
   }));
   // the type of each category (Fixed / Variable): a group's row has none, so the subtotals count each category once
-  sheet.getRange(Y.first, 16, n, 1).setValues(lines.map(x => [x.category ? (isFixedCategory(x.category) ? 'Fixed' : 'Variable') : '']));
+  sheet.getRange(Y.first, 17, n, 1).setValues(lines.map(x => [x.category ? (isFixedCategory(x.category) ? 'Fixed' : 'Variable') : '']));
   const groupRows = lines.map((x, i) => x.category ? null : Y.first + i).filter(r => r);
   sheet.getRange(Y.transfers, 2).setValue('Transfers (uncategorized)');
   sheet.getRange(Y.transfers, 3, 1, 12).setFormulas([MONTHS12.map(m =>
@@ -1858,7 +1862,7 @@ function buildYearSheet(ss, lines, netRef) {
   sheet.getRange(Y.pct, 3, 1, 13).setFormulas([Array.from({ length: 13 }, (_, k) => k < 12
     ? `=IFERROR(${colL(3 + k)}${Y.total}/${netRef},0)`
     : `=IFERROR(AVERAGEIF(C${Y.pct}:N${Y.pct},">0"),0)`)]);
-  const flags = `$P$${Y.first}:$P$${Y.lastCat}`;
+  const flags = `$Q$${Y.first}:$Q$${Y.lastCat}`;
   sheet.getRange(Y.fixed, 2, 2, 1).setValues([['Subtotal fixed'], ['Subtotal variable']]);
   sheet.getRange(Y.fixed, 3, 2, 13).setFormulas(['Fixed', 'Variable'].map((kind, j) =>
     Array.from({ length: 13 }, (_, k) => k < 12
@@ -1889,6 +1893,13 @@ function buildYearSheet(ss, lines, netRef) {
     `=COUNTIF(${totals},">0")-IF($D$3=YEAR(TODAY()),IF(INDEX(${totals},1,MONTH(TODAY()))>0,1,0),0)`, `=$G$3+${withSpending('$G$3')}`]]);
   sheet.getRange(Y.first, 21, rowsN, 2).setFormulas(Array.from({ length: rowsN }, (_, i) => ['$E$3', '$G$3'].map(n =>
     '=' + ['T', 'S', 'R'].map((L, k) => `IF(${n}<=${2 - k},MAX(0,$${L}${Y.first + i}),0)`).join('+'))));
+  // v1.1.176 (asked: where to see each category's average): P, the usual month — it was only in the Dashboard's hidden
+  // column M, which now reads it from here: one number for the column, the bars and the cards
+  sheet.getRange(Y.first, 16, rowsN, 1).setFormulas(Array.from({ length: rowsN }, (_, i) => {
+    const r = Y.first + i, months = `$C$${r}:$N$${r}`;
+    return [r === Y.pct ? `=IFERROR($P$${Y.total}/${netRef},0)`
+      : `=IFERROR((SUMIF(${months},">0")-MAX(0,INDEX(${months},1,$C$3))+$U$${r})/$F$3,0)`];
+  }));
   // v1.1.175: W, each fixed category's usual cost not paid yet this month, over the three months before — exactly the daily
   // email's (computeDailySummary, pendingFixed). As one sum, a fixed cost above its usual hid another one still to pay
   const back = (r, k) => `IF(MONTH(TODAY())>${k},INDEX($C$${r}:$N$${r},1,MAX(1,MONTH(TODAY())-${k})),INDEX($R$${r}:$T$${r},1,MIN(3,MAX(1,3+MONTH(TODAY())-${k}))))`;
@@ -1898,18 +1909,18 @@ function buildYearSheet(ss, lines, netRef) {
   sheet.getRange(Y.fixed, 23).setFormula(`=SUM(W${Y.first}:W${Y.lastCat})`);
   sheet.hideColumns(beforeCol, 6);
   // the look
-  sheet.getRange(Y.first, 3, Y.variable - Y.first + 1, 13).setNumberFormat(moneyFmt).setFontSize(9);
-  sheet.getRange(Y.pct, 3, 1, 13).setNumberFormat('0.0%');
+  sheet.getRange(Y.first, 3, Y.variable - Y.first + 1, 14).setNumberFormat(moneyFmt).setFontSize(9);
+  sheet.getRange(Y.pct, 3, 1, 14).setNumberFormat('0.0%');
   sheet.getRange(Y.first, 2, n + 1, 1).setFontSize(9);
-  sheet.getRange(Y.first, 15, n + 1, 1).setFontWeight('bold');
-  sheet.getRange(Y.first, 16, n, 1).setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('center');
-  sheet.getRange(Y.first, 2, n + 1, 15).setBackgrounds(Array.from({ length: n + 1 }, (_, i) => new Array(15).fill(i % 2 ? T.stripe : '#FFFFFF')));
-  groupRows.forEach(r => sheet.getRange(r, 2, 1, 15).setFontWeight('bold').setBackground(T.soft)
+  sheet.getRange(Y.first, 15, n + 1, 2).setFontWeight('bold');
+  sheet.getRange(Y.first, 17, n, 1).setFontSize(8).setFontColor(T.muted).setHorizontalAlignment('center');
+  sheet.getRange(Y.first, 2, n + 1, 16).setBackgrounds(Array.from({ length: n + 1 }, (_, i) => new Array(16).fill(i % 2 ? T.stripe : '#FFFFFF')));
+  groupRows.forEach(r => sheet.getRange(r, 2, 1, 16).setFontWeight('bold').setBackground(T.soft)
     .setBorder(true, null, null, null, null, null, T.line, border.SOLID));
-  sheet.getRange(Y.transfers, 2, 1, 15).setFontStyle('italic');
-  sheet.getRange(Y.total, 2, 1, 15).setFontWeight('bold').setBackground(T.total)
+  sheet.getRange(Y.transfers, 2, 1, 16).setFontStyle('italic');
+  sheet.getRange(Y.total, 2, 1, 16).setFontWeight('bold').setBackground(T.total)
     .setBorder(true, null, null, null, null, null, T.accent, border.SOLID);
-  sheet.getRange(Y.pct, 2, 3, 15).setFontSize(8).setFontColor(T.muted);
+  sheet.getRange(Y.pct, 2, 3, 16).setFontSize(8).setFontColor(T.muted);
   const cf = () => SpreadsheetApp.newConditionalFormatRule();
   sheet.setConditionalFormatRules([
     cf().whenFormulaSatisfied('=COLUMN()-2=$C$3').setBackground(T.highlight).setBold(true)
@@ -1919,7 +1930,7 @@ function buildYearSheet(ss, lines, netRef) {
       .setRanges(groupRows.map(r => sheet.getRange(r + 1, 3, lines[r - Y.first].cats, 12))).build()
   ]);
   // v1.1.118 (reported: "you can't freeze columns which contain only part of a merged cell"): the band's title is merged
-  // B:P, so freezing A:B cut it and the whole Dashboard build stopped. The grid fits the width: only its rows are frozen.
+  // B:Q, so freezing A:B cut it and the whole Dashboard build stopped. The grid fits the width: only its rows are frozen.
   sheet.setFrozenRows(Y.head);
   sheet.setHiddenGridlines(true);
   sheet.setTabColor(TAB_COLORS[YEAR_SHEET]);
@@ -2114,7 +2125,7 @@ function buildOrRefreshDashboard() {
   // OTHER months with spending — the month on show (half of it, while it runs) lowered it
   // v1.1.163: over every other month with any spending, as the emails do — over the category's own months, a yearly trip was
   // "usual" every month, and the categories' usual months added up to more than the average month
-  const usualOf = r => `IFERROR((SUMIF(${yr(r)},">0")-MAX(0,INDEX(${yr(r)},1,${MONTH_NUM}))+Year!$U$${r})/Year!$F$3,0)`;
+  const usualOf = r => `Year!$P$${r}`;   // v1.1.176: computed and shown in the Year tab
 
   timeLap('Year tab');
   // ---- 7-10 KPI cards: B · C · D:F · H · I:K
@@ -2147,7 +2158,7 @@ function buildOrRefreshDashboard() {
       value: `=SPARKLINE({${fixedCell},${varCell}},{"charttype","bar";"max",MAX(${fixedCell}+${varCell},1);"color1","${T.navy}";"color2","${T.accent}"})`,
       note: `="Fixed RD$"&TEXT(${fixedCell},"#,##0")&" · "&TEXT(IFERROR(${fixedCell}/(${fixedCell}+${varCell}),0),"0%")&"   ·   Variable RD$"&` +
         `TEXT(${varCell},"#,##0")&" · "&TEXT(IFERROR(${varCell}/(${fixedCell}+${varCell}),0),"0%")`,
-      note2: `="Variable in a usual month: RD$"&TEXT(${usualOf(yr(Y.variable))},"#,##0")` });
+      note2: `="Variable in a usual month: RD$"&TEXT(${usualOf(Y.variable)},"#,##0")` });
     kpis.push({ c1: 22, c2: 24, label: 'INCOME & DEDUCTIONS', fmt: '@',
       value: `="gross "&${DASH_INCOME_PREFIX}&TEXT(CFG_MONTHLY_INCOME,"#,##0")&"  →  net RD$"&TEXT(${NET_DOP},"#,##0")`,   // v1.1.146: currencies
       note: `="ARS "&TEXT(D${R.income + 1},"#,##0")&" · AFP "&TEXT(D${R.income + 2},"#,##0")&" · "&IF(CFG_INCOME_CURRENCY="DOP","ISR","tax")&" "&` +
@@ -2309,7 +2320,7 @@ function buildOrRefreshDashboard() {
     .setFontWeight('bold').setFontColor(T.navy);
   sheet.getRange(R.fvText, 10, 1, 2).merge().setFormula(`="Variable RD$"&TEXT(${varCell},"#,##0")&"  ·  "&TEXT(IFERROR(${varCell}/(${fixedCell}+${varCell}),0),"0%")`)
     .setFontWeight('bold').setFontColor(T.accent).setHorizontalAlignment('right');
-  sheet.getRange(R.fvUsual, 8, 1, 4).merge().setFormula(`="Variable in a usual month: RD$"&TEXT(${usualOf(yr(Y.variable))},"#,##0")`)
+  sheet.getRange(R.fvUsual, 8, 1, 4).merge().setFormula(`="Variable in a usual month: RD$"&TEXT(${usualOf(Y.variable)},"#,##0")`)
     .setFontSize(8).setFontColor(T.muted);
   sheet.getRange(R.fvBar, 8, 3, 4).setBackground(T.panel);
   }

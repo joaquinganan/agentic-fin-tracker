@@ -108,7 +108,8 @@ que esas líneas no aparezcan: los correos ya leídos se saltan, así que cada v
 - **Month by month:** el gráfico del año. En FHD su tabla está plegada, y en ambos tamaños también las líneas de ingresos y
   deducciones: se abren con el **+** del margen izquierdo.
 
-Dos hojas lo completan: **Year**, el año entero por categoría y mes como mapa de color, y **Cards**, con tus tarjetas, sus
+Dos hojas lo completan: **Year**, el año entero por categoría y mes como mapa de color, con el
+promedio de cada categoría en **Usual month** (los demás meses, sin el elegido en el Dashboard), y **Cards**, con tus tarjetas, sus
 promociones del mes y **Which card for what** (qué tarjeta conviene para cada tipo de gasto).
 
 **Solo se escribe en las celdas amarillas:** el mes, el año y las tasas de cambio. Lo demás son fórmulas y se reconstruye.

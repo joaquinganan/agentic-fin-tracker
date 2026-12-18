@@ -178,14 +178,14 @@ test('Dashboard: every formula passes the lint; KPIs and tables point at the rig
   const lines = h.plain(h.ctx.dashboardLines(h.plain(h.ctx.getCategories()).concat(['Kids'])));
   assert.equal(lines.filter(x => x.category).length, h.plain(h.ctx.getCategories()).length + 1);
   assert.deepEqual(lines.slice(-3).map(x => x.category), ['Payments to people', 'Kids', 'Unclassified']);
-  // v1.1.116: from row 14, the amount in D read from the Year tab; the type is on the Year tab (column P)
+  // v1.1.116: from row 14, the amount in D read from the Year tab; the type is on the Year tab (column Q; v1.1.176, on purpose: P is the usual month)
   for (let i = 0; i < lines.length; i++) {
     const r = 14 + i;
     const g = Number(dash.getRange(r, 4).getValue().match(/^=INDEX\(Year!\$C\$(\d+):/)[1]);
     const label = lines[i].category || lines[i].group.toUpperCase();
     assert.equal(year.getRange(g, 2).getValue(), label, 'row ' + r);
     assert.ok(String(dash.getRange(r, 2).getValue()).endsWith(label));
-    assert.equal(year.getRange(g, 16).getValue(), lines[i].category ? (h.ctx.isFixedCategory(lines[i].category) ? 'Fixed' : 'Variable') : '',
+    assert.equal(year.getRange(g, 17).getValue(), lines[i].category ? (h.ctx.isFixedCategory(lines[i].category) ? 'Fixed' : 'Variable') : '',
       'a group row has no Type, so the fixed/variable subtotals count each category once');
   }
   assert.equal(dash.getRange(14 + lines.length, 2).getValue(), '↔️ Transfers (uncategorized)');

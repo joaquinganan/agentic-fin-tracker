@@ -35,14 +35,18 @@ test('"Your cards": clipped, never wrapped (the category rows share these rows);
 });
 
 test('categories: the amount in D from the Year tab, the share in E, "vs. usual" in F (▲ red, ▼ green); empty ones grey', () => {
-  const { dash } = book(CARDS);
+  const { dash, mock } = book(CARDS);
   const head = find(dash, v => v === 'vs. usual')[0], r = head.r + 2;
   assert.equal(head.c, 6);
   assert.match(String(dash.getRange(r, 4).getValue()), /^=INDEX\(Year!\$C\$\d+:\$N\$\d+,1,\$C\$3\)$/);
   // v1.1.169 (on purpose): in the month running, only what is past the whole usual month (tests/v269)
   assert.equal(dash.getRange(r, 6).getValue(), '=IF(OR(D' + r + '=0,M' + r + '=0),"",IF(AND(TEXT($D$3,"yyyymm")=TEXT(TODAY(),"yyyymm"),ROUND(D' + r + '/M' + r + '-1,2)<=0),"",ROUND(D' + r + '/M' + r + '-1,2)))');
   // v1.1.147 (on purpose): the average of the OTHER months with spending (the month on show left out; tests/v247)
-  assert.match(String(dash.getRange(r, 13).getValue()), /^=IFERROR\(\(SUMIF\(Year!\$C\$\d+:\$N\$\d+,">0"\)-MAX\(0,INDEX\(Year!\$C\$\d+:\$N\$\d+,1,\$C\$3\)\)\+Year!\$U\$\d+\)\/Year!\$F\$3,0\)$/, 'the usual month, hidden in M');
+  // v1.1.176 (on purpose): computed once, in the Year tab's "Usual month"; M reads it
+  const g = String(dash.getRange(r, 4).getValue()).match(/Year!\$C\$(\d+)/)[1];
+  assert.equal(dash.getRange(r, 13).getValue(), '=Year!$P$' + g, 'the usual month, hidden in M');
+  assert.equal(mock.ss.getSheetByName('Year').getRange(Number(g), 16).getValue(),
+    `=IFERROR((SUMIF($C$${g}:$N$${g},">0")-MAX(0,INDEX($C$${g}:$N$${g},1,$C$3))+$U$${g})/$F$3,0)`);
   assert.ok(dash.hidden.includes(13));
   assert.ok(dash.cfRules.some(x => x.whenNumberGreaterThan === 0.1 && x.setFontColor === '#C00000'));
   assert.ok(dash.cfRules.some(x => x.whenNumberLessThan === -0.1 && x.setFontColor === '#548235'));

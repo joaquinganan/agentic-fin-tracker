@@ -137,6 +137,7 @@ function evaluator(ss, today, sheetName) {
         return fn === 'SUMIF' ? t : n;
       }
       if (fn === 'TEXT' && a[1] === 'yyyymm') { const d = new Date(Date.UTC(1899, 11, 30) + a[0] * 86400000); return d.getUTCFullYear() + String(d.getUTCMonth() + 1).padStart(2, '0'); }   // v1.1.146
+      if (fn === 'TEXT' && a[1] === '#,##0') return isErr(a[0]) ? ERR : Math.round(a[0]).toLocaleString('en-US');   // v1.1.176
       if (fn === 'SUMPRODUCT') return values(a[0]).reduce((t, x) => t + (Number(x) || 0), 0);
       if (fn === 'AVERAGEIF') {
         if (a[1] !== '>0') throw new Error('evaluator: only ">0" in AVERAGEIF');

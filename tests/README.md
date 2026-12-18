@@ -97,6 +97,7 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v219.test.js` | v1.1.119: Holdings shows the rows a folded group hid; whole-dollar cards; Other accounts' units across E:I, the currency hidden. |
 | `v227.test.js` | v1.1.127: "Your cards" shows a short progress line beside the bar; the whole sentence in the cell's note. |
 | `v275.test.js` | v1.1.175: the Dashboard, the daily and the monthly email give the same spending and pace, with transfers without a category and fixed costs over their usual. |
+| `v276.test.js` | v1.1.176: the Year tab's "Usual month", the one the Dashboard reads; "Variable in a usual month" computed, and every formula of the Dashboard, Year and Cards well written, in both sizes. |
 | `v274.test.js` | v1.1.174: the usual month in January to March takes the last months of the year before; the pace from day 5; Configuration styled again after the Wizard; Uber receipts looked for during a week. |
 | `v273.test.js` | v1.1.173: fewer calls in the 6 AM run: only changed sheets are styled, Holdings' table in four writes and in order from the start, broker and fund emails marked once. |
 | `v272.test.js` | v1.1.172: formatting the data sheets logs the time of its two parts, the Dashboard's build its own; a sheet with no folded groups is searched for them once. |

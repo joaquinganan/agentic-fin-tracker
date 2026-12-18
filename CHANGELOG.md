@@ -2,6 +2,16 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.176 (Dec 18, 2026) — each category's usual month, in the Year tab; "#ERROR!" under FIXED VS. VARIABLE
+- **Asked: where to see each category's average.** It was only in a hidden column of the Dashboard. The Year tab now shows it as
+  **Usual month**, between Total and Type: the average of the other months with spending, without the month chosen in the Dashboard
+  (January to March: completed with the last months of the year before, v1.1.174). The Dashboard's bars, "vs. usual" and cards read
+  that same cell, so the two can't differ.
+- **Seen in a screenshot:** "Variable in a usual month" showed #ERROR! since v1.1.174, in both sizes: the usual month started taking a
+  row, and this line still gave it a whole range, so Sheets could not read the formula. No other figure read that cell.
+- Tests: `tests/v276.test.js` computes the line and checks that no formula of the Dashboard, Year or Cards is written like that;
+  it also computes the Year tab's usual months. Three tests that fixed the old columns were changed on purpose.
+
 ### v1.1.175 (Dec 18, 2026) — one total and one pace, in the Dashboard and in the emails
 - **Found comparing them on the same data:** a transfer without a category was in the Dashboard's TOTAL, while the emails only mentioned it.
   It went out, so the daily and the monthly email count it too, under "Transfers without a category", and say it is in the total. Once

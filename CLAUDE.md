@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.175** (18 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.176** (18 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.175)
+## 2. Estado actual (v1.1.176)
 
-- **841 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **847 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -170,7 +170,7 @@ git push
   M el promedio de los otros meses, N los fijos por pagar (v1.1.175, por categoría y con los tres meses anteriores: `Year!W`, igual que `pendingFixed` del correo; `tests/v275.test.js` compara las cifras del Dashboard con las de los dos correos); mientras el mes corre, "vs. usual" muestra solo lo que pasó del mes usual completo, como el rojo de la barra (v1.1.169; antes, a esta altura). Un mes usual es el promedio de los OTROS meses
   (v1.1.147, `usualOf`: incluir el mes a medias lo bajaba), entre todos los que tienen algún gasto, no solo los de esa categoría
   (v1.1.163: así suman lo mismo que el TOTAL, y los correos usan la misma regla). De enero a marzo lo completan los últimos meses del año
-  anterior (v1.1.174: hoja Year, R:V ocultas y su fila 3). La hoja Cards (v1.1.138) pone en el ancho las promociones en Q:U,
+  anterior (v1.1.174: hoja Year, R:V ocultas y su fila 3). Se calcula una sola vez, en `Year!P` (*Usual month*, v1.1.176), y el Dashboard lo lee de ahí. La hoja Cards (v1.1.138) pone en el ancho las promociones en Q:U,
   en las filas de "Which card for what" (todas de 32 px): no se ocultan sus filas vacías, se dejan en blanco; los términos de
   cada programa van al lado de su tarjeta en "Credit cards" (v1.1.139, `cardTermsLayout`, por producto). Un cambio de
   diseño se hace en los dos tamaños. **Ancho:** en
