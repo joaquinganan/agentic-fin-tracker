@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.180 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.182 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.180"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.182"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -4656,10 +4656,21 @@ function statementNote(message, bank, parsed) {
  *  v1.1.72: or, when the reader gives `entries` (a card statement), each entry as the item it says. */
 function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
   const pdfs = pdfAttachments(message);
-  if (!pdfs.length) return { items: [], status: 'failed', bank: bank, reason: 'Statement without a PDF', snippet: message.getSubject() || '' };
+  // v1.1.182 (reported: "left 1 unread because something in them failed to parse" with no line saying which): a statement
+  // not read is named in the log with its reason, as the broker emails and fund statements already were
+  const notRead = (reason, pdf) => Logger.log('⚠️ ' + bank + ' statement not read (' + reason + '): "' + (message.getSubject() || '') + '"' +
+    (pdf ? ' · ' + (pdf.getName() || 'PDF') : '') + ' ' + message.getDate());
+  if (!pdfs.length) {
+    notRead('Statement without a PDF');
+    return { items: [], status: 'failed', bank: bank, reason: 'Statement without a PDF', snippet: message.getSubject() || '' };
+  }
   // v1.1.180: one sent by hand can bring a PDF per account; one that isn't read doesn't hold back the others
   const byHand = !statement.subject.test(message.getSubject() || '');
-  const read = (byHand ? pdfs : pdfs.slice(0, 1)).map(pdf => parseStatementPdf(message, pdf, bank, statement, rawCustomRules, stats));
+  const read = (byHand ? pdfs : pdfs.slice(0, 1)).map(pdf => {
+    const r = parseStatementPdf(message, pdf, bank, statement, rawCustomRules, stats);
+    if (r.status === 'failed') notRead(r.reason, pdf);
+    return r;
+  });
   const items = read.reduce((all, r) => all.concat(r.items), []), failed = read.find(r => r.status === 'failed');
   return failed ? Object.assign({}, failed, { items: items }) : { items: items, status: read.some(r => r.status === 'ok') ? 'ok' : 'filtered' };
 }
@@ -7098,6 +7109,7 @@ function dashboardLines(categories) {
  * its controls (its formulas read DASH_YEAR_NUM, DASH_MONTH_NUM and the rates by name). → its row map.
  */
 const YEAR_SHEET = 'Year';
+const USUAL_FIXED_MARGIN = 0.02;   // v1.1.181: how far from their average three months of a fixed cost are still "the same" (dollars move with the rate)
 function buildYearSheet(ss, lines, netRef) {
   const T = DASH_THEME, border = SpreadsheetApp.BorderStyle;
   let sheet = ss.getSheetByName(YEAR_SHEET);
@@ -7144,7 +7156,8 @@ function buildYearSheet(ss, lines, netRef) {
   sheet.getRange(Y.head, 3, 1, 12).setFormulas([MONTHS12.map(m => `=DATE($D$3,${m + 1},1)`)]).setNumberFormat('mmm');
   sheet.getRange(Y.head, 15, 1, 3).setValues([['Total', 'Usual month', 'Type']]);
   sheet.getRange(Y.head, 16).setNote('The average of the other months: all those of the year with spending, without the month chosen in the Dashboard. ' +
-    'With fewer than three, the last months of the year before complete them. The bars of the Dashboard compare with this number.');
+    'With fewer than three, the last months of the year before complete them. ' +
+    'A fixed category with about the same amount (within 2%) in the three months before the one chosen: that amount. The bars of the Dashboard compare with this number.');
   sheet.getRange(Y.head, 2, 1, 16).setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
     .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
   sheet.getRange(Y.head, 3, 1, 15).setHorizontalAlignment('center');
@@ -7204,10 +7217,20 @@ function buildYearSheet(ss, lines, netRef) {
   // v1.1.176 (asked: where to see each category's average): P, the usual month — it was only in the Dashboard's hidden
   // column M, which now reads it from here: one number for the column, the bars and the cards. v1.1.177: a month below
   // zero (a refund) is subtracted, as both emails do; left out, the categories added up to more than their group
+  // v1.1.181 (requested): a fixed category whose three months before the one on show were about the same (a rent raised in
+  // September) has that amount, not the average of the whole year — what the emails' three months already gave. Three months
+  // at zero are not "the same": a yearly insurance keeps its average. So groups, subtotals and TOTAL add up their rows
+  const prior = (r, k) => `IF($C$3>${k},INDEX($C$${r}:$N$${r},1,MAX(1,$C$3-${k})),INDEX($R$${r}:$T$${r},1,MIN(3,MAX(1,3+$C$3-${k}))))`;
   sheet.getRange(Y.first, 16, rowsN, 1).setFormulas(Array.from({ length: rowsN }, (_, i) => {
-    const r = Y.first + i, months = `$C$${r}:$N$${r}`;
-    return [r === Y.pct ? `=IFERROR($P$${Y.total}/${netRef},0)`
-      : `=IFERROR((SUM(${months})-INDEX(${months},1,$C$3)+$U$${r})/$F$3,0)`];
+    const r = Y.first + i, months = `$C$${r}:$N$${r}`, x = lines[i];
+    if (r === Y.pct) return [`=IFERROR($P$${Y.total}/${netRef},0)`];
+    if (r === Y.total) return [`=SUM(${groupRows.concat([Y.transfers]).map(g => 'P' + g).join(',')})`];
+    if (r > Y.pct) return [`=SUMPRODUCT((${flags}="${r === Y.fixed ? 'Fixed' : 'Variable'}")*(P${Y.first}:P${Y.lastCat}))`];
+    if (x && !x.category) return [`=SUM(P${r + 1}:P${r + x.cats})`];
+    const average = `IFERROR((SUM(${months})-INDEX(${months},1,$C$3)+$U$${r})/$F$3,0)`;
+    if (!x || !isFixedCategory(x.category)) return ['=' + average];
+    const three = [1, 2, 3].map(k => prior(r, k)), list = three.join(','), mean = `(${three.join('+')})/3`;
+    return [`=IF(AND(MIN(${list})>0,MIN(${list})>=${1 - USUAL_FIXED_MARGIN}*${mean},MAX(${list})<=${1 + USUAL_FIXED_MARGIN}*${mean}),${mean},${average})`];
   }));
   // v1.1.175: W, each fixed category's usual cost not paid yet this month, over the three months before — exactly the daily
   // email's (computeDailySummary, pendingFixed). As one sum, a fixed cost above its usual hid another one still to pay

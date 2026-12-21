@@ -2,6 +2,25 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.182 (Dec 21, 2026) — a bank statement that isn't read is named in the log
+- **Reported with the 6 AM log:** "left 1 unread because something in them failed to parse", and no line said which email. A bank
+  statement that wasn't read (no PDF, a PDF that couldn't be opened, or one that doesn't add up) went to Unrecognized without a word
+  in the log, so it could only be found there. Now each one writes `⚠️ <BANK> statement not read (<reason>): "<subject>" · <PDF>`, as
+  the broker emails and the fund statements already did. In an email with several PDFs (sent by hand), each one not read has its line.
+- A statement not read is tried again by every daily run (only the ones read are remembered), so the line repeats until it is solved.
+- Tests: `tests/v282.test.js`.
+
+### v1.1.181 (Dec 18, 2026) — the usual month of a fixed cost follows its current amount
+- **Requested:** a rent of RD$20,000 until August and RD$22,000 since September had a usual month of RD$20,545 in December: an amount
+  never paid, and a red bar every month. A **fixed** category whose three months before the one on show were about the same now has
+  that amount as its usual month. From January to March those months come from the year before, where needed.
+- "About the same" is each of the three within 2% of their average: a subscription in dollars moves with the rate. The usual month is
+  that average.
+- Three months at zero don't count: an insurance paid once a year keeps the average of the other months, as do variable categories.
+- Groups, subtotals and TOTAL in **Usual month** now add up their categories, so they still match. It changes that column of the Year tab
+  and what the Dashboard compares with it; the pace and both emails don't change: they already used the three months before.
+- Tests: `tests/v281.test.js`; `tests/v211` follows.
+
 ### v1.1.180 (Dec 18, 2026) — BDI account statements sent by hand
 - **Reported with the email:** BDI had not sent the November statements and a person of the bank sent them, on request: one email
   with both accounts' PDFs, another subject, any range of days. None of it was read. Now an email of BDI about the statements of the

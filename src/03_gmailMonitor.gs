@@ -2256,10 +2256,21 @@ function statementNote(message, bank, parsed) {
  *  v1.1.72: or, when the reader gives `entries` (a card statement), each entry as the item it says. */
 function parseStatementEmail(message, bank, statement, rawCustomRules, stats) {
   const pdfs = pdfAttachments(message);
-  if (!pdfs.length) return { items: [], status: 'failed', bank: bank, reason: 'Statement without a PDF', snippet: message.getSubject() || '' };
+  // v1.1.182 (reported: "left 1 unread because something in them failed to parse" with no line saying which): a statement
+  // not read is named in the log with its reason, as the broker emails and fund statements already were
+  const notRead = (reason, pdf) => Logger.log('⚠️ ' + bank + ' statement not read (' + reason + '): "' + (message.getSubject() || '') + '"' +
+    (pdf ? ' · ' + (pdf.getName() || 'PDF') : '') + ' ' + message.getDate());
+  if (!pdfs.length) {
+    notRead('Statement without a PDF');
+    return { items: [], status: 'failed', bank: bank, reason: 'Statement without a PDF', snippet: message.getSubject() || '' };
+  }
   // v1.1.180: one sent by hand can bring a PDF per account; one that isn't read doesn't hold back the others
   const byHand = !statement.subject.test(message.getSubject() || '');
-  const read = (byHand ? pdfs : pdfs.slice(0, 1)).map(pdf => parseStatementPdf(message, pdf, bank, statement, rawCustomRules, stats));
+  const read = (byHand ? pdfs : pdfs.slice(0, 1)).map(pdf => {
+    const r = parseStatementPdf(message, pdf, bank, statement, rawCustomRules, stats);
+    if (r.status === 'failed') notRead(r.reason, pdf);
+    return r;
+  });
   const items = read.reduce((all, r) => all.concat(r.items), []), failed = read.find(r => r.status === 'failed');
   return failed ? Object.assign({}, failed, { items: items }) : { items: items, status: read.some(r => r.status === 'ok') ? 'ok' : 'filtered' };
 }

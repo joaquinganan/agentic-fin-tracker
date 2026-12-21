@@ -45,8 +45,11 @@ test('categories: the amount in D from the Year tab, the share in E, "vs. usual"
   // v1.1.176 (on purpose): computed once, in the Year tab's "Usual month"; M reads it
   const g = String(dash.getRange(r, 4).getValue()).match(/Year!\$C\$(\d+)/)[1];
   assert.equal(dash.getRange(r, 13).getValue(), '=MAX(0,Year!$P$' + g + ')', 'the usual month, hidden in M');
-  assert.equal(mock.ss.getSheetByName('Year').getRange(Number(g), 16).getValue(),
-    `=IFERROR((SUM($C$${g}:$N$${g})-INDEX($C$${g}:$N$${g},1,$C$3)+$U$${g})/$F$3,0)`);   // v1.1.177 (on purpose): refunds subtracted
+  // v1.1.177 (on purpose): refunds subtracted. v1.1.181 (on purpose): this row is a fixed category, whose average is what is
+  // left when its last three months were not about the same (tests/v281)
+  const usual = String(mock.ss.getSheetByName('Year').getRange(Number(g), 16).getValue());
+  assert.ok(usual.startsWith('=IF(AND(MIN('), usual);
+  assert.ok(usual.endsWith(`,IFERROR((SUM($C$${g}:$N$${g})-INDEX($C$${g}:$N$${g},1,$C$3)+$U$${g})/$F$3,0))`), usual);
   assert.ok(dash.hidden.includes(13));
   assert.ok(dash.cfRules.some(x => x.whenNumberGreaterThan === 0.1 && x.setFontColor === '#C00000'));
   assert.ok(dash.cfRules.some(x => x.whenNumberLessThan === -0.1 && x.setFontColor === '#548235'));
