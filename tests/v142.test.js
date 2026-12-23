@@ -64,7 +64,7 @@ test('missing deposits appear in Unrecognized with a Gmail link; adding one take
   assert.equal(un().find(r => r[9] === 'n2')[5], '=HYPERLINK("https://mail.google.com/mail/u/0/#all/n2","Open")');
   assert.ok(mock.ss.getSheetByName('Unrecognized').cfRules.some(r => r.whenTextStartsWith === 'Deposit without amount'));
   // you add the May deposit (HAPI's date): it pairs with its notice and the row goes
-  h.ctx.addValuationEntry({ account: 'HAPI', kind: 'Broker', date: '2026-05-20', mode: 'deposit', amount: '59.99', currency: 'USD' });
+  h.addBalance({ account: 'HAPI', kind: 'Broker', date: '2026-05-20', mode: 'deposit', amount: '59.99', currency: 'USD' });
   assert.deepEqual(un().map(r => r[9]).sort(), ['n1', 'n3']);
 });
 

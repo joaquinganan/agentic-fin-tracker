@@ -133,7 +133,7 @@ function saveSplit(id, parts) {
     safeToast(rows.length + ' parts saved — the row stays as "' + SPLIT_CATEGORY + '".', '✂️ Split', 6);
     return { ok: true, message: '✂️ Split into ' + rows.length + ' parts: ' + checked.parts.map(p => p.category + ' ' +
       (p.cents / 100).toFixed(2)).join(', ') + '. The Dashboard counts the parts; the row stays (as "' + SPLIT_CATEGORY + '").' };
-  });
+  }, { busy: '' });   // v1.1.188: the window says it
   return result || { ok: false, message: 'Another run is in progress — try again when it finishes.' };
 }
 
@@ -159,7 +159,7 @@ function removeSplit(id) {
     try { rebuildDerivedSheets(notImported); } catch (error) { Logger.log('Split undone; the transfer sheets update at the next run: ' + error); }
     safeToast(n + ' part(s) deleted.', '✂️ Split undone', 6);
     return { ok: true, message: '✂️ Split undone: ' + n + ' part(s) deleted' + (category ? '; the row is "' + category + '" again.' : '.') };
-  });
+  }, { busy: '' });   // v1.1.188: the window says it
   return result || { ok: false, message: 'Another run is in progress — try again when it finishes.' };
 }
 

@@ -1372,10 +1372,22 @@ function runInvestmentsStep(range, opts) {
 function ensureInvestmentAccount(name, kind, notes) {
   readInvestmentAccounts();
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET);
-  const names = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().map(r => String(r[0]).trim().toLowerCase()) : [];
-  if (names.indexOf(String(name).toLowerCase()) !== -1) return false;
+  const names = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().map(r => accountKey(r[0])) : [];
+  if (names.indexOf(accountKey(name)) !== -1) return false;
   sheet.getRange(sheet.getLastRow() + 1, 1, 1, ACCOUNTS_HEADERS.length).setValues([[name, kind, '', notes, '']]);
   return true;
+}
+
+/** v1.1.188: the Kind chosen in "Balance or deposit", for a new account or one already listed (it was ignored). → what changed, to say it. */
+function saveAccountKind(name, kind) {
+  kind = cellText(String(kind || '').trim());
+  if (ensureInvestmentAccount(name, kind || 'Other', 'Balance from statements (Valuation rows)') || !kind) return '';
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET);
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
+  const i = rows.findIndex(r => accountKey(r[0]) === accountKey(name)), was = String(rows[i][1]).trim();
+  if (was.toLowerCase() === kind.toLowerCase()) return '';
+  sheet.getRange(i + 2, 2).setValue(kind);
+  return '\n\nIts Kind in Investment Accounts is now ' + kind + (was ? ' (it was ' + was + ').' : '.');
 }
 
 /** Rebuilds Holdings from the ledger. */
@@ -2390,6 +2402,13 @@ function openValuationDialog() {
       if (r[LG.TYPE] === 'Valuation' && a && known.indexOf(a) === -1) known.push(a);
     });
   }
+  // v1.1.188: the Kind each listed account has (one of your own included): the window shows it, and changing it there is saved
+  const kinds = VALUATION_KINDS.slice(), kindOf = {};
+  listedAccounts().filter(a => a.kind).forEach(a => {
+    let kind = kinds.find(k => k.toLowerCase() === a.kind.toLowerCase());
+    if (!kind) kinds.push(kind = a.kind);
+    kindOf[accountKey(a.account)] = kind;
+  });
   const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   const html = HtmlService.createHtmlOutput(`
@@ -2401,20 +2420,22 @@ function openValuationDialog() {
   .modes { display: flex; gap: 16px; margin-top: 4px; } .modes label { font-weight: 400; margin: 0; display: flex; gap: 6px; align-items: center; }
   .modes input { width: auto; }
   .hint { font-size: 12px; color: #6B7280; margin-top: 5px; line-height: 1.4; }
+  #kindHint { height: 34px; overflow: hidden; }
   button { margin-top: 18px; width: 100%; padding: 11px; border: 0; border-radius: 7px; background: #0F766E; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
   button:disabled { opacity: .6; }
   #status { display: none; margin-top: 12px; padding: 10px; border-radius: 6px; font-size: 13px; }
   #status.error { display: block; background: #FDECEC; color: #B91C1C; } #status.info { display: block; background: #EAF1FE; color: #1D4ED8; }
 </style></head><body>
   <label for="account">Account</label>
-  <input id="account" list="known" placeholder="e.g. Liquidity fund, Pension fund" value="">
+  <input id="account" list="known" placeholder="e.g. Liquidity fund, Pension fund" value="" onchange="accountChosen()">
   <datalist id="known">${known.map(a => `<option value="${esc(a)}">`).join('')}</datalist>
   <div class="hint">Use the same name every time — Holdings keeps the latest balance of each account.
     A broker with positions (e.g. HAPI): its total value on a past date sets where its return starts.</div>
   <div class="row">
-    <div><label for="kind">Kind</label><select id="kind">${VALUATION_KINDS.map(k => `<option>${k}</option>`).join('')}</select></div>
+    <div><label for="kind">Kind</label><select id="kind">${kinds.map(k => `<option>${esc(k)}</option>`).join('')}</select></div>
     <div><label for="date" id="dateLabel">Statement date</label><input id="date" type="date" value="${today}" max="${today}"></div>
   </div>
+  <div class="hint" id="kindHint"></div><!-- its height is fixed: text appearing here moved what you were clicking -->
   <label>What to record</label>
   <div class="modes">
     <label><input type="radio" name="mode" value="units" checked onchange="mode()"> Units × unit price</label>
@@ -2434,8 +2455,14 @@ function openValuationDialog() {
   </div>
   <button id="save" onclick="save()">Save balance</button>
   <div id="status"></div>
-<script>
+<script>${SAVE_FIRST_JS}
+  const KIND_OF = ${JSON.stringify(kindOf).replace(/</g, '\\u003c')};
   function el(id) { return document.getElementById(id); }
+  function accountChosen() {
+    const kind = KIND_OF[el('account').value.replace(/\\s+/g, ' ').trim().toLowerCase()];
+    if (kind) el('kind').value = kind;
+    el('kindHint').textContent = kind ? 'This account is listed as ' + kind + '. Another Kind chosen here is saved in Investment Accounts.' : '';
+  }
   function pick() { return document.querySelector('input[name="mode"]:checked').value; }
   function mode() {
     const u = pick() === 'units';
@@ -2448,7 +2475,7 @@ function openValuationDialog() {
     el('save').textContent = d ? 'Save deposit' : 'Save balance';
     el('dateLabel').textContent = d ? 'Deposit date' : 'Statement date';
   }
-  function fail(m) { el('status').className = 'error'; el('status').textContent = m; }
+  function fail(m) { el('status').className = 'error'; el('status').textContent = m; el('save').disabled = false; }
   function save() {
     const e = { account: el('account').value.trim(), kind: el('kind').value, date: el('date').value, mode: pick(),
       units: el('units').value, unitPrice: el('unitPrice').value, amount: el('amount').value,
@@ -2458,78 +2485,75 @@ function openValuationDialog() {
     if (e.mode !== 'units' && !(Number(e.amount) > 0)) return fail(e.mode === 'deposit' ? 'The deposit must be greater than 0.' : 'The balance must be greater than 0.');
     el('save').disabled = true;
     el('status').className = 'info';
-    el('status').textContent = '⏳ Saving and updating Holdings — a summary pops up in the sheet. This window will close.';
-    google.script.run.withFailureHandler(function(err) { fail('Error: ' + err); el('save').disabled = false; }).addValuationEntry(e);
-    setTimeout(function() { google.script.host.close(); }, 1500);
+    el('status').textContent = '⏳ Saving...';
+    saveFirst(function (r) {   // v1.1.188: closed only once it is saved
+      el('status').textContent = '✅ Saved. Holdings is updated in the background; a summary pops up in the sheet.';
+      google.script.run.finishInvestmentEntry(r.message);
+    }, fail).addValuationEntry(e);
   }
-</script></body></html>`).setWidth(460).setHeight(610);
+</script></body></html>`).setWidth(460).setHeight(650);
   SpreadsheetApp.getUi().showModalDialog(html, '➕ Balance or deposit');
 }
 
-/** Saves one balance as a Valuation row (a new row every statement — history is kept), then rebuilds Holdings. */
-function addValuationEntry(entry) {
-  const todayKey = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  const problem = validateValuationEntry(entry, todayKey);
-  if (problem) {
-    safeAlert('❌ Balance not saved: ' + problem);
-    return false;
-  }
+/** The second call of "Balance or deposit" and "Paste", with the window closed: Holdings and the summary of what was saved. */
+function finishInvestmentEntry(message) {
   return withRunLock(() => {
     try {
-      safeToast('Saving the balance...', '📈 Investments', -1);
-      const sheet = getOrCreateLedgerSheet();
-      const row = valuationRow(entry);
-      // v1.1.35: the same account and statement date again UPDATES that balance instead of adding a duplicate
-      const last = sheet.getLastRow();
-      const existing = last > 1 ? sheet.getRange(2, 1, last - 1, LEDGER_HEADERS.length).getValues() : [];
-      const same = existing.findIndex(r => r[LG.TYPE] === 'Valuation' && r[LG.DATE] &&
-        String(r[LG.ACCOUNT]).trim().toLowerCase() === row[LG.ACCOUNT].toLowerCase() &&
-        normalizeDateForCompare(r[LG.DATE]) === entry.date);
-      if (entry.mode === 'deposit') {   // v1.1.40
-        const twice = existing.some(r => r[LG.TYPE] === 'Deposit' && r[LG.DATE] && normalizeDateForCompare(r[LG.DATE]) === entry.date &&
-          String(r[LG.ACCOUNT]).trim().toLowerCase() === row[LG.ACCOUNT].toLowerCase() && Math.abs(invNumber(r[LG.AMOUNT]) - row[LG.AMOUNT]) < 0.005);
-        if (twice) {
-          safeAlert('ℹ️ Not saved: ' + row[LG.ACCOUNT] + ' already has a deposit of ' + entry.currency + ' ' + row[LG.AMOUNT] + ' on ' + entry.date + '.');
-          return false;
-        }
-      }
-      const updated = entry.mode !== 'deposit' && same !== -1;
-      if (updated) {
-        sheet.getRange(same + 2, 1, 1, LEDGER_HEADERS.length).setValues([row]);
-      } else {
-        ensureRowCapacity(sheet, last + 1);
-        sheet.getRange(last + 1, 1, 1, LEDGER_HEADERS.length).setValues([row]);
-      }
-      sortSheetByDateDesc(sheet, LG.DATE + 1);
-      // the account is listed in Investment Accounts (no deposit keyword needed for a balance)
-      readInvestmentAccounts();
-      const accounts = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET);
-      const names = accounts.getLastRow() > 1 ? accounts.getRange(2, 1, accounts.getLastRow() - 1, 1).getValues().map(r => String(r[0]).trim().toLowerCase()) : [];
-      if (names.indexOf(row[LG.ACCOUNT].toLowerCase()) === -1) {
-        accounts.getRange(accounts.getLastRow() + 1, 1, 1, ACCOUNTS_HEADERS.length)
-          .setValues([[row[LG.ACCOUNT], VALUATION_KINDS.indexOf(entry.kind) !== -1 ? entry.kind : 'Other', '', 'Balance from statements (Valuation rows)', '']]);
-      }
       safeToast('Updating Holdings...', '📈 Investments', -1);
       refreshHoldings();
       formatDataSheets();
       ensureSheetOrder();
       safeToast('Done.', '📈 Investments', 3);
-      const value = entry.mode === 'units' ? Number(entry.units) * Number(entry.unitPrice) : Number(entry.amount);
-      if (entry.mode === 'deposit') {
-        safeAlert('✅ Deposit saved\n\n' + row[LG.ACCOUNT] + ' — ' + entry.currency + ' ' + Number(entry.amount).toLocaleString('en-US',
-          { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' on ' + entry.date + '\n\nIt counts as money put in, not as gain (Holdings › Performance).');
-        return true;
-      }
-      safeAlert((updated ? '✅ Balance updated (same account and date)\n\n' : '✅ Balance saved\n\n') + row[LG.ACCOUNT] + ' — ' + entry.currency + ' ' +
-        value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' as of ' + entry.date +
-        (entry.mode === 'units' ? ' (' + entry.units + ' × ' + entry.unitPrice + ')' : '') +
-        (isPositionAccount(row[LG.ACCOUNT]) ? '\n\nThis account has positions: the balance sets where its return starts (Holdings › Performance).'
-          : '\n\nIt now shows in Holdings › Other accounts. Add a new balance with every statement.'));
+      safeAlert(message);
       return true;
     } catch (error) {
-      safeAlert('❌ Could not save the balance: ' + error);
+      safeAlert(message + '\n\n⚠️ Holdings could not be updated: ' + error + '\nTry 📊 Tracker › 📈 Refresh Investments.');
       return false;
     }
+  }, { busy: message + '\n\n⏳ Another run is in progress: when it finishes, 📊 Tracker › 📈 Refresh Investments shows it in Holdings.' });
+}
+
+/** Saves one balance as a Valuation row (a new row every statement — history is kept) → { ok, message }. */
+function addValuationEntry(entry) {
+  const todayKey = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const problem = validateValuationEntry(entry, todayKey);
+  if (problem) return { ok: false, message: problem };
+  return saveFromWindow(() => {
+    const sheet = getOrCreateLedgerSheet();
+    const row = valuationRow(entry);
+    // v1.1.35: the same account and statement date again UPDATES that balance instead of adding a duplicate
+    const last = sheet.getLastRow();
+    const existing = last > 1 ? sheet.getRange(2, 1, last - 1, LEDGER_HEADERS.length).getValues() : [];
+    const same = existing.findIndex(r => r[LG.TYPE] === 'Valuation' && r[LG.DATE] &&
+      String(r[LG.ACCOUNT]).trim().toLowerCase() === row[LG.ACCOUNT].toLowerCase() &&
+      normalizeDateForCompare(r[LG.DATE]) === entry.date);
+    if (entry.mode === 'deposit') {   // v1.1.40
+      const twice = existing.some(r => r[LG.TYPE] === 'Deposit' && r[LG.DATE] && normalizeDateForCompare(r[LG.DATE]) === entry.date &&
+        String(r[LG.ACCOUNT]).trim().toLowerCase() === row[LG.ACCOUNT].toLowerCase() && Math.abs(invNumber(r[LG.AMOUNT]) - row[LG.AMOUNT]) < 0.005);
+      if (twice) {
+        return { ok: false, message: 'Not saved: ' + row[LG.ACCOUNT] + ' already has a deposit of ' + entry.currency + ' ' + row[LG.AMOUNT] + ' on ' + entry.date + '.' };
+      }
+    }
+    const updated = entry.mode !== 'deposit' && same !== -1;
+    if (updated) {
+      sheet.getRange(same + 2, 1, 1, LEDGER_HEADERS.length).setValues([row]);
+    } else {
+      ensureRowCapacity(sheet, last + 1);
+      sheet.getRange(last + 1, 1, 1, LEDGER_HEADERS.length).setValues([row]);
+    }
+    sortSheetByDateDesc(sheet, LG.DATE + 1);
+    // the account is listed in Investment Accounts (no deposit keyword needed for a balance)
+    const kindNote = saveAccountKind(row[LG.ACCOUNT], entry.kind);
+    const value = entry.mode === 'units' ? Number(entry.units) * Number(entry.unitPrice) : Number(entry.amount);
+    if (entry.mode === 'deposit') {
+      return { ok: true, message: '✅ Deposit saved\n\n' + row[LG.ACCOUNT] + ' — ' + entry.currency + ' ' + Number(entry.amount).toLocaleString('en-US',
+        { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' on ' + entry.date + '\n\nIt counts as money put in, not as gain (Holdings › Performance).' + kindNote };
+    }
+    return { ok: true, message: (updated ? '✅ Balance updated (same account and date)\n\n' : '✅ Balance saved\n\n') + row[LG.ACCOUNT] + ' — ' + entry.currency + ' ' +
+      value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' as of ' + entry.date +
+      (entry.mode === 'units' ? ' (' + entry.units + ' × ' + entry.unitPrice + ')' : '') +
+      (isPositionAccount(row[LG.ACCOUNT]) ? '\n\nThis account has positions: the balance sets where its return starts (Holdings › Performance).'
+        : '\n\nIt shows in Holdings › Accounts. Add a new balance with every statement.') + kindNote };
   });
 }
 
@@ -2612,42 +2636,31 @@ function previewPortfolioPaste(text) {
   return parsePortfolioPaste(text);
 }
 
-/** From the dialog: saves the Snapshot — replacing that account's snapshot of the same day — and rebuilds Holdings. */
+/** From the dialog: saves the Snapshot — replacing that account's snapshot of the same day → { ok, message }. */
 function savePortfolioPaste(entry) {
   const account = String(entry && entry.account || '').trim();
   const todayKey = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  if (!account) { safeAlert('❌ Not saved: give the account a name.'); return false; }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(entry.date || '')) || entry.date > todayKey) { safeAlert('❌ Not saved: pick the date the screen shows (today or earlier).'); return false; }
+  if (!account) return { ok: false, message: 'Not saved: give the account a name.' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(entry.date || '')) || entry.date > todayKey) return { ok: false, message: 'Not saved: pick the date the screen shows (today or earlier).' };
   const parsed = parsePortfolioPaste(entry.text);
-  if (!parsed.positions.length) { safeAlert('❌ Not saved: ' + parsed.warnings.join(' ')); return false; }
-  return withRunLock(() => {
-    try {
-      safeToast('Saving the snapshot...', '📈 Investments', -1);
-      const sheet = getOrCreateLedgerSheet();
-      const last = sheet.getLastRow();
-      const width = LEDGER_HEADERS.length;
-      const existing = last > 1 ? sheet.getRange(2, 1, last - 1, width).getValues() : [];
-      const same = r => r[LG.TYPE] === 'Snapshot' && r[LG.DATE] && normalizeDateForCompare(r[LG.DATE]) === entry.date &&
-        String(r[LG.ACCOUNT]).trim().toLowerCase() === account.toLowerCase();
-      const kept = existing.filter(r => !same(r));
-      const replaced = existing.length - kept.length;
-      replaceRows(sheet, kept.concat(snapshotRows(parsed, account, entry.date)), width);   // v1.1.187
-      sortSheetByDateDesc(sheet, LG.DATE + 1);
-      readInvestmentAccounts();
-      refreshHoldings();
-      formatDataSheets();
-      ensureSheetOrder();
-      safeToast('Done.', '📈 Investments', 3);
-      safeAlert('✅ Snapshot saved — ' + account + ', ' + entry.date + '\n\n' + parsed.positions.length + ' position(s), US$' +
-        parsed.positionsValue.toFixed(2) + (parsed.cash !== null ? ' + cash US$' + parsed.cash.toFixed(2) : '') +
-        (replaced ? '\nIt replaced the ' + replaced + ' row(s) of that day\'s earlier snapshot.' : '') +
-        (parsed.warnings.length ? '\n\n⚠️ ' + parsed.warnings.join('\n⚠️ ') : '') +
-        '\n\nPositions now start from this snapshot; movements after that day are added from the broker\'s emails.');
-      return true;
-    } catch (error) {
-      safeAlert('❌ Could not save the snapshot: ' + error);
-      return false;
-    }
+  if (!parsed.positions.length) return { ok: false, message: 'Not saved: ' + parsed.warnings.join(' ') };
+  return saveFromWindow(() => {
+    const sheet = getOrCreateLedgerSheet();
+    const last = sheet.getLastRow();
+    const width = LEDGER_HEADERS.length;
+    const existing = last > 1 ? sheet.getRange(2, 1, last - 1, width).getValues() : [];
+    const same = r => r[LG.TYPE] === 'Snapshot' && r[LG.DATE] && normalizeDateForCompare(r[LG.DATE]) === entry.date &&
+      String(r[LG.ACCOUNT]).trim().toLowerCase() === account.toLowerCase();
+    const kept = existing.filter(r => !same(r));
+    const replaced = existing.length - kept.length;
+    replaceRows(sheet, kept.concat(snapshotRows(parsed, account, entry.date)), width);   // v1.1.187
+    sortSheetByDateDesc(sheet, LG.DATE + 1);
+    readInvestmentAccounts();
+    return { ok: true, message: '✅ Snapshot saved — ' + account + ', ' + entry.date + '\n\n' + parsed.positions.length + ' position(s), US$' +
+      parsed.positionsValue.toFixed(2) + (parsed.cash !== null ? ' + cash US$' + parsed.cash.toFixed(2) : '') +
+      (replaced ? '\nIt replaced the ' + replaced + ' row(s) of that day\'s earlier snapshot.' : '') +
+      (parsed.warnings.length ? '\n\n⚠️ ' + parsed.warnings.join('\n⚠️ ') : '') +
+      '\n\nPositions now start from this snapshot; movements after that day are added from the broker\'s emails.' };
   });
 }
 
@@ -2692,7 +2705,7 @@ function openPortfolioPasteDialog() {
     Including <b>Total assets</b> lets the tracker check nothing was left out; <b>Total money</b> becomes the cash.</div>
   <div class="buttons"><button id="preview" onclick="preview()">Preview</button><button id="save" onclick="save()" disabled>Save snapshot</button></div>
   <div id="result"></div>
-<script>
+<script>${SAVE_FIRST_JS}
   function el(id) { return document.getElementById(id); }
   function money(n) { return 'US$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
@@ -2719,10 +2732,14 @@ function openPortfolioPasteDialog() {
   }
   function save() {
     el('save').disabled = true; el('preview').disabled = true;
-    el('result').innerHTML = '<div class="ok">⏳ Saving and updating Holdings — a summary pops up in the sheet. This window will close.</div>';
-    google.script.run.withFailureHandler(function (e) { el('result').innerHTML = '<div class="warn">' + esc(e) + '</div>'; el('preview').disabled = false; })
-      .savePortfolioPaste({ account: el('account').value.trim(), date: el('date').value, text: el('text').value });
-    setTimeout(function () { google.script.host.close(); }, 1500);
+    el('result').innerHTML = '<div class="ok">⏳ Saving...</div>';
+    saveFirst(function (r) {   // v1.1.188: closed only once it is saved
+      el('result').innerHTML = '<div class="ok">✅ Saved. Holdings is updated in the background; a summary pops up in the sheet.</div>';
+      google.script.run.finishInvestmentEntry(r.message);
+    }, function (m) {
+      el('result').innerHTML = '<div class="warn">' + esc(m) + '</div>';
+      el('save').disabled = false; el('preview').disabled = false;
+    }).savePortfolioPaste({ account: el('account').value.trim(), date: el('date').value, text: el('text').value });
   }
   el('text').addEventListener('input', function () { el('save').disabled = true; });
 </script></body></html>`).setWidth(520).setHeight(640);

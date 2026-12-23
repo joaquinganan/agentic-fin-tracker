@@ -36,7 +36,7 @@ function book() {
 
 test('saving: the lines and their totals per currency are stored; the Dashboard adds incomes, takes deductions off', () => {
   const { h, mock } = book();
-  h.ctx.saveSetupConfig({ email: 'u@example.com', incomeCurrency: 'DOP', monthlyIncome: 100000, deductionMode: 'auto', deductions: {},
+  h.saveSetup({ email: 'u@example.com', incomeCurrency: 'DOP', monthlyIncome: 100000, deductionMode: 'auto', deductions: {},
     banksToTrack: { BHD: true }, cards: [], notify: {},
     otherIncomes: [{ label: 'Freelance', amount: 500, currency: 'USD' }, { label: 'Rent', amount: 15000, currency: 'DOP' }],
     otherDeductions: [{ label: 'Loan', amount: 8000, currency: 'DOP' }] });

@@ -324,7 +324,7 @@ Performance, porque es dinero que entra y sale. La tabla cierra con *TOTAL SAVIN
 inversiones y los ahorros.
 
 - **BDI (Cuenta Digital, en pesos y en dólares)** se lee sola desde su estado mensual en PDF, con la cédula del Setup Wizard.
-- **De otro banco:** **➕ Add Balance or Deposit**, con *Kind* = **Savings**.
+- **De otro banco:** **➕ Add Balance or Deposit**, con *Kind* = **Savings**. Si la cuenta ya estaba con otro *Kind*, elegirlo ahí lo cambia (v1.1.188).
 - **El mínimo** se escribe en US$ en la última columna de **Investment Accounts**, también para una cuenta en pesos: se compara a la
   tasa del Dashboard, así que puede cambiar con el dólar. 📘 Start here te lleva a esa hoja y te avisa si un saldo queda por debajo.
 
@@ -376,6 +376,7 @@ Tus datos, configuración y corridas programadas no se tocan.
 | **Una fila en rojo en el Investment Ledger** | Le falta la fecha y no se está contando. Escríbela en la columna A. |
 | **Un saldo o una cifra no cuadra** | Abre **📘 Start here** y revisa sus advertencias. |
 | **Una línea o un color raro en la hoja** | Recarga la pestaña del navegador primero. Si desaparece, era solo el dibujo de la pantalla: tus datos están bien. |
+| **"Another run is in progress"** en una ventana | Hay otra corrida en curso y todavía no se guardó nada. Deja la ventana abierta y pulsa el botón otra vez en un par de minutos (v1.1.188). |
 | **"Statement not read" en Unrecognized** | El PDF necesita tu cédula (Setup Wizard › PDF Statements), llegó cortado (v1.1.186) o no cuadró con sus propios totales: en ese caso no se guardó nada de él. |
 
 El menú está en grupos (v1.1.161): correos y movimientos; hojas; inversiones; resúmenes; configuración; y, aparte, Reset
@@ -396,7 +397,8 @@ System. Otras opciones:
   debajo de los paneles). La elección es de la hoja (el diseño está en ella); al cambiarla se reconstruyen ambas.
 - **📊 Tracker › ⚙️ View Config** muestra tu configuración actual.
 - **📊 Tracker › 🗑️ Reset System** borra **todo lo que el tracker creó**: la configuración, Transactions, Bank Transfers,
-  el Dashboard, las hojas Raw_, Custom Rules, Unrecognized y las corridas programadas. **No se puede deshacer.** Solo
+  el Dashboard (con Year, Cards y Categories), las hojas Raw_, Custom Rules, Promotions, Unrecognized, la conexión con IBKR, la
+  contraseña de los PDF y las corridas programadas. **No se puede deshacer.** Solo
   conserva las hojas de inversiones, porque tienen lo que escribiste a mano. Después, el Setup Wizard y un Monitor by
   Date Range reconstruyen lo demás desde tus correos.
 
@@ -410,7 +412,7 @@ Los correos de un banco que el tracker aún no sabe leer aparecen en **Unrecogni
    retiro…). Para el cashback de una tarjeta, agrega el **reglamento oficial** del programa.
 
 **Cambiar de tarjeta** (por ejemplo, de la Clásica a la Visa Gold de LAFISE) no requiere empezar de cero: abre el
-**Setup Wizard** (viene lleno con tu configuración), cambia la tarjeta en la fila del banco y guarda. El Dashboard y
+**Setup Wizard** (viene lleno con tu configuración), cambia la tarjeta en la fila del banco y guarda. Desmarcar un banco oculta sus tarjetas; vuelven al marcarlo (v1.1.188). El Dashboard y
 la hoja **Cards** se reconstruyen con la tarjeta nueva.
 
 Los `.eml` tienen tus datos: compártelos solo en privado, **nunca** en el repositorio público.

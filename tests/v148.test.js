@@ -58,13 +58,13 @@ test('saving: a Snapshot row per position and the cash; the same account and day
   const { h, mock } = book();
   const led = h.ctx.getOrCreateLedgerSheet();
   led.getRange(2, 1, 1, 12).setValues([[h.date(2026, 9, 1), 'HAPI', 'Buy', 'GOOGL', 1, 300, 300, 0.15, 'USD', 'email', '', 'gmail:x']]);
-  assert.equal(h.ctx.savePortfolioPaste({ account: 'HAPI', date: '2026-09-20', text: PLAIN }), true);
+  assert.equal(h.pastePortfolio({ account: 'HAPI', date: '2026-09-20', text: PLAIN }), true);
   const rows = () => h.plain(mock.ss.getSheetByName('Investment Ledger')._rows(12));
   const snap = rows().filter(r => r[2] === 'Snapshot');
   assert.deepEqual(snap.map(r => [r[3], r[4], r[6]]).sort(), [['AAPL', 5, 1000], ['CASH', '', 10], ['GOOGL', 2.5, 650], ['SHIBUSD', 50000.5, 0.4]]);
   assert.match(mock.ui.alerts.pop(), /Snapshot saved — HAPI, 2026-09-20[\s\S]*3 position\(s\), US\$2000\.30 \+ cash US\$10\.00/);
   // pasted again (corrected), same day: replaced, not added
-  assert.equal(h.ctx.savePortfolioPaste({ account: 'HAPI', date: '2026-09-20', text: LINKED }), true);
+  assert.equal(h.pastePortfolio({ account: 'HAPI', date: '2026-09-20', text: LINKED }), true);
   assert.deepEqual(rows().filter(r => r[2] === 'Snapshot').map(r => r[3]), ['NVDA']);
   assert.match(mock.ui.alerts.pop(), /replaced the 4 row\(s\) of that day's earlier snapshot/);
   assert.equal(rows().filter(r => r[2] === 'Buy').length, 1, 'other rows untouched');
@@ -74,11 +74,11 @@ test('saving: a Snapshot row per position and the cash; the same account and day
 
 test('saving refuses an empty account, a future date and a paste with no positions', () => {
   const { h, mock } = book();
-  assert.equal(h.ctx.savePortfolioPaste({ account: ' ', date: '2026-09-20', text: PLAIN }), false);
-  assert.match(mock.ui.alerts.pop(), /give the account a name/);
-  assert.equal(h.ctx.savePortfolioPaste({ account: 'HAPI', date: '2999-01-01', text: PLAIN }), false);
-  assert.equal(h.ctx.savePortfolioPaste({ account: 'HAPI', date: '2026-09-20', text: 'hello' }), false);
-  assert.match(mock.ui.alerts.pop(), /No positions found/);
+  assert.equal(h.pastePortfolio({ account: ' ', date: '2026-09-20', text: PLAIN }), false);
+  assert.match(h.refused, /give the account a name/);   // v1.1.188: said in the window
+  assert.equal(h.pastePortfolio({ account: 'HAPI', date: '2999-01-01', text: PLAIN }), false);
+  assert.equal(h.pastePortfolio({ account: 'HAPI', date: '2026-09-20', text: 'hello' }), false);
+  assert.match(h.refused, /No positions found/);
   assert.equal(mock.ss.getSheetByName('Investment Ledger'), null, 'nothing written');
 });
 

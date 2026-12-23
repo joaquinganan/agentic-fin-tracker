@@ -53,7 +53,7 @@ test('setup: other income and cards are validated', () => {
 
 test('saving: stored, Dashboard rebuilt with the cards and other income, progress + summary shown', () => {
   const { h, mock } = configured();
-  assert.equal(h.ctx.saveSetupConfig(input()), true);
+  assert.equal(h.saveSetup(input()), true);
   const c = h.plain(h.ctx.getConfig());
   assert.deepEqual(h.plain(c.otherIncomes), [{ label: '', amount: 25000, currency: 'DOP' }], 'v1.1.59: the single field became a line');
   assert.equal(c.cards.length, 4, '"none" is not stored');
@@ -66,7 +66,7 @@ test('saving: stored, Dashboard rebuilt with the cards and other income, progres
   // v1.1.109: income & deductions moved under the categories; v1.1.116: their amounts in column D
   assert.ok(formulas.some(f => /\+D\d+-D\d+$/.test(f)), 'net income adds other income and takes other deductions off');
   assert.equal(mock.ss.getRangeByName('CFG_OTHER_INCOME_DOP').getValue(), 25000);
-  assert.deepEqual(mock.ss.toasts.slice(0, 3), ['Saving your configuration...', 'Preparing sheets and daily triggers...', 'Rebuilding the Dashboard...']);
+  assert.deepEqual(mock.ss.toasts.slice(0, 3), ['Preparing the sheets...', 'Rebuilding the Dashboard...', 'Done.']);   // v1.1.188: "Saving" is said in the window
   const alert = mock.ui.alerts[mock.ui.alerts.length - 1];
   assert.match(alert, /Configuration saved and Dashboard updated/);
   assert.match(alert, /Net income: RD\$185,650 \/ month \(DOP-equivalent\), with 1 other income\(s\)/);   // 3000×0.9×59.5 = 160,650 + 25,000
@@ -74,10 +74,12 @@ test('saving: stored, Dashboard rebuilt with the cards and other income, progres
   assert.equal(mock.lock.held, false);
 });
 
-test('saving: invalid input is reported even though the window already closed; nothing is written', () => {
+// v1.1.188, on purpose: the window no longer closes before it is saved, so it says it itself (an alert came with what you typed gone)
+test('saving: invalid input is reported in the window; nothing is written', () => {
   const { h, mock } = configured();
-  assert.equal(h.ctx.saveSetupConfig(input({ monthlyIncome: 0 })), false);
-  assert.match(mock.ui.alerts[0], /Setup not saved: Monthly income must be/);
+  assert.equal(h.saveSetup(input({ monthlyIncome: 0 })), false);
+  assert.match(h.refused, /^Monthly income must be/);
+  assert.equal(mock.ui.alerts.length, 0);
   assert.equal(mock.ss.getSheetByName('Configuration'), null);
 });
 
@@ -92,7 +94,7 @@ test('net income for the emails includes other income in its own currency', () =
 
 test('card tips name your card; they come from the wizard\'s cards', () => {
   const { h, mock } = configured();
-  h.ctx.saveSetupConfig(input());
+  h.saveSetup(input());
   const cards = h.plain(h.ctx.readDashboardCards(mock.ss));
   // v1.1.104: with the product and the statement and payment days, for the card rewards in the summaries
   assert.deepEqual(cards.find(c => c.bank === 'BHD'), { bank: 'BHD', rate: 0.05, name: 'Mi País', product: 'BHD_MIPAIS', closeDay: 1, dueDay: 22 });
@@ -101,14 +103,14 @@ test('card tips name your card; they come from the wizard\'s cards', () => {
   assert.match(tips[0].text, /pharmacies earn 5% with your BHD Mi País card — about RD\$100 back/);
 });
 
-test('Setup Wizard: card section from the catalogue, other income field, closes while saving', () => {
+test('Setup Wizard: card section from the catalogue, other income field, closes once it is saved', () => {
   const mock = makeServices({ ui: true });
   const h = load({ services: mock.services });
   h.ctx.openSetupWizard();
   const html = mock.ui.dialogs[0].html;
   for (const piece of ['id="incomeLines"', 'id="deductionLines"', 'id="cardsBox"', 'id="saveBtn"', '"name":"Mi País"',
-                       '"name":"Clásica Mastercard"', '"name":"Super Cashback"', 'This window will close', 'google.script.host.close()']) {
+                       '"name":"Clásica Mastercard"', '"name":"Super Cashback"', 'saveFirst(', '.saveSetupConfig(config)', 'google.script.host.close()']) {
     assert.ok(html.includes(piece), piece);
   }
-  assert.ok(!html.includes('withSuccessHandler(function() {\n              statusEl.className = \'status success\''), 'no longer waits in the window');
+  assert.ok(html.indexOf('.finishSetup()') !== -1, 'the Dashboard is rebuilt with the window closed');
 });

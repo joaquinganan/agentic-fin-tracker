@@ -665,13 +665,13 @@ function saveIbkrConnection(input) {
   return true;
 }
 
-function removeIbkrConnection() {
+/** The token, the Query ID and what was known of them (v1.1.89: its expiry; v1.1.162: the last read). */
+function forgetIbkrConnection() {
   const props = PropertiesService.getScriptProperties();
-  props.deleteProperty(IBKR_TOKEN_PROPERTY);
-  props.deleteProperty(IBKR_QUERY_PROPERTY);
-  props.deleteProperty(IBKR_PENDING_PROPERTY);
-  props.deleteProperty(IBKR_TOKEN_EXPIRES_PROPERTY);   // v1.1.89
-  props.deleteProperty(IBKR_LAST_READ_PROPERTY);   // v1.1.162
+  [IBKR_TOKEN_PROPERTY, IBKR_QUERY_PROPERTY, IBKR_PENDING_PROPERTY, IBKR_TOKEN_EXPIRES_PROPERTY, IBKR_LAST_READ_PROPERTY].forEach(p => props.deleteProperty(p));
+}
+function removeIbkrConnection() {
+  forgetIbkrConnection();
   safeAlert('🔌 IBKR disconnected: the token and the Query ID were deleted from the script.\n' +
     'What was already read stays in the Investment Ledger. To revoke the token itself, do it in IBKR.');
   return true;

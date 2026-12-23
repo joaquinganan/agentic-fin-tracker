@@ -51,7 +51,7 @@ full, deductions taken off your net income.
    - Deductions: automatic (DOP salary, DR payroll rules) or entered manually
    - Banks to track (LAFISE, BANESCO, BHD, BDI, POPULAR, Scotiabank, QIK, Banreservas; a bank added in a newer version
      starts unticked in a saved setup, and a run that finds its emails says so) and, for each, your credit cards with their statement and payment days (**+ Another card** for a second card
-     from the same bank, up to 4; pick *No credit card* to remove one). Changing cards later (say, LAFISE Clásica →
+     from the same bank, up to 4; pick *No credit card* to remove one; unticking a bank hides its cards until you tick it again, v1.1.188). Changing cards later (say, LAFISE Clásica →
      Visa Gold) is just this: open the wizard — it opens with your saved setup — change the card and save.
    - Optionally, summary emails: daily and/or monthly (on the 1st), recipient, hour, and what the daily one includes.
      The daily one compares yesterday with a **typical day** (the median of your last 60 days, bills and fixed costs
@@ -192,7 +192,8 @@ Only one run can happen at a time; a second one is refused with a message.
   the row, then run **📅 Monitor by Date Range** for that date (a re-run without deleting is
   skipped as a duplicate). Type and Category, however, are refreshed by Recategorize.
 - **"Another run is already in progress":** wait for the running one's summary. A run killed
-  by the 6-minute limit releases the lock automatically.
+  by the 6-minute limit releases the lock automatically. A window says it without closing (v1.1.188): nothing was saved yet,
+  press its button again in a couple of minutes.
 - **"Could not parse" in the summary:** the thread was left unread in Gmail. Open the
   execution log, find `Amount not found | …`, and share that email's .eml.
 
@@ -235,7 +236,7 @@ properties, and the PDFs are opened inside the script.
 Since v1.1.165 Holdings shows your savings accounts in a block of their own, **Savings**, under the total invested: the balance, the
 statement's date, its value in US$ and whether it is under the minimum you want to keep. They are in no return and not in *TOTAL
 INVESTED*: that money comes and goes. BDI's *Cuenta Digital* (DOP and USD) is read from its monthly statement; for another bank, use
-**➕ Add Balance or Deposit** with Kind = **Savings**. Type the minimum, in US$, in the last column of **Investment Accounts**.
+**➕ Add Balance or Deposit** with Kind = **Savings** (for an account listed with another Kind, choosing it there changes it, v1.1.188). Type the minimum, in US$, in the last column of **Investment Accounts**.
 
 ### Interactive Brokers (IBKR): connecting
 

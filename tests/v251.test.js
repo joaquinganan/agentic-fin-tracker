@@ -11,7 +11,7 @@ const ago = hours => new Date(Date.now() - hours * 3600000).toISOString();
 function setup(record, savedHoursAgo) {
   const mock = makeServices({ ui: true });
   const h = load({ services: mock.services });
-  h.ctx.saveSetupConfig({ email: 'owner@example.com', incomeCurrency: 'DOP', monthlyIncome: 50000, deductionMode: 'manual',
+  h.saveSetup({ email: 'owner@example.com', incomeCurrency: 'DOP', monthlyIncome: 50000, deductionMode: 'manual',
     deductions: { ARS: 0, AFP: 0, ISR: 0, taxRate: 0 }, banksToTrack: { LAFISE: true },
     notify: { enabled: true, email: '', hour: 7, sections: { totals: true, cashback: true } }, timestamp: '2026-11-01T12:00:00Z' });
   if (record) mock.props.FT_SUMMARY_RUN = JSON.stringify(record);

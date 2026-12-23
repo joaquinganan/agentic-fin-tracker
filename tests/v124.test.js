@@ -78,7 +78,7 @@ const wizardInput = over => Object.assign({
 
 test('saving DOP + automatic: stores the calculated ARS/AFP/ISR and creates both daily triggers', () => {
   const { h, mock } = configured();
-  h.ctx.saveSetupConfig(wizardInput());
+  h.saveSetup(wizardInput());
   const c = h.plain(h.ctx.getConfig());
   assert.deepEqual([c.deductions.ARS, c.deductions.AFP, c.deductions.ISR, c.deductions.taxRate], [1520, 1435, 1854, 0]);
   assert.equal(c.deductionMode, 'auto');
@@ -87,13 +87,13 @@ test('saving DOP + automatic: stores the calculated ARS/AFP/ISR and creates both
   assert.equal(c.notifySections.cashback, false);
   assert.deepEqual(mock.triggers.map(t => [t.handler, t.hour]).sort(), [['runGmailMonitor', 6], ['sendDailySummary', 9]]);
 
-  h.ctx.saveSetupConfig(wizardInput({ notify: { enabled: false, hour: 8, sections: { totals: true } } }));
+  h.saveSetup(wizardInput({ notify: { enabled: false, hour: 8, sections: { totals: true } } }));
   assert.deepEqual(mock.triggers.map(t => t.handler), ['runGmailMonitor'], 'summary trigger removed when turned off');
 });
 
 test('Dashboard income box: ISR row for DOP, rate row for USD; card table points to the wizard until cards are set', () => {
   const { h, mock } = configured();
-  h.ctx.saveSetupConfig(wizardInput());
+  h.saveSetup(wizardInput());
   h.ctx.buildOrRefreshDashboard();
   const dash = mock.ss.getSheetByName('Dashboard');
   const all = [...dash.cells.values()].filter(v => typeof v === 'string');
@@ -110,7 +110,7 @@ test('Dashboard income box: ISR row for DOP, rate row for USD; card table points
 // ---------- Auto-fit columns
 test('columns widen to fit the data after a run; hidden columns and wider manual widths are kept', () => {
   const { h, mock } = configured();
-  h.ctx.saveSetupConfig(wizardInput({ notify: { enabled: false } }));
+  h.saveSetup(wizardInput({ notify: { enabled: false } }));
   const tx = mock.ss.getSheetByName('Transactions');
   tx.setColumnWidth(8, 500);                                      // user widened Email Subject by hand
   const msg = h.fakeMessage({ subject: 'Alerta de Consumo Banesco RD', from: 'notificaciones@banesco.com.do',
@@ -196,7 +196,7 @@ test('daily summary email: sections switch off, text is escaped, link to the Das
 
 test('daily summary delivery: trigger respects the on/off switch; the menu item always sends', () => {
   const { h, mock } = configured();
-  h.ctx.saveSetupConfig(wizardInput({ notify: { enabled: false, hour: 8, sections: { totals: true } } }));
+  h.saveSetup(wizardInput({ notify: { enabled: false, hour: 8, sections: { totals: true } } }));
   h.ctx.sendDailySummary();
   assert.equal(mock.gmail.sent.length, 0, 'turned off → the trigger sends nothing');
   h.ctx.sendDailySummaryNow();
@@ -205,7 +205,7 @@ test('daily summary delivery: trigger respects the on/off switch; the menu item 
   assert.match(mock.gmail.sent[0].options.htmlBody, /TEST_ID\/edit/);
 
   const only = { totals: true, vsAverage: false, transfers: false, recommendations: false, cashback: false }; // the wizard always sends all five
-  h.ctx.saveSetupConfig(wizardInput({ notify: { enabled: true, email: 'alerts@example.com', hour: 8, sections: only } }));
+  h.saveSetup(wizardInput({ notify: { enabled: true, email: 'alerts@example.com', hour: 8, sections: only } }));
   h.ctx.sendDailySummary();
   assert.equal(mock.gmail.sent[1].to, 'alerts@example.com');
   assert.ok(!mock.gmail.sent[1].options.htmlBody.includes('Recommendations'), 'only the chosen sections');

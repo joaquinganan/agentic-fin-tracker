@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.187"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.188"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -130,7 +130,9 @@ function withRunLock(fn, opts) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) {
     Logger.log("Another run is in progress — skipped.");
-    safeAlert("⏳ Another run is already in progress. Wait for its summary before starting a new one.");
+    // v1.1.188: opts.busy — what to say instead; '' when a window is open and says it itself (an alert could close it)
+    const busy = opts && opts.busy !== undefined ? opts.busy : "⏳ Another run is already in progress. Wait for its summary before starting a new one.";
+    if (busy) safeAlert(busy);
     return undefined;
   }
   RUN_STARTED_AT = runClock();   // v1.1.36
@@ -148,6 +150,33 @@ function withRunLock(fn, opts) {
     alerts.forEach(message => safeAlert(message, true));
   }
 }
+
+/**
+ * v1.1.188: a window that saves what you type stays open until it is saved. It closed 1.5 s after the button, and when another run
+ * held the run lock everything typed was gone. Now the button makes two calls: this one, short, only saves → { ok, message }
+ * (not saved: the window shows the message and the button works again); the second updates the sheets with the window closed.
+ */
+function saveFromWindow(fn) {
+  const saved = withRunLock(() => {
+    try { return fn(); } catch (error) {
+      Logger.log('Not saved from its window: ' + error);
+      return { ok: false, message: 'Could not save: ' + error };
+    }
+  }, { busy: '' });
+  return saved || { ok: false, message: 'Another run is in progress, so nothing was saved yet. Keep this window open and press the button again in a couple of minutes.' };
+}
+/** The page side of it: `saveFirst(saved, fail).<function that saves>(input)`; `saved` starts the second call. */
+const SAVE_FIRST_JS = `
+  function saveFirst(saved, fail) {
+    return google.script.run.withSuccessHandler(function (r) {
+      if (!r || !r.ok) { fail(r && r.message ? r.message : 'Not saved.'); return; }
+      saved(r);
+      setTimeout(function () { google.script.host.close(); }, 1500);
+    }).withFailureHandler(function (e) {
+      fail('Google did not answer (' + e + '). It may be saved already: press the button again, it is never saved twice.');
+    });
+  }
+`;
 
 /**
  * v1.1.80 (requested): the sheets where an edit during a run loses or misplaces data are protected while it runs:
@@ -259,7 +288,8 @@ function openSetupWizard() {
     banksToTrack: existing.banksToTrack || {},
     notifyEnabled: existing.notifyEnabled, notifyMonthly: existing.notifyMonthly, notifyEmail: existing.notifyEmail,
     notifyHour: existing.notifyHour, notifySections: existing.notifySections,
-    otherIncomes: existing.otherIncomes, otherDeductions: existing.otherDeductions, cards: existing.cards   // v1.1.59
+    otherIncomes: existing.otherIncomes, otherDeductions: existing.otherDeductions,   // v1.1.59
+    cards: (existing.cards || []).concat(existing.untickedCards || [])   // v1.1.188
   } : { email: defaultEmail };
   const hasPdfPassword = !!pdfPassword();   // v1.1.97: the window is told only whether there is one, never the password
   // v1.1.27: card catalogue for the "Credit Cards" section (public product facts only)
@@ -416,6 +446,7 @@ function openSetupWizard() {
             closes and the day payment is due. They feed the Dashboard's card table and the cashback tips.
             More than one card from a bank: "+ Another card". To remove one, pick "No credit card".</div>
           <div id="cardsBox"></div>
+          <div class="hint" id="untickedCards"></div>
 
           <div class="section-title">🔐 PDF Statements</div>
           <div class="form-group">
@@ -473,7 +504,7 @@ function openSetupWizard() {
           <div id="status" class="status"></div>
         </form>
       </div>
-      <script>
+      <script>${SAVE_FIRST_JS}
         const SECTIONS = ['totals', 'vsAverage', 'transfers', 'recommendations', 'cashback', 'investments'];
         function el(id) { return document.getElementById(id); }
         function show(id, on) { el(id).style.display = on ? '' : 'none'; }
@@ -587,8 +618,11 @@ function openSetupWizard() {
           if (link) link.style.display = rows.length < MAX_CARDS_PER_BANK &&
             rows.every(function(x) { return x.querySelector('.c-product').value !== 'none'; }) ? 'inline-block' : 'none';
         }
+        // v1.1.188: the cards of the banks not ticked, so that ticking one again brings them back
+        let UNTICKED_CARDS = [];
         function renderCards() {
-          const keep = readCards();
+          const keep = readCards().concat(UNTICKED_CARDS);
+          UNTICKED_CARDS = keep.filter(function(c) { const box = el('bank_' + String(c.bank).toLowerCase()); return c.product !== 'none' && !(box && box.checked); });
           let html = '';
           BANKS.forEach(function(b) {
             if (!el('bank_' + b.toLowerCase()).checked) return;
@@ -600,6 +634,8 @@ function openSetupWizard() {
             : '<div class="hint">Select a bank above to add its card.</div>';
           cardRows().forEach(function(r) { refreshCardRow(r.querySelector('.c-product')); });
           applyCards(keep);
+          const banks = UNTICKED_CARDS.map(function(c) { return c.bank; }).filter(function(b, i, all) { return all.indexOf(b) === i; });
+          el('untickedCards').textContent = banks.length ? 'Kept until you tick the bank again: the cards of ' + banks.join(', ') + '.' : '';
         }
         el('cardsBox').addEventListener('click', function(e) {
           const t = e.target;
@@ -664,15 +700,15 @@ function openSetupWizard() {
           if (EXISTING.notifySections) {
             SECTIONS.forEach(function(k) { if (k in EXISTING.notifySections) el('sec_' + k).checked = !!EXISTING.notifySections[k]; });
           }
+          UNTICKED_CARDS = (EXISTING.cards || []).slice();
           renderCards();
-          applyCards(EXISTING.cards);
           refresh();
         })();
 
         el('setupForm').addEventListener('submit', function(e) {
           e.preventDefault();
           const statusEl = el('status');
-          const fail = function(msg) { statusEl.className = 'status error'; statusEl.textContent = '❌ ' + msg; };
+          const fail = function(msg) { statusEl.className = 'status error'; statusEl.textContent = '❌ ' + msg; el('saveBtn').disabled = false; };
           const cur = el('incomeCurrency').value;
           const income = num('monthlyIncome');
           if (!(income > 0)) return fail('Monthly income must be a number greater than 0.');
@@ -711,16 +747,16 @@ function openSetupWizard() {
             },
             timestamp: new Date().toISOString()
           };
-          // v1.1.27: like the other long actions, the window closes right away and the
-          // sheet shows the progress (toasts) and a summary when it finishes.
+          // v1.1.27: the Dashboard is rebuilt with the window closed, and the sheet shows the progress and a summary.
+          // v1.1.188: closed only once the configuration is saved
           el('saveBtn').disabled = true;
           statusEl.className = 'status info';
-          statusEl.textContent = '⏳ Saving and rebuilding the Dashboard in the background — follow the progress at ' +
-            'the bottom-right of the sheet; a summary pops up when it finishes. This window will close.';
-          google.script.run
-            .withFailureHandler(function(error) { fail('Error: ' + error); el('saveBtn').disabled = false; })
-            .saveSetupConfig(config);
-          setTimeout(function() { google.script.host.close(); }, 1500);
+          statusEl.textContent = '⏳ Saving...';
+          saveFirst(function() {
+            statusEl.textContent = '✅ Saved. The Dashboard is rebuilt in the background: the progress shows at the bottom-right ' +
+              'of the sheet, and a summary pops up when it finishes.';
+            google.script.run.finishSetup();
+          }, fail).saveSetupConfig(config);
         });
       </script>
     </body>
@@ -909,66 +945,77 @@ function validateSetupInput(config) {
   return null;
 }
 
-function saveSetupConfig(config) {
-  // v1.1.27: the wizard window closes right away (like Monitor by Date Range), so
-  // everything the user needs to know is reported here: toasts while it works, and
-  // a summary alert (or the error) at the end. Runs under the run lock and rebuilds
-  // the Dashboard so new income, deductions and cards show at once.
+function saveSetupConfig(config) {   // → { ok, message }; v1.1.188: only saves (finishSetup does the rest)
   const problem = validateSetupInput(config);
-  if (problem) {
-    safeAlert("❌ Setup not saved: " + problem);
-    return false;
-  }
+  if (problem) return { ok: false, message: problem };
+  return saveFromWindow(() => {
+    const cards = (config.cards || []).concat(untickedCardsToKeep(config));
+    getOrCreateSheet(CONFIG_SHEET);
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(CONFIG_SHEET);
+    forgetSheetStyle(CONFIG_SHEET);   // v1.1.174
+
+    if (!Array.isArray(config.otherIncomes) && Number(config.otherIncome) > 0) {   // v1.1.59: the older single field
+      config.otherIncomes = [{ label: '', amount: Number(config.otherIncome), currency: config.otherIncomeCurrency === 'USD' ? 'USD' : 'DOP' }];
+    }
+    const dop = config.incomeCurrency === 'DOP';
+    const auto = dop && config.deductionMode === 'auto';
+    const calc = auto ? computeDrPayroll(config.monthlyIncome) : null;
+    const d = config.deductions || {};
+    const n = config.notify || {};
+    const rows = [
+      ["Key", "Value"],
+      ["email", String(config.email).trim()],
+      ["incomeCurrency", config.incomeCurrency],
+      ["monthlyIncome", Number(config.monthlyIncome)],
+      // v1.1.59: the lines, and their totals per currency (what the Dashboard converts at its live rates)
+      ["otherIncomes", JSON.stringify(normalizeMoneyLines(config.otherIncomes))],
+      ["otherDeductions", JSON.stringify(normalizeMoneyLines(config.otherDeductions))],
+    ].concat(moneyTotalsRows(config)).concat([
+      ["deductionMode", auto ? 'auto' : 'manual'],
+      ["ARS", auto ? calc.sfs : Number(d.ARS) || 0],
+      ["AFP", auto ? calc.afp : Number(d.AFP) || 0],
+      ["ISR", auto ? calc.isr : (dop ? Number(d.ISR) || 0 : 0)],
+      ["taxRate", dop ? 0 : Number(d.taxRate) || 0],
+      ["banksToTrack", JSON.stringify(config.banksToTrack)],
+      ["cards", JSON.stringify(cards.filter(c => c && c.product && c.product !== 'none').map(c => ({ bank: c.bank, product: c.product,
+        closeDay: Number(c.closeDay) || null, dueDay: Number(c.dueDay) || null,
+        name: c.product === 'other' ? String(c.name || '').trim() : '', cashback: c.product === 'other' ? Number(c.cashback) || 0 : null })))],
+      ["setupDate", config.timestamp || new Date().toISOString()],
+      ["notifyEnabled", !!n.enabled],
+      ["notifyMonthly", !!n.monthly],
+      ["notifyEmail", String(n.email || '').trim()],
+      ["notifyHour", Number(n.hour) || 8],
+      ["notifySections", JSON.stringify(Object.assign({}, SUMMARY_SECTIONS_DEFAULT, n.sections || {}))]
+    ]);
+    // v1.1.187: written over the one before — it was cleared first, and a cut in between left no configuration at all
+    const width = Math.max(2, sheet.getLastColumn());
+    sheet.clearFormats();
+    replaceRows(sheet, rows.map(r => r.concat(new Array(width - 2).fill(''))), width, 1);
+    ensureConfigNamedRanges();
+    savePdfPassword(config.pdfPassword);   // v1.1.97: to the user properties — it is not one of the rows above
+    createTrigger();   // the hour of the summaries is part of what is saved
+    Logger.log("✅ Config saved successfully");
+    return { ok: true };
+  });
+}
+
+/** v1.1.188: the saved cards of the banks this configuration unticks: they were deleted with them, days and all. */
+function untickedCardsToKeep(config) {
+  const saved = getConfig() || {}, given = config.cards || [];
+  return (saved.cards || []).concat(saved.untickedCards || [])
+    .filter(c => c && config.banksToTrack[c.bank] === false && !given.some(g => g && g.bank === c.bank));
+}
+
+/**
+ * The second call of the Setup Wizard, with its window closed: the sheets and the Dashboard, with toasts while it works and a
+ * summary alert (or the error) at the end (v1.1.27).
+ */
+function finishSetup() {
   return withRunLock(() => {
     try {
-      safeToast("Saving your configuration...", "📊 Financial Tracker", -1);
-      getOrCreateSheet(CONFIG_SHEET);
       const ss = SpreadsheetApp.getActiveSpreadsheet();
-      const sheet = ss.getSheetByName(CONFIG_SHEET);
-      forgetSheetStyle(CONFIG_SHEET);   // v1.1.174
-
-      if (!Array.isArray(config.otherIncomes) && Number(config.otherIncome) > 0) {   // v1.1.59: the older single field
-        config.otherIncomes = [{ label: '', amount: Number(config.otherIncome), currency: config.otherIncomeCurrency === 'USD' ? 'USD' : 'DOP' }];
-      }
-      const dop = config.incomeCurrency === 'DOP';
-      const auto = dop && config.deductionMode === 'auto';
-      const calc = auto ? computeDrPayroll(config.monthlyIncome) : null;
-      const d = config.deductions || {};
-      const n = config.notify || {};
-      const rows = [
-        ["Key", "Value"],
-        ["email", String(config.email).trim()],
-        ["incomeCurrency", config.incomeCurrency],
-        ["monthlyIncome", Number(config.monthlyIncome)],
-        // v1.1.59: the lines, and their totals per currency (what the Dashboard converts at its live rates)
-        ["otherIncomes", JSON.stringify(normalizeMoneyLines(config.otherIncomes))],
-        ["otherDeductions", JSON.stringify(normalizeMoneyLines(config.otherDeductions))],
-      ].concat(moneyTotalsRows(config)).concat([
-        ["deductionMode", auto ? 'auto' : 'manual'],
-        ["ARS", auto ? calc.sfs : Number(d.ARS) || 0],
-        ["AFP", auto ? calc.afp : Number(d.AFP) || 0],
-        ["ISR", auto ? calc.isr : (dop ? Number(d.ISR) || 0 : 0)],
-        ["taxRate", dop ? 0 : Number(d.taxRate) || 0],
-        ["banksToTrack", JSON.stringify(config.banksToTrack)],
-        ["cards", JSON.stringify((config.cards || []).filter(c => c && c.product && c.product !== 'none').map(c => ({ bank: c.bank, product: c.product,
-          closeDay: Number(c.closeDay) || null, dueDay: Number(c.dueDay) || null,
-          name: c.product === 'other' ? String(c.name || '').trim() : '', cashback: c.product === 'other' ? Number(c.cashback) || 0 : null })))],
-        ["setupDate", config.timestamp || new Date().toISOString()],
-        ["notifyEnabled", !!n.enabled],
-        ["notifyMonthly", !!n.monthly],
-        ["notifyEmail", String(n.email || '').trim()],
-        ["notifyHour", Number(n.hour) || 8],
-        ["notifySections", JSON.stringify(Object.assign({}, SUMMARY_SECTIONS_DEFAULT, n.sections || {}))]
-      ]);
-      // v1.1.187: written over the one before — it was cleared first, and a cut in between left no configuration at all
-      const width = Math.max(2, sheet.getLastColumn());
-      sheet.clearFormats();
-      replaceRows(sheet, rows.map(r => r.concat(new Array(width - 2).fill(''))), width, 1);
-      ensureConfigNamedRanges();
-      savePdfPassword(config.pdfPassword);   // v1.1.97: to the user properties — it is not one of the rows above
-      Logger.log("✅ Config saved successfully");
-
-      safeToast("Preparing sheets and daily triggers...", "📊 Financial Tracker", -1);
+      safeToast("Preparing the sheets...", "📊 Financial Tracker", -1);
       getOrCreateSheet(TRANSACTIONS_SHEET);
       initializeTransactionsSheet();
       // Custom Rules starts with one example row: Category "Exclude" leaves a
@@ -979,7 +1026,6 @@ function saveSetupConfig(config) {
         customRulesSheet.appendRow(["(example — delete this row)", "Exclude", "YOUR OWN NAME HERE",
           "Category=\"Exclude\" leaves a matching Transfer out of every Dashboard total (self-transfers)"]);
       }
-      createTrigger();
       ensureSheetOrder();
 
       safeToast("Rebuilding the Dashboard...", "📊 Financial Tracker", -1);
@@ -988,11 +1034,11 @@ function saveSetupConfig(config) {
       safeAlert(setupSavedMessage(getConfig(), ss));
       return true;
     } catch (error) {
-      Logger.log("❌ Error saving config: " + error);
-      safeAlert("❌ Setup could not finish: " + error + "\nWhatever was saved before the error is kept — run the Setup Wizard again.");
+      Logger.log("❌ Error after saving the config: " + error);
+      safeAlert("⚠️ Your configuration is saved, but the Dashboard could not be rebuilt: " + error + "\nTry 📊 Tracker › 📊 Dashboard.");
       return false;
     }
-  });
+  }, { busy: "✅ Configuration saved.\n\nAnother run is in progress: when it finishes, 📊 Tracker › 📊 Dashboard shows it with your changes." });
 }
 
 /** v1.1.27: what the user sees after saving the Setup Wizard. */
@@ -1578,17 +1624,19 @@ function resetSystem() {
   const ui = SpreadsheetApp.getUi();
   const response = ui.alert(
     '⚠️ This will delete everything the system created: Configuration, Transactions, every ' +
-    'Raw_<BANK> sheet, Bank Transfers, Incoming Transfers, Dashboard, Pivot, monthly summaries, Custom Rules, Unrecognized, the ' +
-    'record of emails already read, and the daily triggers (update and summary email). It cannot be undone.\n\n' +
+    'Raw_<BANK> sheet, Bank Transfers, Incoming Transfers, Dashboard, Year, Cards, Categories, Pivot, monthly summaries, Custom Rules and ' +
+    'Promotions (with what you typed in them), Unrecognized, the record of emails already read, the statements\' password, the IBKR ' +
+    'connection (its token) and the daily triggers (update and summary email). It cannot be undone.\n\n' +
     'Kept: the investment tabs (Investment Ledger, Holdings, Portfolio History, Investment Accounts) — ' +
     'they hold what you typed, which no email can bring back. Continue?',
     ui.ButtonSet.YES_NO);
-  
-  if (response === ui.Button.YES) {
+  if (response !== ui.Button.YES) return;
+  withRunLock(() => {   // v1.1.188: a run in progress would make the sheets again
     try {
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       const fixedNames = new Set([
-        CONFIG_SHEET, TRANSACTIONS_SHEET, "Bank Transfers", INCOMING_SHEET, "Dashboard",   // v1.1.53: Incoming
+        CONFIG_SHEET, TRANSACTIONS_SHEET, "Bank Transfers", INCOMING_SHEET, DASH_SHEET,   // v1.1.53: Incoming
+        YEAR_SHEET, CARDS_SHEET, "Categories", PROMOTIONS_SHEET,   // v1.1.188
         "Pivot - Category x Bank", CUSTOM_RULES_SHEET,
         UNRECOGNIZED_SHEET, READ_LOG_SHEET   // v1.1.49: without these, re-reading after a reset skipped every email
       ]);
@@ -1596,19 +1644,23 @@ function resetSystem() {
         const name = s.getName();
         return fixedNames.has(name) || name.startsWith("Raw_") || name.startsWith("Summary-");
       });
+      const gone = toDelete.map(s => s.getName());
       toDelete.forEach(s => {
         // Apps Script requires at least one sheet to remain in the workbook.
         if (ss.getSheets().length > 1) ss.deleteSheet(s);
       });
       deleteSystemTriggers(); // v1.1.19 (M12) / v1.1.24: only this system's triggers
-      keepDashboardEdits(null);   // v1.1.187
-      PropertiesService.getScriptProperties().deleteProperty(LAST_RUN_PROPERTY);   // v1.1.49: no "last update" from before the reset
       savePdfPassword({ remove: true });   // v1.1.97
-      ui.alert("✅ System reset (" + toDelete.length + " sheet(s) deleted). Run Setup Wizard to start again.");
+      forgetIbkrConnection();   // v1.1.188, with the rest of what the script kept (v1.1.49: only the "last update").
+      // Not DISPLAY_SIZE (your screen) nor SAVINGS_BALANCES (on their way to the Investment Ledger, which stays)
+      const props = PropertiesService.getScriptProperties();
+      [LAST_RUN_PROPERTY, SUMMARY_RUN_PROPERTY, STATEMENT_LOG_PROPERTY, CARD_DUE_PROPERTY, PUBLISHED_SEEN_PROPERTY, DASH_EDITS_PROPERTY].forEach(p => props.deleteProperty(p));
+      forgetSheets(gone);
+      safeAlert("✅ System reset (" + gone.length + " sheet(s) deleted). Run Setup Wizard to start again.");
     } catch (error) {
-      ui.alert("❌ Error: " + error);
+      safeAlert("❌ Error: " + error);
     }
-  }
+  });
 }
 
 // ============================================
@@ -1664,6 +1716,12 @@ function getConfig() {
       }
     }
     if (!config.incomeCurrency) config.incomeCurrency = 'USD';
+    // v1.1.188: a card of a bank you unticked is kept for the Setup Wizard and shown nowhere else
+    if (config.cards && config.banksToTrack) {
+      const unticked = c => !!c && config.banksToTrack[c.bank] === false;
+      config.untickedCards = config.cards.filter(unticked);
+      config.cards = config.cards.filter(c => !unticked(c));
+    }
     config.otherIncome = Number(config.otherIncome) || 0;                  // v1.1.27
     if (config.otherIncomeCurrency !== 'USD') config.otherIncomeCurrency = 'DOP';
     // v1.1.59: one "other income" became a list — an older setup's single one becomes its first line

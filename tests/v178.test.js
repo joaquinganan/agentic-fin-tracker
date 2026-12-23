@@ -42,7 +42,7 @@ test('several cards from one bank: validated, saved, and each one on the Dashboa
   assert.match(v([GOLD, CLASICA, other('A'), other('B'), other('C')]), /at most 4 cards per bank/);
   assert.equal(v([GOLD, CLASICA, other('A'), other('B'), { bank: 'LAFISE', product: 'none' }]), null, '"No credit card" rows don\'t count');
 
-  assert.equal(h.ctx.saveSetupConfig(input([CLASICA, GOLD, { bank: 'BHD', product: 'BHD_MIPAIS' }])), true);
+  assert.equal(h.saveSetup(input([CLASICA, GOLD, { bank: 'BHD', product: 'BHD_MIPAIS' }])), true);
   assert.deepEqual(h.plain(h.ctx.getConfig().cards).map(c => c.product), ['LAFISE_CLASICA', 'LAFISE_VISA_GOLD', 'BHD_MIPAIS']);
   assert.deepEqual(h.plain(mock.ss.getRangeByName('DASH_CARDS').getValues()).map(r => r.slice(0, 4)), [
     ['LAFISE · Clásica Mastercard', 0.1, 'Day 14', 'Day 7'], ['LAFISE · Visa Gold', 0.1, 'Day 3', 'Day 25'], ['BHD · Mi País', 0.05, '—', '—']]);
@@ -104,7 +104,7 @@ test('"Which card for what" follows your LAFISE card (v1.1.105: a column per car
 
 test('the Dashboard shows a column per card you have, its pick tinted', () => {
   let { h, mock } = configured();
-  h.ctx.saveSetupConfig(input([GOLD]));
+  h.saveSetup(input([GOLD]));
   let dash = mock.ss.getSheetByName('Cards');
   let all = [...dash.cells.values()];
   assert.ok(all.includes('LAFISE Visa Gold 10/10'));
@@ -112,7 +112,7 @@ test('the Dashboard shows a column per card you have, its pick tinted', () => {
   assert.ok(!all.includes('Taxi apps (Uber, DiDi)\n→ Ride apps & taxis'));
 
   ({ h, mock } = configured());
-  h.ctx.saveSetupConfig(input([CLASICA, GOLD]));
+  h.saveSetup(input([CLASICA, GOLD]));
   dash = mock.ss.getSheetByName('Cards');   // v1.1.109: "Which card for what" is on the Cards sheet
   all = [...dash.cells.values()];
   assert.ok(all.includes('LAFISE 10/10') && all.includes('LAFISE Visa Gold 10/10'));

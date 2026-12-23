@@ -82,7 +82,7 @@ test('the daily email\'s data-health line mentions what is waiting in Unrecogniz
 
 test('balances: the same account and date again updates it; another date adds a row (v1.1.35)', () => {
   const { h, mock } = configured();
-  const add = (date, amount) => h.ctx.addValuationEntry({ account: 'Pension fund', kind: 'Pension', date, mode: 'amount', amount, currency: 'DOP' });
+  const add = (date, amount) => h.addBalance({ account: 'Pension fund', kind: 'Pension', date, mode: 'amount', amount, currency: 'DOP' });
   add('2026-09-08', '890000');
   add('2026-09-08', '760000');                       // same statement, corrected
   assert.match(mock.ui.alerts[mock.ui.alerts.length - 1], /Balance updated \(same account and date\)/);

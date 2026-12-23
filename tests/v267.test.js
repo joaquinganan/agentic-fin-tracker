@@ -85,7 +85,7 @@ test('sent for real: the statement once, the late one once, also when the first 
   const sendEmail = mock.services.GmailApp.sendEmail;
   mock.services.GmailApp.sendEmail = function () { if (fails) throw new Error('no quota'); return sendEmail.apply(this, arguments); };
   const h = load({ services: mock.services }), ago = d => new Date(Date.now() - d * DAY).toISOString();
-  h.ctx.saveSetupConfig({ email: 'owner@example.com', incomeCurrency: 'DOP', monthlyIncome: 50000, deductionMode: 'manual', deductions: { ARS: 0, AFP: 0, ISR: 0, taxRate: 0 },
+  h.saveSetup({ email: 'owner@example.com', incomeCurrency: 'DOP', monthlyIncome: 50000, deductionMode: 'manual', deductions: { ARS: 0, AFP: 0, ISR: 0, taxRate: 0 },
     banksToTrack: { BHD: true }, notify: { enabled: true, email: '', hour: 7, sections: { totals: true } }, timestamp: '2026-11-01T12:00:00Z' });
   mock.props.FT_SUMMARY_RUN = JSON.stringify({ started: ago(1), sent: ago(1), cashback: true });
   mock.props.STATEMENT_LOG = JSON.stringify(Object.assign(entry('BHD card', { kind: 'card', closing: 18400, due: '2026-12-28', arrived: ago(0.2), read: ago(0.1) }),

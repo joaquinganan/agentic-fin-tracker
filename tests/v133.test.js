@@ -57,9 +57,9 @@ test('Add Fund / Pension Balance: a new row every statement, the account is list
   const { h, mock } = configured();
   h.ctx.buildOrRefreshDashboard();
   const entry = (date, units, price) => ({ account: 'Liquidity fund', kind: 'Fund', date, mode: 'units', units, unitPrice: price, currency: 'DOP', notes: '' });
-  assert.equal(h.ctx.addValuationEntry(entry('2026-07-31', '50', '2262.1')), true);
-  assert.equal(h.ctx.addValuationEntry(entry('2026-08-31', '50', '2277.6')), true);
-  assert.equal(h.ctx.addValuationEntry({ account: 'Pension fund', kind: 'Pension', date: '2026-08-31', mode: 'amount', amount: '800000', currency: 'DOP' }), true);
+  assert.equal(h.addBalance(entry('2026-07-31', '50', '2262.1')), true);
+  assert.equal(h.addBalance(entry('2026-08-31', '50', '2277.6')), true);
+  assert.equal(h.addBalance({ account: 'Pension fund', kind: 'Pension', date: '2026-08-31', mode: 'amount', amount: '800000', currency: 'DOP' }), true);
   const ledger = mock.ss.getSheetByName('Investment Ledger')._rows(12);
   assert.equal(ledger.filter(r => r[2] === 'Valuation').length, 3, 'rows are added, never overwritten');
   const accounts = mock.ss.getSheetByName('Investment Accounts')._rows(4).map(r => [r[0], r[1]]);
@@ -72,14 +72,14 @@ test('Add Fund / Pension Balance: a new row every statement, the account is list
   assert.notEqual(lastToast(mock).timeout, -1);
   assert.match(mock.ui.alerts[mock.ui.alerts.length - 1], /Balance saved[\s\S]*Pension fund — DOP 800,000.00 as of 2026-08-31/);
   // invalid: nothing saved
-  assert.equal(h.ctx.addValuationEntry({ account: '', date: '2026-08-31', mode: 'amount', amount: '5', currency: 'DOP' }), false);
-  assert.match(mock.ui.alerts[mock.ui.alerts.length - 1], /Balance not saved: Give the account a name/);
+  assert.equal(h.addBalance({ account: '', date: '2026-08-31', mode: 'amount', amount: '5', currency: 'DOP' }), false);
+  assert.match(h.refused, /^Give the account a name/);   // v1.1.188: said in the window, still open
   assert.equal(mock.ss.getSheetByName('Investment Ledger')._rows(12).length, ledger.length);
 });
 
-test('the balance dialog: fields, the accounts already used, and it closes while saving', () => {
+test('the balance dialog: fields, the accounts already used, and it closes once it is saved', () => {
   const { h, mock } = configured();
-  h.ctx.addValuationEntry({ account: 'Liquidity fund', kind: 'Fund', date: '2026-08-31', mode: 'amount', amount: '1000', currency: 'DOP' });
+  h.addBalance({ account: 'Liquidity fund', kind: 'Fund', date: '2026-08-31', mode: 'amount', amount: '1000', currency: 'DOP' });
   mock.ui.dialogs.length = 0;
   h.ctx.openValuationDialog();
   const d = mock.ui.dialogs[0];

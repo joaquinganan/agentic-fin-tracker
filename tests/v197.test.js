@@ -121,15 +121,15 @@ test('the Wizard saves it in the user properties only; the window says there is 
     mock.ss.getSheets().map(s => s.getLastRow() ? s.getDataRange().getValues() : [])]);
   h.ctx.openSetupWizard();
   assert.ok(!mock.ui.dialogs[0].html.includes('id="pdfPasswordRemove"'));
-  h.ctx.saveSetupConfig(wizard({ pdfPassword: { value: ' 99988877766 ', remove: false } }));
+  h.saveSetup(wizard({ pdfPassword: { value: ' 99988877766 ', remove: false } }));
   assert.deepEqual(mock.userProps, { PDF_STATEMENT_PASSWORD: '99988877766' });
   h.ctx.openSetupWizard();
   const html = mock.ui.dialogs[1].html;
   assert.ok(/type="password" id="pdfPassword"/.test(html) && html.includes('A password is saved') && html.includes('id="pdfPasswordRemove"'));
   assert.ok(!everywhere().includes('99988877766'), 'not in a sheet, the log, an alert, the window or the script properties');
-  h.ctx.saveSetupConfig(wizard({ pdfPassword: { value: '', remove: false } }));
+  h.saveSetup(wizard({ pdfPassword: { value: '', remove: false } }));
   assert.equal(h.ctx.pdfPassword(), '99988877766', 'an empty field keeps it');
-  h.ctx.saveSetupConfig(wizard({ pdfPassword: { value: '', remove: true } }));
+  h.saveSetup(wizard({ pdfPassword: { value: '', remove: true } }));
   assert.equal(h.ctx.pdfPassword(), '');
 });
 

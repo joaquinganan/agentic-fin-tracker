@@ -86,6 +86,12 @@ function load(options) {
     get: name => vm.runInContext(name, ctx),
     /** Date created inside the script realm, so `instanceof Date` behaves as in Apps Script. */
     date: (y, m, d, hh, mm) => vm.runInContext(`new Date(${y}, ${m - 1}, ${d}, ${hh || 12}, ${mm || 0})`, ctx),
+    /** Saves as a window does (v1.1.188): one call saves and, once saved, a second one updates the sheets. → whether it was saved;
+        not saved, the window shows `refused` (nothing pops up over it) */
+    fromWindow(save, input, finish) { const r = ctx[save](input); if (r.ok) ctx[finish](r.message); this.refused = r.ok ? '' : r.message; return r.ok; },
+    addBalance(entry) { return this.fromWindow('addValuationEntry', entry, 'finishInvestmentEntry'); },
+    pastePortfolio(entry) { return this.fromWindow('savePortfolioPaste', entry, 'finishInvestmentEntry'); },
+    saveSetup(config) { return this.fromWindow('saveSetupConfig', config, 'finishSetup'); },
     /** Plain JSON copy, so assertions don't trip over cross-realm prototypes. */
     plain: x => JSON.parse(JSON.stringify(x, (k, v) => (v instanceof Object && v.constructor && v.constructor.name === 'Set') ? [...v] : v)),
     fakeMessage({ subject, from, body, date, id }) {

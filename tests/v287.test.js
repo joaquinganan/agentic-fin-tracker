@@ -311,7 +311,7 @@ test('Paste a portfolio: cut at any write, the ledger keeps every other row, and
   const PASTE = ['GOOGL', '2.5', '$800.00', '+$150.00 (+23.08%)'].join('\n');
   const make = () => invBook(h => [led(h, 5, 'HAPI', 'Buy', { t: 'AAPL', q: 2, p: 110, amount: 220, id: 'gmail:a' }), led(h, 3, 'Fund', 'Valuation', { amount: 1000 }),
     led(h, 10, 'HAPI', 'Snapshot', { t: 'AAPL', q: 2, p: 100, amount: 200 }), led(h, 10, 'HAPI', 'Snapshot', { t: 'MSFT', q: 1, p: 300, amount: 300 })]);
-  atEveryCut(make, b => b.h.ctx.savePortfolioPaste({ account: 'HAPI', date: '2026-12-10', text: PASTE }), (b, at) => {
+  atEveryCut(make, b => b.h.pastePortfolio({ account: 'HAPI', date: '2026-12-10', text: PASTE }), (b, at) => {
     const rows = b.rows('Investment Ledger', 12);
     assert.deepEqual(rows.filter(r => r[2] !== 'Snapshot').map(r => r[2]).sort(), ['Buy', 'Valuation'], at);
     const snap = rows.filter(r => r[2] === 'Snapshot').map(r => r[3]).sort().join();
@@ -323,7 +323,7 @@ test('Setup Wizard: cut at any write, the configuration is the one before or the
   const INPUT = { email: 'owner@example.com', incomeCurrency: 'DOP', monthlyIncome: 50000, deductionMode: 'auto', deductions: { ARS: 0, AFP: 0, ISR: 0, taxRate: 0 },
     banksToTrack: { LAFISE: true, BHD: true }, notify: { enabled: false }, timestamp: '2026-12-18T12:00:00Z' };
   const seen = new Set();
-  atEveryCut(book, b => b.h.ctx.saveSetupConfig(INPUT), (b, at) => {
+  atEveryCut(book, b => b.h.saveSetup(INPUT), (b, at) => {
     const c = b.h.ctx.getConfig();
     assert.ok(c && c.email, at);
     const key = c.email + ' ' + c.monthlyIncome;
@@ -334,7 +334,7 @@ test('Setup Wizard: cut at any write, the configuration is the one before or the
   // a shorter configuration leaves nothing of the longer one
   const b = book(), cfg = b.mock.ss.getSheetByName('Configuration');
   for (let i = 0; i < 40; i++) cfg.appendRow(['old key ' + i, i, 'extra']);
-  b.h.ctx.saveSetupConfig(INPUT);
+  b.h.saveSetup(INPUT);
   assert.deepEqual([...cfg.cells.values()].filter(v => /^old key|^extra/.test(String(v))), []);
 });
 

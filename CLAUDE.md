@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.187** (23 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.188** (23 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.187)
+## 2. Estado actual (v1.1.188)
 
-- **935 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **947 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -190,6 +190,11 @@ git push
 - **Reescribir una hoja (v1.1.187):** con `replaceRows`, una sola escritura, nunca borrar y luego escribir: un corte en medio pierde lo que solo esa hoja
   tiene. Antes de `rebuildDerivedSheets`, siempre `importTypedTransfers`. `cutAt` (`tests/v287.test.js`) corta la corrida antes de cada escritura.
   Lo editado en el Dashboard se guarda en `DASHBOARD_EDITS` mientras se reconstruye (`keepDashboardEdits`).
+- **Una ventana que guarda lo escrito (v1.1.188)** hace dos llamadas: la primera solo guarda, con `saveFromWindow` → `{ ok, message }` (en la página,
+  `saveFirst`, de `SAVE_FIRST_JS`), y la ventana se cierra solo si `ok`; la segunda (`finishSetup`, `finishInvestmentEntry`) actualiza las hojas con la
+  ventana cerrada. Con una ventana abierta, el servidor no muestra avisos (`busy: ''`). Un texto que aparece al salir de un campo necesita su
+  altura fija: mueve el botón que se está pulsando y el clic se pierde.
+- **Una propiedad o una hoja nueva** va en *Reset System* (`resetSystem`), o en lo que conserva: `tests/v288.test.js` falla si no.
 - **Un texto que viene de fuera** (correo, reporte, lista) pasa por `cellText` antes de ir a una celda: si empieza con "=" o "+", Sheets lo toma por
   una fórmula (v1.1.187). Un texto propio tampoco empieza así.
 - **El Investment Ledger se lee con `readLedger`** (v1.1.187), que da un solo nombre a cada cuenta; Portfolio History, con `readHistory(names)`.
@@ -338,12 +343,11 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   `tools/promotions-update.md`; la tarea programada abre un PR, nunca escribe en `main`). Popular y BHD rechazan las
   lecturas automáticas (403): no se rodea el bloqueo; van a mano en la hoja. Falta: los reglamentos PDF de LAFISE
   (tarjetas y topes; usan *object streams*, que `09_pdfText.gs` no lee) y usarlas en "Which card for what".
-- **Red de la tarea de promociones:** el 14 y el 21 dic. no pudo abrir banesco.com.do, lafise.com ni bdi.com.do (la red del entorno en la nube los
-  bloquea; se permiten en claude.ai/code). La lista de diciembre vence el 31 y nada avisa que está vieja.
-- **Regresión del 23 dic. (sin corregir; v1.1.186–187 corrigieron el resto):**
+- **Tarea de promociones:** lee los tres bancos desde el 23 dic. (sus sitios se permiten en la red del entorno, en claude.ai/code). Nada avisa si la lista
+  está vieja. `tests/v202.test.js` fija promociones de la lista vigente: cada corrida que quita vencidas tiene que cambiar la prueba (PR #3); falta que use
+  una copia fija en `tests/fixtures/`. `bdi.com.do/tarjetas-de-credito/` da 404.
+- **Regresión del 23 dic. (sin corregir; v1.1.186–188 corrigieron el resto):**
   - `sameHolder` compara solo dos palabras.
-  - Setup Wizard, Add Balance y Paste se cierran aunque otra corrida tenga el candado, y pierden lo escrito.
-  - Reset System deja Year, Cards, Categories, Promotions y el token de IBKR. Desmarcar un banco en el Wizard borra sus tarjetas; Add Balance ignora *Kind* si la cuenta existe.
   - Resumen diario: "Nov 1–31"; el día 1 aconseja gastar "by" el último día del mes anterior; el último día, el ritmo suma fijos por pagar. Un Split cuenta como dos pagos en el mensual.
   - Mejoras: Holdings se redibuja entero cada mañana (~60 % de las llamadas); README y el menú de USER_GUIDE, atrasados.
 - **Couriers (v1.1.183):** *Couriers & shipping* alimenta la regla de LAFISE Clásica. La promoción de BDI va por `merchants`: en

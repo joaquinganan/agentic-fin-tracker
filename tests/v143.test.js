@@ -90,7 +90,7 @@ test('ledger rows without a date are flagged — they are not counted (reported:
 
 test('a deposit from the dialog keeps its date (the check v1.1.40 missed)', () => {
   const { h, mock } = book();
-  h.ctx.addValuationEntry({ account: 'HAPI', kind: 'Broker', date: '2026-06-12', mode: 'deposit', amount: '59.99', currency: 'USD' });
+  h.addBalance({ account: 'HAPI', kind: 'Broker', date: '2026-06-12', mode: 'deposit', amount: '59.99', currency: 'USD' });
   const row = mock.ss.getSheetByName('Investment Ledger')._rows(12)[0];
   assert.equal(typeof row[0].getFullYear, 'function', 'a real date');
   assert.equal(h.ctx.normalizeDateForCompare(row[0]), '2026-06-12');

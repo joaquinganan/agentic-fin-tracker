@@ -129,7 +129,7 @@ test('daily email sent: reads the saved date (wiring)', () => {
   const { h, mock } = book(true);
   mock.ss.insertSheet('Transactions');
   mock.ss.insertSheet('Custom Rules');
-  h.ctx.saveSetupConfig({ email: 'owner@example.com', incomeCurrency: 'DOP', monthlyIncome: 50000, deductionMode: 'manual',
+  h.saveSetup({ email: 'owner@example.com', incomeCurrency: 'DOP', monthlyIncome: 50000, deductionMode: 'manual',
     deductions: { ARS: 0, AFP: 0, ISR: 0, taxRate: 0 }, banksToTrack: { BHD: true },
     notify: { enabled: true, email: '', hour: 9, sections: { totals: true } }, timestamp: '2026-09-25T12:00:00Z' });
   mock.props.IBKR_FLEX_TOKEN_EXPIRES = keyIn(h, 5);

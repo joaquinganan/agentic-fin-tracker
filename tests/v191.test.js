@@ -21,7 +21,7 @@ function setup() {
 }
 
 function fill(h, days, positions, transactions) {
-  h.ctx.saveSetupConfig({ email: 'owner@example.com', incomeCurrency: 'DOP', monthlyIncome: 50000, deductionMode: 'manual',
+  h.saveSetup({ email: 'owner@example.com', incomeCurrency: 'DOP', monthlyIncome: 50000, deductionMode: 'manual',
     deductions: { ARS: 0, AFP: 0, ISR: 0, taxRate: 0 }, banksToTrack: { BHD: true },
     notify: { enabled: true, email: '', hour: 7, sections: { totals: true } }, timestamp: '2026-11-01T12:00:00Z' });
   const ss = h.ctx.SpreadsheetApp.getActiveSpreadsheet();

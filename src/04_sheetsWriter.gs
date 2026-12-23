@@ -1716,6 +1716,15 @@ function rememberSheetGroup(sheet, kind, first, last) {
     PropertiesService.getScriptProperties().setProperty(SHEET_GROUPS_PROPERTY, JSON.stringify(all));
   } catch (error) { Logger.log('Groups of ' + sheet.getName() + ' not recorded: ' + error); }
 }
+/** v1.1.188: what is kept about sheets that are deleted for good (Reset System): their look, groups and column widths. */
+function forgetSheets(names) {
+  const props = PropertiesService.getScriptProperties();
+  [[SHEET_STYLES_PROPERTY, readSheetStyles()], [SHEET_GROUPS_PROPERTY, readSheetGroups()]].forEach(([property, all]) => {
+    names.forEach(name => { delete all[name]; });
+    props.setProperty(property, JSON.stringify(all));
+  });
+  names.forEach(name => props.deleteProperty('COLUMN_FIT:' + name));
+}
 function removeSheetGroups(sheet) {
   const started = Date.now(), name = sheet.getName(), all = readSheetGroups();
   let calls = 0, missed = !all[name];

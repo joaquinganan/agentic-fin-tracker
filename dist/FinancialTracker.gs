@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.187 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.188 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.187"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.188"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -143,7 +143,9 @@ function withRunLock(fn, opts) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) {
     Logger.log("Another run is in progress — skipped.");
-    safeAlert("⏳ Another run is already in progress. Wait for its summary before starting a new one.");
+    // v1.1.188: opts.busy — what to say instead; '' when a window is open and says it itself (an alert could close it)
+    const busy = opts && opts.busy !== undefined ? opts.busy : "⏳ Another run is already in progress. Wait for its summary before starting a new one.";
+    if (busy) safeAlert(busy);
     return undefined;
   }
   RUN_STARTED_AT = runClock();   // v1.1.36
@@ -161,6 +163,33 @@ function withRunLock(fn, opts) {
     alerts.forEach(message => safeAlert(message, true));
   }
 }
+
+/**
+ * v1.1.188: a window that saves what you type stays open until it is saved. It closed 1.5 s after the button, and when another run
+ * held the run lock everything typed was gone. Now the button makes two calls: this one, short, only saves → { ok, message }
+ * (not saved: the window shows the message and the button works again); the second updates the sheets with the window closed.
+ */
+function saveFromWindow(fn) {
+  const saved = withRunLock(() => {
+    try { return fn(); } catch (error) {
+      Logger.log('Not saved from its window: ' + error);
+      return { ok: false, message: 'Could not save: ' + error };
+    }
+  }, { busy: '' });
+  return saved || { ok: false, message: 'Another run is in progress, so nothing was saved yet. Keep this window open and press the button again in a couple of minutes.' };
+}
+/** The page side of it: `saveFirst(saved, fail).<function that saves>(input)`; `saved` starts the second call. */
+const SAVE_FIRST_JS = `
+  function saveFirst(saved, fail) {
+    return google.script.run.withSuccessHandler(function (r) {
+      if (!r || !r.ok) { fail(r && r.message ? r.message : 'Not saved.'); return; }
+      saved(r);
+      setTimeout(function () { google.script.host.close(); }, 1500);
+    }).withFailureHandler(function (e) {
+      fail('Google did not answer (' + e + '). It may be saved already: press the button again, it is never saved twice.');
+    });
+  }
+`;
 
 /**
  * v1.1.80 (requested): the sheets where an edit during a run loses or misplaces data are protected while it runs:
@@ -272,7 +301,8 @@ function openSetupWizard() {
     banksToTrack: existing.banksToTrack || {},
     notifyEnabled: existing.notifyEnabled, notifyMonthly: existing.notifyMonthly, notifyEmail: existing.notifyEmail,
     notifyHour: existing.notifyHour, notifySections: existing.notifySections,
-    otherIncomes: existing.otherIncomes, otherDeductions: existing.otherDeductions, cards: existing.cards   // v1.1.59
+    otherIncomes: existing.otherIncomes, otherDeductions: existing.otherDeductions,   // v1.1.59
+    cards: (existing.cards || []).concat(existing.untickedCards || [])   // v1.1.188
   } : { email: defaultEmail };
   const hasPdfPassword = !!pdfPassword();   // v1.1.97: the window is told only whether there is one, never the password
   // v1.1.27: card catalogue for the "Credit Cards" section (public product facts only)
@@ -429,6 +459,7 @@ function openSetupWizard() {
             closes and the day payment is due. They feed the Dashboard's card table and the cashback tips.
             More than one card from a bank: "+ Another card". To remove one, pick "No credit card".</div>
           <div id="cardsBox"></div>
+          <div class="hint" id="untickedCards"></div>
 
           <div class="section-title">🔐 PDF Statements</div>
           <div class="form-group">
@@ -486,7 +517,7 @@ function openSetupWizard() {
           <div id="status" class="status"></div>
         </form>
       </div>
-      <script>
+      <script>${SAVE_FIRST_JS}
         const SECTIONS = ['totals', 'vsAverage', 'transfers', 'recommendations', 'cashback', 'investments'];
         function el(id) { return document.getElementById(id); }
         function show(id, on) { el(id).style.display = on ? '' : 'none'; }
@@ -600,8 +631,11 @@ function openSetupWizard() {
           if (link) link.style.display = rows.length < MAX_CARDS_PER_BANK &&
             rows.every(function(x) { return x.querySelector('.c-product').value !== 'none'; }) ? 'inline-block' : 'none';
         }
+        // v1.1.188: the cards of the banks not ticked, so that ticking one again brings them back
+        let UNTICKED_CARDS = [];
         function renderCards() {
-          const keep = readCards();
+          const keep = readCards().concat(UNTICKED_CARDS);
+          UNTICKED_CARDS = keep.filter(function(c) { const box = el('bank_' + String(c.bank).toLowerCase()); return c.product !== 'none' && !(box && box.checked); });
           let html = '';
           BANKS.forEach(function(b) {
             if (!el('bank_' + b.toLowerCase()).checked) return;
@@ -613,6 +647,8 @@ function openSetupWizard() {
             : '<div class="hint">Select a bank above to add its card.</div>';
           cardRows().forEach(function(r) { refreshCardRow(r.querySelector('.c-product')); });
           applyCards(keep);
+          const banks = UNTICKED_CARDS.map(function(c) { return c.bank; }).filter(function(b, i, all) { return all.indexOf(b) === i; });
+          el('untickedCards').textContent = banks.length ? 'Kept until you tick the bank again: the cards of ' + banks.join(', ') + '.' : '';
         }
         el('cardsBox').addEventListener('click', function(e) {
           const t = e.target;
@@ -677,15 +713,15 @@ function openSetupWizard() {
           if (EXISTING.notifySections) {
             SECTIONS.forEach(function(k) { if (k in EXISTING.notifySections) el('sec_' + k).checked = !!EXISTING.notifySections[k]; });
           }
+          UNTICKED_CARDS = (EXISTING.cards || []).slice();
           renderCards();
-          applyCards(EXISTING.cards);
           refresh();
         })();
 
         el('setupForm').addEventListener('submit', function(e) {
           e.preventDefault();
           const statusEl = el('status');
-          const fail = function(msg) { statusEl.className = 'status error'; statusEl.textContent = '❌ ' + msg; };
+          const fail = function(msg) { statusEl.className = 'status error'; statusEl.textContent = '❌ ' + msg; el('saveBtn').disabled = false; };
           const cur = el('incomeCurrency').value;
           const income = num('monthlyIncome');
           if (!(income > 0)) return fail('Monthly income must be a number greater than 0.');
@@ -724,16 +760,16 @@ function openSetupWizard() {
             },
             timestamp: new Date().toISOString()
           };
-          // v1.1.27: like the other long actions, the window closes right away and the
-          // sheet shows the progress (toasts) and a summary when it finishes.
+          // v1.1.27: the Dashboard is rebuilt with the window closed, and the sheet shows the progress and a summary.
+          // v1.1.188: closed only once the configuration is saved
           el('saveBtn').disabled = true;
           statusEl.className = 'status info';
-          statusEl.textContent = '⏳ Saving and rebuilding the Dashboard in the background — follow the progress at ' +
-            'the bottom-right of the sheet; a summary pops up when it finishes. This window will close.';
-          google.script.run
-            .withFailureHandler(function(error) { fail('Error: ' + error); el('saveBtn').disabled = false; })
-            .saveSetupConfig(config);
-          setTimeout(function() { google.script.host.close(); }, 1500);
+          statusEl.textContent = '⏳ Saving...';
+          saveFirst(function() {
+            statusEl.textContent = '✅ Saved. The Dashboard is rebuilt in the background: the progress shows at the bottom-right ' +
+              'of the sheet, and a summary pops up when it finishes.';
+            google.script.run.finishSetup();
+          }, fail).saveSetupConfig(config);
         });
       </script>
     </body>
@@ -922,66 +958,77 @@ function validateSetupInput(config) {
   return null;
 }
 
-function saveSetupConfig(config) {
-  // v1.1.27: the wizard window closes right away (like Monitor by Date Range), so
-  // everything the user needs to know is reported here: toasts while it works, and
-  // a summary alert (or the error) at the end. Runs under the run lock and rebuilds
-  // the Dashboard so new income, deductions and cards show at once.
+function saveSetupConfig(config) {   // → { ok, message }; v1.1.188: only saves (finishSetup does the rest)
   const problem = validateSetupInput(config);
-  if (problem) {
-    safeAlert("❌ Setup not saved: " + problem);
-    return false;
-  }
+  if (problem) return { ok: false, message: problem };
+  return saveFromWindow(() => {
+    const cards = (config.cards || []).concat(untickedCardsToKeep(config));
+    getOrCreateSheet(CONFIG_SHEET);
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(CONFIG_SHEET);
+    forgetSheetStyle(CONFIG_SHEET);   // v1.1.174
+
+    if (!Array.isArray(config.otherIncomes) && Number(config.otherIncome) > 0) {   // v1.1.59: the older single field
+      config.otherIncomes = [{ label: '', amount: Number(config.otherIncome), currency: config.otherIncomeCurrency === 'USD' ? 'USD' : 'DOP' }];
+    }
+    const dop = config.incomeCurrency === 'DOP';
+    const auto = dop && config.deductionMode === 'auto';
+    const calc = auto ? computeDrPayroll(config.monthlyIncome) : null;
+    const d = config.deductions || {};
+    const n = config.notify || {};
+    const rows = [
+      ["Key", "Value"],
+      ["email", String(config.email).trim()],
+      ["incomeCurrency", config.incomeCurrency],
+      ["monthlyIncome", Number(config.monthlyIncome)],
+      // v1.1.59: the lines, and their totals per currency (what the Dashboard converts at its live rates)
+      ["otherIncomes", JSON.stringify(normalizeMoneyLines(config.otherIncomes))],
+      ["otherDeductions", JSON.stringify(normalizeMoneyLines(config.otherDeductions))],
+    ].concat(moneyTotalsRows(config)).concat([
+      ["deductionMode", auto ? 'auto' : 'manual'],
+      ["ARS", auto ? calc.sfs : Number(d.ARS) || 0],
+      ["AFP", auto ? calc.afp : Number(d.AFP) || 0],
+      ["ISR", auto ? calc.isr : (dop ? Number(d.ISR) || 0 : 0)],
+      ["taxRate", dop ? 0 : Number(d.taxRate) || 0],
+      ["banksToTrack", JSON.stringify(config.banksToTrack)],
+      ["cards", JSON.stringify(cards.filter(c => c && c.product && c.product !== 'none').map(c => ({ bank: c.bank, product: c.product,
+        closeDay: Number(c.closeDay) || null, dueDay: Number(c.dueDay) || null,
+        name: c.product === 'other' ? String(c.name || '').trim() : '', cashback: c.product === 'other' ? Number(c.cashback) || 0 : null })))],
+      ["setupDate", config.timestamp || new Date().toISOString()],
+      ["notifyEnabled", !!n.enabled],
+      ["notifyMonthly", !!n.monthly],
+      ["notifyEmail", String(n.email || '').trim()],
+      ["notifyHour", Number(n.hour) || 8],
+      ["notifySections", JSON.stringify(Object.assign({}, SUMMARY_SECTIONS_DEFAULT, n.sections || {}))]
+    ]);
+    // v1.1.187: written over the one before — it was cleared first, and a cut in between left no configuration at all
+    const width = Math.max(2, sheet.getLastColumn());
+    sheet.clearFormats();
+    replaceRows(sheet, rows.map(r => r.concat(new Array(width - 2).fill(''))), width, 1);
+    ensureConfigNamedRanges();
+    savePdfPassword(config.pdfPassword);   // v1.1.97: to the user properties — it is not one of the rows above
+    createTrigger();   // the hour of the summaries is part of what is saved
+    Logger.log("✅ Config saved successfully");
+    return { ok: true };
+  });
+}
+
+/** v1.1.188: the saved cards of the banks this configuration unticks: they were deleted with them, days and all. */
+function untickedCardsToKeep(config) {
+  const saved = getConfig() || {}, given = config.cards || [];
+  return (saved.cards || []).concat(saved.untickedCards || [])
+    .filter(c => c && config.banksToTrack[c.bank] === false && !given.some(g => g && g.bank === c.bank));
+}
+
+/**
+ * The second call of the Setup Wizard, with its window closed: the sheets and the Dashboard, with toasts while it works and a
+ * summary alert (or the error) at the end (v1.1.27).
+ */
+function finishSetup() {
   return withRunLock(() => {
     try {
-      safeToast("Saving your configuration...", "📊 Financial Tracker", -1);
-      getOrCreateSheet(CONFIG_SHEET);
       const ss = SpreadsheetApp.getActiveSpreadsheet();
-      const sheet = ss.getSheetByName(CONFIG_SHEET);
-      forgetSheetStyle(CONFIG_SHEET);   // v1.1.174
-
-      if (!Array.isArray(config.otherIncomes) && Number(config.otherIncome) > 0) {   // v1.1.59: the older single field
-        config.otherIncomes = [{ label: '', amount: Number(config.otherIncome), currency: config.otherIncomeCurrency === 'USD' ? 'USD' : 'DOP' }];
-      }
-      const dop = config.incomeCurrency === 'DOP';
-      const auto = dop && config.deductionMode === 'auto';
-      const calc = auto ? computeDrPayroll(config.monthlyIncome) : null;
-      const d = config.deductions || {};
-      const n = config.notify || {};
-      const rows = [
-        ["Key", "Value"],
-        ["email", String(config.email).trim()],
-        ["incomeCurrency", config.incomeCurrency],
-        ["monthlyIncome", Number(config.monthlyIncome)],
-        // v1.1.59: the lines, and their totals per currency (what the Dashboard converts at its live rates)
-        ["otherIncomes", JSON.stringify(normalizeMoneyLines(config.otherIncomes))],
-        ["otherDeductions", JSON.stringify(normalizeMoneyLines(config.otherDeductions))],
-      ].concat(moneyTotalsRows(config)).concat([
-        ["deductionMode", auto ? 'auto' : 'manual'],
-        ["ARS", auto ? calc.sfs : Number(d.ARS) || 0],
-        ["AFP", auto ? calc.afp : Number(d.AFP) || 0],
-        ["ISR", auto ? calc.isr : (dop ? Number(d.ISR) || 0 : 0)],
-        ["taxRate", dop ? 0 : Number(d.taxRate) || 0],
-        ["banksToTrack", JSON.stringify(config.banksToTrack)],
-        ["cards", JSON.stringify((config.cards || []).filter(c => c && c.product && c.product !== 'none').map(c => ({ bank: c.bank, product: c.product,
-          closeDay: Number(c.closeDay) || null, dueDay: Number(c.dueDay) || null,
-          name: c.product === 'other' ? String(c.name || '').trim() : '', cashback: c.product === 'other' ? Number(c.cashback) || 0 : null })))],
-        ["setupDate", config.timestamp || new Date().toISOString()],
-        ["notifyEnabled", !!n.enabled],
-        ["notifyMonthly", !!n.monthly],
-        ["notifyEmail", String(n.email || '').trim()],
-        ["notifyHour", Number(n.hour) || 8],
-        ["notifySections", JSON.stringify(Object.assign({}, SUMMARY_SECTIONS_DEFAULT, n.sections || {}))]
-      ]);
-      // v1.1.187: written over the one before — it was cleared first, and a cut in between left no configuration at all
-      const width = Math.max(2, sheet.getLastColumn());
-      sheet.clearFormats();
-      replaceRows(sheet, rows.map(r => r.concat(new Array(width - 2).fill(''))), width, 1);
-      ensureConfigNamedRanges();
-      savePdfPassword(config.pdfPassword);   // v1.1.97: to the user properties — it is not one of the rows above
-      Logger.log("✅ Config saved successfully");
-
-      safeToast("Preparing sheets and daily triggers...", "📊 Financial Tracker", -1);
+      safeToast("Preparing the sheets...", "📊 Financial Tracker", -1);
       getOrCreateSheet(TRANSACTIONS_SHEET);
       initializeTransactionsSheet();
       // Custom Rules starts with one example row: Category "Exclude" leaves a
@@ -992,7 +1039,6 @@ function saveSetupConfig(config) {
         customRulesSheet.appendRow(["(example — delete this row)", "Exclude", "YOUR OWN NAME HERE",
           "Category=\"Exclude\" leaves a matching Transfer out of every Dashboard total (self-transfers)"]);
       }
-      createTrigger();
       ensureSheetOrder();
 
       safeToast("Rebuilding the Dashboard...", "📊 Financial Tracker", -1);
@@ -1001,11 +1047,11 @@ function saveSetupConfig(config) {
       safeAlert(setupSavedMessage(getConfig(), ss));
       return true;
     } catch (error) {
-      Logger.log("❌ Error saving config: " + error);
-      safeAlert("❌ Setup could not finish: " + error + "\nWhatever was saved before the error is kept — run the Setup Wizard again.");
+      Logger.log("❌ Error after saving the config: " + error);
+      safeAlert("⚠️ Your configuration is saved, but the Dashboard could not be rebuilt: " + error + "\nTry 📊 Tracker › 📊 Dashboard.");
       return false;
     }
-  });
+  }, { busy: "✅ Configuration saved.\n\nAnother run is in progress: when it finishes, 📊 Tracker › 📊 Dashboard shows it with your changes." });
 }
 
 /** v1.1.27: what the user sees after saving the Setup Wizard. */
@@ -1591,17 +1637,19 @@ function resetSystem() {
   const ui = SpreadsheetApp.getUi();
   const response = ui.alert(
     '⚠️ This will delete everything the system created: Configuration, Transactions, every ' +
-    'Raw_<BANK> sheet, Bank Transfers, Incoming Transfers, Dashboard, Pivot, monthly summaries, Custom Rules, Unrecognized, the ' +
-    'record of emails already read, and the daily triggers (update and summary email). It cannot be undone.\n\n' +
+    'Raw_<BANK> sheet, Bank Transfers, Incoming Transfers, Dashboard, Year, Cards, Categories, Pivot, monthly summaries, Custom Rules and ' +
+    'Promotions (with what you typed in them), Unrecognized, the record of emails already read, the statements\' password, the IBKR ' +
+    'connection (its token) and the daily triggers (update and summary email). It cannot be undone.\n\n' +
     'Kept: the investment tabs (Investment Ledger, Holdings, Portfolio History, Investment Accounts) — ' +
     'they hold what you typed, which no email can bring back. Continue?',
     ui.ButtonSet.YES_NO);
-  
-  if (response === ui.Button.YES) {
+  if (response !== ui.Button.YES) return;
+  withRunLock(() => {   // v1.1.188: a run in progress would make the sheets again
     try {
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       const fixedNames = new Set([
-        CONFIG_SHEET, TRANSACTIONS_SHEET, "Bank Transfers", INCOMING_SHEET, "Dashboard",   // v1.1.53: Incoming
+        CONFIG_SHEET, TRANSACTIONS_SHEET, "Bank Transfers", INCOMING_SHEET, DASH_SHEET,   // v1.1.53: Incoming
+        YEAR_SHEET, CARDS_SHEET, "Categories", PROMOTIONS_SHEET,   // v1.1.188
         "Pivot - Category x Bank", CUSTOM_RULES_SHEET,
         UNRECOGNIZED_SHEET, READ_LOG_SHEET   // v1.1.49: without these, re-reading after a reset skipped every email
       ]);
@@ -1609,19 +1657,23 @@ function resetSystem() {
         const name = s.getName();
         return fixedNames.has(name) || name.startsWith("Raw_") || name.startsWith("Summary-");
       });
+      const gone = toDelete.map(s => s.getName());
       toDelete.forEach(s => {
         // Apps Script requires at least one sheet to remain in the workbook.
         if (ss.getSheets().length > 1) ss.deleteSheet(s);
       });
       deleteSystemTriggers(); // v1.1.19 (M12) / v1.1.24: only this system's triggers
-      keepDashboardEdits(null);   // v1.1.187
-      PropertiesService.getScriptProperties().deleteProperty(LAST_RUN_PROPERTY);   // v1.1.49: no "last update" from before the reset
       savePdfPassword({ remove: true });   // v1.1.97
-      ui.alert("✅ System reset (" + toDelete.length + " sheet(s) deleted). Run Setup Wizard to start again.");
+      forgetIbkrConnection();   // v1.1.188, with the rest of what the script kept (v1.1.49: only the "last update").
+      // Not DISPLAY_SIZE (your screen) nor SAVINGS_BALANCES (on their way to the Investment Ledger, which stays)
+      const props = PropertiesService.getScriptProperties();
+      [LAST_RUN_PROPERTY, SUMMARY_RUN_PROPERTY, STATEMENT_LOG_PROPERTY, CARD_DUE_PROPERTY, PUBLISHED_SEEN_PROPERTY, DASH_EDITS_PROPERTY].forEach(p => props.deleteProperty(p));
+      forgetSheets(gone);
+      safeAlert("✅ System reset (" + gone.length + " sheet(s) deleted). Run Setup Wizard to start again.");
     } catch (error) {
-      ui.alert("❌ Error: " + error);
+      safeAlert("❌ Error: " + error);
     }
-  }
+  });
 }
 
 // ============================================
@@ -1677,6 +1729,12 @@ function getConfig() {
       }
     }
     if (!config.incomeCurrency) config.incomeCurrency = 'USD';
+    // v1.1.188: a card of a bank you unticked is kept for the Setup Wizard and shown nowhere else
+    if (config.cards && config.banksToTrack) {
+      const unticked = c => !!c && config.banksToTrack[c.bank] === false;
+      config.untickedCards = config.cards.filter(unticked);
+      config.cards = config.cards.filter(c => !unticked(c));
+    }
     config.otherIncome = Number(config.otherIncome) || 0;                  // v1.1.27
     if (config.otherIncomeCurrency !== 'USD') config.otherIncomeCurrency = 'DOP';
     // v1.1.59: one "other income" became a list — an older setup's single one becomes its first line
@@ -7090,6 +7148,15 @@ function rememberSheetGroup(sheet, kind, first, last) {
     PropertiesService.getScriptProperties().setProperty(SHEET_GROUPS_PROPERTY, JSON.stringify(all));
   } catch (error) { Logger.log('Groups of ' + sheet.getName() + ' not recorded: ' + error); }
 }
+/** v1.1.188: what is kept about sheets that are deleted for good (Reset System): their look, groups and column widths. */
+function forgetSheets(names) {
+  const props = PropertiesService.getScriptProperties();
+  [[SHEET_STYLES_PROPERTY, readSheetStyles()], [SHEET_GROUPS_PROPERTY, readSheetGroups()]].forEach(([property, all]) => {
+    names.forEach(name => { delete all[name]; });
+    props.setProperty(property, JSON.stringify(all));
+  });
+  names.forEach(name => props.deleteProperty('COLUMN_FIT:' + name));
+}
 function removeSheetGroups(sheet) {
   const started = Date.now(), name = sheet.getName(), all = readSheetGroups();
   let calls = 0, missed = !all[name];
@@ -11552,10 +11619,22 @@ function runInvestmentsStep(range, opts) {
 function ensureInvestmentAccount(name, kind, notes) {
   readInvestmentAccounts();
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET);
-  const names = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().map(r => String(r[0]).trim().toLowerCase()) : [];
-  if (names.indexOf(String(name).toLowerCase()) !== -1) return false;
+  const names = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().map(r => accountKey(r[0])) : [];
+  if (names.indexOf(accountKey(name)) !== -1) return false;
   sheet.getRange(sheet.getLastRow() + 1, 1, 1, ACCOUNTS_HEADERS.length).setValues([[name, kind, '', notes, '']]);
   return true;
+}
+
+/** v1.1.188: the Kind chosen in "Balance or deposit", for a new account or one already listed (it was ignored). → what changed, to say it. */
+function saveAccountKind(name, kind) {
+  kind = cellText(String(kind || '').trim());
+  if (ensureInvestmentAccount(name, kind || 'Other', 'Balance from statements (Valuation rows)') || !kind) return '';
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET);
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues();
+  const i = rows.findIndex(r => accountKey(r[0]) === accountKey(name)), was = String(rows[i][1]).trim();
+  if (was.toLowerCase() === kind.toLowerCase()) return '';
+  sheet.getRange(i + 2, 2).setValue(kind);
+  return '\n\nIts Kind in Investment Accounts is now ' + kind + (was ? ' (it was ' + was + ').' : '.');
 }
 
 /** Rebuilds Holdings from the ledger. */
@@ -12570,6 +12649,13 @@ function openValuationDialog() {
       if (r[LG.TYPE] === 'Valuation' && a && known.indexOf(a) === -1) known.push(a);
     });
   }
+  // v1.1.188: the Kind each listed account has (one of your own included): the window shows it, and changing it there is saved
+  const kinds = VALUATION_KINDS.slice(), kindOf = {};
+  listedAccounts().filter(a => a.kind).forEach(a => {
+    let kind = kinds.find(k => k.toLowerCase() === a.kind.toLowerCase());
+    if (!kind) kinds.push(kind = a.kind);
+    kindOf[accountKey(a.account)] = kind;
+  });
   const today = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
   const esc = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   const html = HtmlService.createHtmlOutput(`
@@ -12581,20 +12667,22 @@ function openValuationDialog() {
   .modes { display: flex; gap: 16px; margin-top: 4px; } .modes label { font-weight: 400; margin: 0; display: flex; gap: 6px; align-items: center; }
   .modes input { width: auto; }
   .hint { font-size: 12px; color: #6B7280; margin-top: 5px; line-height: 1.4; }
+  #kindHint { height: 34px; overflow: hidden; }
   button { margin-top: 18px; width: 100%; padding: 11px; border: 0; border-radius: 7px; background: #0F766E; color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
   button:disabled { opacity: .6; }
   #status { display: none; margin-top: 12px; padding: 10px; border-radius: 6px; font-size: 13px; }
   #status.error { display: block; background: #FDECEC; color: #B91C1C; } #status.info { display: block; background: #EAF1FE; color: #1D4ED8; }
 </style></head><body>
   <label for="account">Account</label>
-  <input id="account" list="known" placeholder="e.g. Liquidity fund, Pension fund" value="">
+  <input id="account" list="known" placeholder="e.g. Liquidity fund, Pension fund" value="" onchange="accountChosen()">
   <datalist id="known">${known.map(a => `<option value="${esc(a)}">`).join('')}</datalist>
   <div class="hint">Use the same name every time — Holdings keeps the latest balance of each account.
     A broker with positions (e.g. HAPI): its total value on a past date sets where its return starts.</div>
   <div class="row">
-    <div><label for="kind">Kind</label><select id="kind">${VALUATION_KINDS.map(k => `<option>${k}</option>`).join('')}</select></div>
+    <div><label for="kind">Kind</label><select id="kind">${kinds.map(k => `<option>${esc(k)}</option>`).join('')}</select></div>
     <div><label for="date" id="dateLabel">Statement date</label><input id="date" type="date" value="${today}" max="${today}"></div>
   </div>
+  <div class="hint" id="kindHint"></div><!-- its height is fixed: text appearing here moved what you were clicking -->
   <label>What to record</label>
   <div class="modes">
     <label><input type="radio" name="mode" value="units" checked onchange="mode()"> Units × unit price</label>
@@ -12614,8 +12702,14 @@ function openValuationDialog() {
   </div>
   <button id="save" onclick="save()">Save balance</button>
   <div id="status"></div>
-<script>
+<script>${SAVE_FIRST_JS}
+  const KIND_OF = ${JSON.stringify(kindOf).replace(/</g, '\\u003c')};
   function el(id) { return document.getElementById(id); }
+  function accountChosen() {
+    const kind = KIND_OF[el('account').value.replace(/\\s+/g, ' ').trim().toLowerCase()];
+    if (kind) el('kind').value = kind;
+    el('kindHint').textContent = kind ? 'This account is listed as ' + kind + '. Another Kind chosen here is saved in Investment Accounts.' : '';
+  }
   function pick() { return document.querySelector('input[name="mode"]:checked').value; }
   function mode() {
     const u = pick() === 'units';
@@ -12628,7 +12722,7 @@ function openValuationDialog() {
     el('save').textContent = d ? 'Save deposit' : 'Save balance';
     el('dateLabel').textContent = d ? 'Deposit date' : 'Statement date';
   }
-  function fail(m) { el('status').className = 'error'; el('status').textContent = m; }
+  function fail(m) { el('status').className = 'error'; el('status').textContent = m; el('save').disabled = false; }
   function save() {
     const e = { account: el('account').value.trim(), kind: el('kind').value, date: el('date').value, mode: pick(),
       units: el('units').value, unitPrice: el('unitPrice').value, amount: el('amount').value,
@@ -12638,78 +12732,75 @@ function openValuationDialog() {
     if (e.mode !== 'units' && !(Number(e.amount) > 0)) return fail(e.mode === 'deposit' ? 'The deposit must be greater than 0.' : 'The balance must be greater than 0.');
     el('save').disabled = true;
     el('status').className = 'info';
-    el('status').textContent = '⏳ Saving and updating Holdings — a summary pops up in the sheet. This window will close.';
-    google.script.run.withFailureHandler(function(err) { fail('Error: ' + err); el('save').disabled = false; }).addValuationEntry(e);
-    setTimeout(function() { google.script.host.close(); }, 1500);
+    el('status').textContent = '⏳ Saving...';
+    saveFirst(function (r) {   // v1.1.188: closed only once it is saved
+      el('status').textContent = '✅ Saved. Holdings is updated in the background; a summary pops up in the sheet.';
+      google.script.run.finishInvestmentEntry(r.message);
+    }, fail).addValuationEntry(e);
   }
-</script></body></html>`).setWidth(460).setHeight(610);
+</script></body></html>`).setWidth(460).setHeight(650);
   SpreadsheetApp.getUi().showModalDialog(html, '➕ Balance or deposit');
 }
 
-/** Saves one balance as a Valuation row (a new row every statement — history is kept), then rebuilds Holdings. */
-function addValuationEntry(entry) {
-  const todayKey = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  const problem = validateValuationEntry(entry, todayKey);
-  if (problem) {
-    safeAlert('❌ Balance not saved: ' + problem);
-    return false;
-  }
+/** The second call of "Balance or deposit" and "Paste", with the window closed: Holdings and the summary of what was saved. */
+function finishInvestmentEntry(message) {
   return withRunLock(() => {
     try {
-      safeToast('Saving the balance...', '📈 Investments', -1);
-      const sheet = getOrCreateLedgerSheet();
-      const row = valuationRow(entry);
-      // v1.1.35: the same account and statement date again UPDATES that balance instead of adding a duplicate
-      const last = sheet.getLastRow();
-      const existing = last > 1 ? sheet.getRange(2, 1, last - 1, LEDGER_HEADERS.length).getValues() : [];
-      const same = existing.findIndex(r => r[LG.TYPE] === 'Valuation' && r[LG.DATE] &&
-        String(r[LG.ACCOUNT]).trim().toLowerCase() === row[LG.ACCOUNT].toLowerCase() &&
-        normalizeDateForCompare(r[LG.DATE]) === entry.date);
-      if (entry.mode === 'deposit') {   // v1.1.40
-        const twice = existing.some(r => r[LG.TYPE] === 'Deposit' && r[LG.DATE] && normalizeDateForCompare(r[LG.DATE]) === entry.date &&
-          String(r[LG.ACCOUNT]).trim().toLowerCase() === row[LG.ACCOUNT].toLowerCase() && Math.abs(invNumber(r[LG.AMOUNT]) - row[LG.AMOUNT]) < 0.005);
-        if (twice) {
-          safeAlert('ℹ️ Not saved: ' + row[LG.ACCOUNT] + ' already has a deposit of ' + entry.currency + ' ' + row[LG.AMOUNT] + ' on ' + entry.date + '.');
-          return false;
-        }
-      }
-      const updated = entry.mode !== 'deposit' && same !== -1;
-      if (updated) {
-        sheet.getRange(same + 2, 1, 1, LEDGER_HEADERS.length).setValues([row]);
-      } else {
-        ensureRowCapacity(sheet, last + 1);
-        sheet.getRange(last + 1, 1, 1, LEDGER_HEADERS.length).setValues([row]);
-      }
-      sortSheetByDateDesc(sheet, LG.DATE + 1);
-      // the account is listed in Investment Accounts (no deposit keyword needed for a balance)
-      readInvestmentAccounts();
-      const accounts = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET);
-      const names = accounts.getLastRow() > 1 ? accounts.getRange(2, 1, accounts.getLastRow() - 1, 1).getValues().map(r => String(r[0]).trim().toLowerCase()) : [];
-      if (names.indexOf(row[LG.ACCOUNT].toLowerCase()) === -1) {
-        accounts.getRange(accounts.getLastRow() + 1, 1, 1, ACCOUNTS_HEADERS.length)
-          .setValues([[row[LG.ACCOUNT], VALUATION_KINDS.indexOf(entry.kind) !== -1 ? entry.kind : 'Other', '', 'Balance from statements (Valuation rows)', '']]);
-      }
       safeToast('Updating Holdings...', '📈 Investments', -1);
       refreshHoldings();
       formatDataSheets();
       ensureSheetOrder();
       safeToast('Done.', '📈 Investments', 3);
-      const value = entry.mode === 'units' ? Number(entry.units) * Number(entry.unitPrice) : Number(entry.amount);
-      if (entry.mode === 'deposit') {
-        safeAlert('✅ Deposit saved\n\n' + row[LG.ACCOUNT] + ' — ' + entry.currency + ' ' + Number(entry.amount).toLocaleString('en-US',
-          { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' on ' + entry.date + '\n\nIt counts as money put in, not as gain (Holdings › Performance).');
-        return true;
-      }
-      safeAlert((updated ? '✅ Balance updated (same account and date)\n\n' : '✅ Balance saved\n\n') + row[LG.ACCOUNT] + ' — ' + entry.currency + ' ' +
-        value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' as of ' + entry.date +
-        (entry.mode === 'units' ? ' (' + entry.units + ' × ' + entry.unitPrice + ')' : '') +
-        (isPositionAccount(row[LG.ACCOUNT]) ? '\n\nThis account has positions: the balance sets where its return starts (Holdings › Performance).'
-          : '\n\nIt now shows in Holdings › Other accounts. Add a new balance with every statement.'));
+      safeAlert(message);
       return true;
     } catch (error) {
-      safeAlert('❌ Could not save the balance: ' + error);
+      safeAlert(message + '\n\n⚠️ Holdings could not be updated: ' + error + '\nTry 📊 Tracker › 📈 Refresh Investments.');
       return false;
     }
+  }, { busy: message + '\n\n⏳ Another run is in progress: when it finishes, 📊 Tracker › 📈 Refresh Investments shows it in Holdings.' });
+}
+
+/** Saves one balance as a Valuation row (a new row every statement — history is kept) → { ok, message }. */
+function addValuationEntry(entry) {
+  const todayKey = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+  const problem = validateValuationEntry(entry, todayKey);
+  if (problem) return { ok: false, message: problem };
+  return saveFromWindow(() => {
+    const sheet = getOrCreateLedgerSheet();
+    const row = valuationRow(entry);
+    // v1.1.35: the same account and statement date again UPDATES that balance instead of adding a duplicate
+    const last = sheet.getLastRow();
+    const existing = last > 1 ? sheet.getRange(2, 1, last - 1, LEDGER_HEADERS.length).getValues() : [];
+    const same = existing.findIndex(r => r[LG.TYPE] === 'Valuation' && r[LG.DATE] &&
+      String(r[LG.ACCOUNT]).trim().toLowerCase() === row[LG.ACCOUNT].toLowerCase() &&
+      normalizeDateForCompare(r[LG.DATE]) === entry.date);
+    if (entry.mode === 'deposit') {   // v1.1.40
+      const twice = existing.some(r => r[LG.TYPE] === 'Deposit' && r[LG.DATE] && normalizeDateForCompare(r[LG.DATE]) === entry.date &&
+        String(r[LG.ACCOUNT]).trim().toLowerCase() === row[LG.ACCOUNT].toLowerCase() && Math.abs(invNumber(r[LG.AMOUNT]) - row[LG.AMOUNT]) < 0.005);
+      if (twice) {
+        return { ok: false, message: 'Not saved: ' + row[LG.ACCOUNT] + ' already has a deposit of ' + entry.currency + ' ' + row[LG.AMOUNT] + ' on ' + entry.date + '.' };
+      }
+    }
+    const updated = entry.mode !== 'deposit' && same !== -1;
+    if (updated) {
+      sheet.getRange(same + 2, 1, 1, LEDGER_HEADERS.length).setValues([row]);
+    } else {
+      ensureRowCapacity(sheet, last + 1);
+      sheet.getRange(last + 1, 1, 1, LEDGER_HEADERS.length).setValues([row]);
+    }
+    sortSheetByDateDesc(sheet, LG.DATE + 1);
+    // the account is listed in Investment Accounts (no deposit keyword needed for a balance)
+    const kindNote = saveAccountKind(row[LG.ACCOUNT], entry.kind);
+    const value = entry.mode === 'units' ? Number(entry.units) * Number(entry.unitPrice) : Number(entry.amount);
+    if (entry.mode === 'deposit') {
+      return { ok: true, message: '✅ Deposit saved\n\n' + row[LG.ACCOUNT] + ' — ' + entry.currency + ' ' + Number(entry.amount).toLocaleString('en-US',
+        { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' on ' + entry.date + '\n\nIt counts as money put in, not as gain (Holdings › Performance).' + kindNote };
+    }
+    return { ok: true, message: (updated ? '✅ Balance updated (same account and date)\n\n' : '✅ Balance saved\n\n') + row[LG.ACCOUNT] + ' — ' + entry.currency + ' ' +
+      value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' as of ' + entry.date +
+      (entry.mode === 'units' ? ' (' + entry.units + ' × ' + entry.unitPrice + ')' : '') +
+      (isPositionAccount(row[LG.ACCOUNT]) ? '\n\nThis account has positions: the balance sets where its return starts (Holdings › Performance).'
+        : '\n\nIt shows in Holdings › Accounts. Add a new balance with every statement.') + kindNote };
   });
 }
 
@@ -12792,42 +12883,31 @@ function previewPortfolioPaste(text) {
   return parsePortfolioPaste(text);
 }
 
-/** From the dialog: saves the Snapshot — replacing that account's snapshot of the same day — and rebuilds Holdings. */
+/** From the dialog: saves the Snapshot — replacing that account's snapshot of the same day → { ok, message }. */
 function savePortfolioPaste(entry) {
   const account = String(entry && entry.account || '').trim();
   const todayKey = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
-  if (!account) { safeAlert('❌ Not saved: give the account a name.'); return false; }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(entry.date || '')) || entry.date > todayKey) { safeAlert('❌ Not saved: pick the date the screen shows (today or earlier).'); return false; }
+  if (!account) return { ok: false, message: 'Not saved: give the account a name.' };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(entry.date || '')) || entry.date > todayKey) return { ok: false, message: 'Not saved: pick the date the screen shows (today or earlier).' };
   const parsed = parsePortfolioPaste(entry.text);
-  if (!parsed.positions.length) { safeAlert('❌ Not saved: ' + parsed.warnings.join(' ')); return false; }
-  return withRunLock(() => {
-    try {
-      safeToast('Saving the snapshot...', '📈 Investments', -1);
-      const sheet = getOrCreateLedgerSheet();
-      const last = sheet.getLastRow();
-      const width = LEDGER_HEADERS.length;
-      const existing = last > 1 ? sheet.getRange(2, 1, last - 1, width).getValues() : [];
-      const same = r => r[LG.TYPE] === 'Snapshot' && r[LG.DATE] && normalizeDateForCompare(r[LG.DATE]) === entry.date &&
-        String(r[LG.ACCOUNT]).trim().toLowerCase() === account.toLowerCase();
-      const kept = existing.filter(r => !same(r));
-      const replaced = existing.length - kept.length;
-      replaceRows(sheet, kept.concat(snapshotRows(parsed, account, entry.date)), width);   // v1.1.187
-      sortSheetByDateDesc(sheet, LG.DATE + 1);
-      readInvestmentAccounts();
-      refreshHoldings();
-      formatDataSheets();
-      ensureSheetOrder();
-      safeToast('Done.', '📈 Investments', 3);
-      safeAlert('✅ Snapshot saved — ' + account + ', ' + entry.date + '\n\n' + parsed.positions.length + ' position(s), US$' +
-        parsed.positionsValue.toFixed(2) + (parsed.cash !== null ? ' + cash US$' + parsed.cash.toFixed(2) : '') +
-        (replaced ? '\nIt replaced the ' + replaced + ' row(s) of that day\'s earlier snapshot.' : '') +
-        (parsed.warnings.length ? '\n\n⚠️ ' + parsed.warnings.join('\n⚠️ ') : '') +
-        '\n\nPositions now start from this snapshot; movements after that day are added from the broker\'s emails.');
-      return true;
-    } catch (error) {
-      safeAlert('❌ Could not save the snapshot: ' + error);
-      return false;
-    }
+  if (!parsed.positions.length) return { ok: false, message: 'Not saved: ' + parsed.warnings.join(' ') };
+  return saveFromWindow(() => {
+    const sheet = getOrCreateLedgerSheet();
+    const last = sheet.getLastRow();
+    const width = LEDGER_HEADERS.length;
+    const existing = last > 1 ? sheet.getRange(2, 1, last - 1, width).getValues() : [];
+    const same = r => r[LG.TYPE] === 'Snapshot' && r[LG.DATE] && normalizeDateForCompare(r[LG.DATE]) === entry.date &&
+      String(r[LG.ACCOUNT]).trim().toLowerCase() === account.toLowerCase();
+    const kept = existing.filter(r => !same(r));
+    const replaced = existing.length - kept.length;
+    replaceRows(sheet, kept.concat(snapshotRows(parsed, account, entry.date)), width);   // v1.1.187
+    sortSheetByDateDesc(sheet, LG.DATE + 1);
+    readInvestmentAccounts();
+    return { ok: true, message: '✅ Snapshot saved — ' + account + ', ' + entry.date + '\n\n' + parsed.positions.length + ' position(s), US$' +
+      parsed.positionsValue.toFixed(2) + (parsed.cash !== null ? ' + cash US$' + parsed.cash.toFixed(2) : '') +
+      (replaced ? '\nIt replaced the ' + replaced + ' row(s) of that day\'s earlier snapshot.' : '') +
+      (parsed.warnings.length ? '\n\n⚠️ ' + parsed.warnings.join('\n⚠️ ') : '') +
+      '\n\nPositions now start from this snapshot; movements after that day are added from the broker\'s emails.' };
   });
 }
 
@@ -12872,7 +12952,7 @@ function openPortfolioPasteDialog() {
     Including <b>Total assets</b> lets the tracker check nothing was left out; <b>Total money</b> becomes the cash.</div>
   <div class="buttons"><button id="preview" onclick="preview()">Preview</button><button id="save" onclick="save()" disabled>Save snapshot</button></div>
   <div id="result"></div>
-<script>
+<script>${SAVE_FIRST_JS}
   function el(id) { return document.getElementById(id); }
   function money(n) { return 'US$' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
@@ -12899,10 +12979,14 @@ function openPortfolioPasteDialog() {
   }
   function save() {
     el('save').disabled = true; el('preview').disabled = true;
-    el('result').innerHTML = '<div class="ok">⏳ Saving and updating Holdings — a summary pops up in the sheet. This window will close.</div>';
-    google.script.run.withFailureHandler(function (e) { el('result').innerHTML = '<div class="warn">' + esc(e) + '</div>'; el('preview').disabled = false; })
-      .savePortfolioPaste({ account: el('account').value.trim(), date: el('date').value, text: el('text').value });
-    setTimeout(function () { google.script.host.close(); }, 1500);
+    el('result').innerHTML = '<div class="ok">⏳ Saving...</div>';
+    saveFirst(function (r) {   // v1.1.188: closed only once it is saved
+      el('result').innerHTML = '<div class="ok">✅ Saved. Holdings is updated in the background; a summary pops up in the sheet.</div>';
+      google.script.run.finishInvestmentEntry(r.message);
+    }, function (m) {
+      el('result').innerHTML = '<div class="warn">' + esc(m) + '</div>';
+      el('save').disabled = false; el('preview').disabled = false;
+    }).savePortfolioPaste({ account: el('account').value.trim(), date: el('date').value, text: el('text').value });
   }
   el('text').addEventListener('input', function () { el('save').disabled = true; });
 </script></body></html>`).setWidth(520).setHeight(640);
@@ -14516,13 +14600,13 @@ function saveIbkrConnection(input) {
   return true;
 }
 
-function removeIbkrConnection() {
+/** The token, the Query ID and what was known of them (v1.1.89: its expiry; v1.1.162: the last read). */
+function forgetIbkrConnection() {
   const props = PropertiesService.getScriptProperties();
-  props.deleteProperty(IBKR_TOKEN_PROPERTY);
-  props.deleteProperty(IBKR_QUERY_PROPERTY);
-  props.deleteProperty(IBKR_PENDING_PROPERTY);
-  props.deleteProperty(IBKR_TOKEN_EXPIRES_PROPERTY);   // v1.1.89
-  props.deleteProperty(IBKR_LAST_READ_PROPERTY);   // v1.1.162
+  [IBKR_TOKEN_PROPERTY, IBKR_QUERY_PROPERTY, IBKR_PENDING_PROPERTY, IBKR_TOKEN_EXPIRES_PROPERTY, IBKR_LAST_READ_PROPERTY].forEach(p => props.deleteProperty(p));
+}
+function removeIbkrConnection() {
+  forgetIbkrConnection();
   safeAlert('🔌 IBKR disconnected: the token and the Query ID were deleted from the script.\n' +
     'What was already read stays in the Investment Ledger. To revoke the token itself, do it in IBKR.');
   return true;
@@ -14676,7 +14760,7 @@ function saveSplit(id, parts) {
     safeToast(rows.length + ' parts saved — the row stays as "' + SPLIT_CATEGORY + '".', '✂️ Split', 6);
     return { ok: true, message: '✂️ Split into ' + rows.length + ' parts: ' + checked.parts.map(p => p.category + ' ' +
       (p.cents / 100).toFixed(2)).join(', ') + '. The Dashboard counts the parts; the row stays (as "' + SPLIT_CATEGORY + '").' };
-  });
+  }, { busy: '' });   // v1.1.188: the window says it
   return result || { ok: false, message: 'Another run is in progress — try again when it finishes.' };
 }
 
@@ -14702,7 +14786,7 @@ function removeSplit(id) {
     try { rebuildDerivedSheets(notImported); } catch (error) { Logger.log('Split undone; the transfer sheets update at the next run: ' + error); }
     safeToast(n + ' part(s) deleted.', '✂️ Split undone', 6);
     return { ok: true, message: '✂️ Split undone: ' + n + ' part(s) deleted' + (category ? '; the row is "' + category + '" again.' : '.') };
-  });
+  }, { busy: '' });   // v1.1.188: the window says it
   return result || { ok: false, message: 'Another run is in progress — try again when it finishes.' };
 }
 

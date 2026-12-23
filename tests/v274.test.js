@@ -71,7 +71,7 @@ test('the pace waits for day 5, in SPENT and in the month table', () => {
 
 test('the Setup Wizard clears Configuration, its look included: styled again', () => {
   const mock = makeServices({ ui: true }), h = load({ services: mock.services });
-  const save = () => h.ctx.saveSetupConfig({ email: 'user@example.com', monthlyIncome: 1000, incomeCurrency: 'USD', deductionMode: 'manual', deductions: {},
+  const save = () => h.saveSetup({ email: 'user@example.com', monthlyIncome: 1000, incomeCurrency: 'USD', deductionMode: 'manual', deductions: {},
     banksToTrack: { LAFISE: true }, cards: [], notify: {}, timestamp: '2026-12-18' });
   assert.equal(save(), true);
   const sheet = mock.ss.getSheetByName('Configuration'), header = () => sheet.styles.filter(s => s.m === 'setBackground' && s.v === '#1F3864').length;

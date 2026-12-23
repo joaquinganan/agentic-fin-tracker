@@ -123,14 +123,14 @@ test('monthly delivery: 1st-of-month trigger, on/off switch, menu always sends; 
   const input = monthly => ({ email: 'owner@example.com', incomeCurrency: 'USD', monthlyIncome: 3000, deductionMode: 'manual',
     deductions: { ARS: 0, AFP: 0, ISR: 0, taxRate: 10 }, banksToTrack: { LAFISE: true },
     notify: { enabled: false, monthly: monthly, email: '', hour: 9, sections: { totals: true } }, timestamp: 'x' });
-  h.ctx.saveSetupConfig(input(true));
+  h.saveSetup(input(true));
   assert.deepEqual(mock.triggers.map(t => [t.handler, t.hour, t.monthDay]).sort(),
     [['runGmailMonitor', 6, undefined], ['sendMonthlySummary', 9, 1]]);
   h.ctx.sendMonthlySummary();
   assert.equal(mock.gmail.sent.length, 1);
   assert.match(mock.gmail.sent[0].subject, /^[A-Z][a-z]+ \d{4}: RD\$/);
 
-  h.ctx.saveSetupConfig(input(false));
+  h.saveSetup(input(false));
   assert.deepEqual(mock.triggers.map(t => t.handler), ['runGmailMonitor']);
   h.ctx.sendMonthlySummary();
   assert.equal(mock.gmail.sent.length, 1, 'turned off → the trigger sends nothing');

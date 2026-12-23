@@ -2,6 +2,21 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.188 (Dec 23, 2026) — nothing you type is lost
+- **The Setup Wizard, Balance or Deposit and Paste closed 1.5 s after the button**, also when another run held the run lock: nothing was
+  saved and what you typed was gone. Each window now closes only when it is saved. If it can't be, it stays open, says why and lets
+  you try again. Saving is a short call of its own; the Dashboard or Holdings are updated by a second one, with the window closed
+  (if another run starts in between, the message says that your data is saved and how to see it).
+- **Unticking a bank in the Setup Wizard deleted its cards.** They are hidden everywhere, kept with their days, and come back when you
+  tick the bank again.
+- **Balance or Deposit ignored *Kind* for an account already listed.** Picking an account shows its Kind; another one chosen there is
+  saved in Investment Accounts, and the summary says so. A Kind of your own is offered too.
+- **Reset System left the Year, Cards, Categories and Promotions tabs, the IBKR token** and what the script remembered (statements
+  received, payments due). It now deletes them, names them before you confirm, and waits for a run in progress.
+- Split: when another run is on, only its window says it (an alert over it could close it).
+- Tests: `tests/v288.test.js` runs each window's own script against the tracker. The windows were also tried in Chromium, which found
+  that a text appearing on leaving the account moved the button being clicked, and the click was lost; its space is now fixed.
+
 ### v1.1.187 (Dec 23, 2026) — what could damage data
 The points of the same regression that could lose, repeat or alter rows.
 - **Who sent an email.** The bank's address was looked for in the whole "From", where anyone can write it as their name. Only the

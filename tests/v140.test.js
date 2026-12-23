@@ -58,15 +58,15 @@ test('a deposit from the dialog is money put in, not gain; the same one twice is
   const { h, mock } = book();
   const dep = { account: 'HAPI', kind: 'Broker', date: '2026-04-01', mode: 'deposit', amount: '1500', currency: 'USD', notes: 'from Airtm' };
   assert.equal(h.ctx.validateValuationEntry(dep, '2026-09-28'), null);
-  assert.equal(h.ctx.addValuationEntry(dep), true);
+  assert.equal(h.addBalance(dep), true);
   assert.match(mock.ui.alerts.pop(), /Deposit saved[\s\S]*HAPI — USD 1,500.00 on 2026-04-01[\s\S]*money put in, not as gain/);
   const row = h.plain(mock.ss.getSheetByName('Investment Ledger')._rows(12)[0]);
   assert.deepEqual(row.slice(1, 11), ['HAPI', 'Deposit', '', '', '', 1500, '', 'USD', 'manual', 'from Airtm']);
-  assert.equal(h.ctx.addValuationEntry(dep), false);
-  assert.match(mock.ui.alerts.pop(), /already has a deposit of USD 1500 on 2026-04-01/);
+  assert.equal(h.addBalance(dep), false);
+  assert.match(h.refused, /already has a deposit of USD 1500 on 2026-04-01/);   // v1.1.188: said in the window
   assert.equal(mock.ss.getSheetByName('Investment Ledger')._rows(12).length, 1);
   // a second deposit the same day of a different amount is fine
-  assert.equal(h.ctx.addValuationEntry(Object.assign({}, dep, { amount: '200' })), true);
+  assert.equal(h.addBalance(Object.assign({}, dep, { amount: '200' })), true);
   assert.match(h.ctx.validateValuationEntry(Object.assign({}, dep, { amount: '0' }), '2026-09-28'), /deposit must be greater than 0/);
   h.ctx.openValuationDialog();
   assert.ok(mock.ui.dialogs.pop().html.includes('value="deposit"'));
