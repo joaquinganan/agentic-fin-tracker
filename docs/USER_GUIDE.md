@@ -108,7 +108,7 @@ that transaction's own text).
 
 ## 📌 CATEGORIES
 
-25 defaults in 8 groups (v1.1.70; ★ = fixed, a bill every month):
+26 defaults in 8 groups (v1.1.70; Couriers & shipping since v1.1.183; ★ = fixed, a bill every month):
 
 | Group | Categories |
 |---|---|
@@ -116,7 +116,7 @@ that transaction's own text).
 | Food | Groceries · Restaurants & cafés · Delivery |
 | Mobility | Ride apps & taxis · Public transport & parking · Fuel & vehicle |
 | Health & care | Health & pharmacy · Personal care · Pets · Gym ★ |
-| Lifestyle | Subscriptions ★ · Shopping & home · Leisure & going out · Education & books |
+| Lifestyle | Subscriptions ★ · Shopping & home · Couriers & shipping · Leisure & going out · Education & books |
 | Travel | Travel (airlines, airports and lodging sites; the rest of a trip by hand or a Custom Rule) |
 | Bank & debt | Bank fees & taxes · Loan payments ★ · Insurance ★ |
 | Other | Cash · Government & procedures · Payments to people · **Unclassified** (the fallback) |

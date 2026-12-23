@@ -43,9 +43,9 @@ test('category colours: one per category, distinct, readable (WCAG AA 4.5:1), cu
   const names = palette.map(p => p.name);
   const T = h.plain(h.get('SHEET_THEME'));
   const defaults = h.plain(h.ctx.getCategories());
-  assert.equal(defaults.length, 25);
-  assert.deepEqual(names.slice(0, 25), defaults, 'every default category, in their order');
-  assert.deepEqual(names.slice(25), ['Exclude', 'Investments & savings', 'Kids', 'Toys'],
+  assert.equal(defaults.length, 26);   // v1.1.183: + Couriers & shipping
+  assert.deepEqual(names.slice(0, 26), defaults, 'every default category, in their order');
+  assert.deepEqual(names.slice(26), ['Exclude', 'Investments & savings', 'Kids', 'Toys'],
     'Exclude and Investments & savings, then custom ones — no duplicates of defaults or reserved ones');
   assert.equal(new Set(palette.map(p => p.bg)).size, palette.length, 'no two categories share a background');
   const checks = palette.map(p => [p.name, p.fg, p.bg])
@@ -73,7 +73,7 @@ test('data sheets get header, chips and attention rules after a run — and styl
   assert.equal(rules[1].whenFormulaSatisfied, '=AND($A2<>"",$L2="Transfer",$F2="")', 'uncategorized transfers next');
   const chips = rules.filter(r => r.whenTextEqualTo && colOf(r) === 6).map(r => [r.whenTextEqualTo, r.setBackground]);
   // v1.1.80: + Split (the row a split leaves), a chip of its own outside the category palette
-  assert.equal(chips.length, 29, '25 categories + Exclude + Investments & savings + Kids + Split on column F');
+  assert.equal(chips.length, 30, '26 categories + Exclude + Investments & savings + Kids + Split on column F');
   assert.deepEqual(chips.find(c => c[0] === 'Kids'), ['Kids', '#CFFAFE']);
   assert.ok(rules.some(r => r.whenTextEqualTo === 'Transfer' && colOf(r) === 12), 'Type chip');
   assert.ok(rules.some(r => r.whenNumberLessThan === 0 && colOf(r) === 4 && r.setFontColor === '#2E7D32'), 'refunds green');
@@ -110,7 +110,7 @@ test('Custom Rules: a dropdown of every category (new names allowed), chips, exa
   const cr = mock.ss.getSheetByName('Custom Rules');
   const dv = h.plain(cr.styles.find(s => s.m === 'setDataValidation').v);
   assert.deepEqual(dv.list.slice(-3), ['Exclude', 'Investments & savings', 'Kids']);
-  assert.equal(dv.list.length, 28);
+  assert.equal(dv.list.length, 29);
   assert.equal(dv.allowInvalid, true, 'typing a new category still works');
   assert.match(dv.helpText, /type a new name/);
   assert.ok(cr.cfRules.some(r => r.whenFormulaSatisfied === '=LEFT($A2,8)="(example"' && r.setItalic === true));

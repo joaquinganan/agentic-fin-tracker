@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.182** (21 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.184** (23 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,15 +26,15 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.182)
+## 2. Estado actual (v1.1.184)
 
-- **883 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **897 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
 |---|---|
 | `01_main.gs` | Menú, corridas (diaria y por rango de fechas), Setup Wizard, configuración, disparadores. |
-| `02_categorizer.gs` | Categorías (25 en 8 grupos, cuál es fija), orden de las palabras clave (`CATEGORY_MATCH_ORDER`), categorías automáticas de transferencias, nombres viejos (`LEGACY_CATEGORIES`), paleta de colores. |
+| `02_categorizer.gs` | Categorías (26 en 8 grupos, cuál es fija), orden de las palabras clave (`CATEGORY_MATCH_ORDER`), categorías automáticas de transferencias, nombres viejos (`LEGACY_CATEGORIES`), paleta de colores. |
 | `03_gmailMonitor.gs` | Búsqueda en Gmail, `BANK_PATTERNS` (un bloque por banco), extractores por formato, filtros (promociones, no transaccionales, rechazados), lectura de estados de cuenta. |
 | `04_sheetsWriter.gs` | Guardado en Transactions, recategorización, hojas derivadas (Bank Transfers, Incoming Transfers, Raw_<BANCO>), Dashboard, estilos, Unrecognized, catálogo de tarjetas (`CARD_PRODUCTS`). |
 | `05_dailySummary.gs` / `06_monthlySummary.gs` | Correos de resumen diario y mensual (el mensual, v1.1.141: calendario con tonos desde el percentil 90, ritmo del día a día y días más altos, cashback del mes). |
@@ -63,7 +63,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | BANESCO | Consumos, transferencias enviadas y recibidas (el correo no nombra al remitente; dos plantillas, la nueva desde `canalesdigitales@`), **estado de cuenta de ahorros en PDF** (créditos y débitos; el impuesto de 0.15 % en una fila por mes) y **de la tarjeta** (`cardStatement`) | notificaciones@banesco.com.do, estadodecuenta@banesco.com.do, canalesdigitales@banesco.com.do (solo asuntos con "transferencia") |
 | BHD | Consumos (tabla con varias filas; "Denegada- …" es rechazada), transferencias, **estado de la tarjeta en PDF** (con contraseña; "AHORRO MI PAIS" es el cashback) | Alertas@bhd.com.do, servicios@bhd.com.do (solo el estado de la tarjeta) |
 | POPULAR | Consumos (el comercio puede caer en la línea siguiente: el texto se corta a ~76 columnas), Código Cash, **estado de la cuenta corriente en PDF** (con contraseña) | notificaciones@popularenlinea.com, estados@popularenlinea.com (solo "Cuenta: XXXX-…") |
-| BDI | Consumos (solo filas APROBADA), transferencias interbancarias enviadas y recibidas, pago de tarjeta desde la cuenta, transferencia a otra cuenta BDI (a menudo un cambio de moneda), **estados de la tarjeta y de las cuentas en PDF** (con contraseña; los de las cuentas, también enviados a mano por el banco, v1.1.180: `byHand`, todos los PDF del correo, con "Fecha Hasta" como corte) | bdi.com.do |
+| BDI | Consumos (filas APROBADA; DEVOLUCION, en negativo, v1.1.184; un estado desconocido va a Unrecognized), transferencias interbancarias enviadas y recibidas, pago de tarjeta desde la cuenta, transferencia a otra cuenta BDI (a menudo un cambio de moneda), **estados de la tarjeta y de las cuentas en PDF** (con contraseña; los de las cuentas, también enviados a mano por el banco, v1.1.180: `byHand`, todos los PDF del correo, con "Fecha Hasta" como corte) | bdi.com.do |
 | SCOTIABANK | Autorizaciones con tarjeta, Pagos al Instante recibidos, transferencias enviadas (a cuentas propias: a la tarjeta, pago de tarjeta; a un préstamo, gasto; a otra cuenta, Exclude) | alertas@scotiabank.com |
 | QIK | Consumos con tarjeta de crédito, retiros con Código CASH, **estado de cuenta de la tarjeta en PDF** | notificaciones@qik.do, no-reply-qik@qik.com.do |
 | BANRESERVAS | Transferencias enviadas (impuesto aparte) y recibidas, retiros TuEfectivo, pagos de préstamo desde la app, depósitos en oficina | NotificacionesTuBancoApp@banreservas.com, notificaciones@banreservas.com |
@@ -329,6 +329,8 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   `tools/promotions-update.md`; la tarea programada abre un PR, nunca escribe en `main`). Popular y BHD rechazan las
   lecturas automáticas (403): no se rodea el bloqueo; van a mano en la hoja. Falta: los reglamentos PDF de LAFISE
   (tarjetas y topes; usan *object streams*, que `09_pdfText.gs` no lee) y usarlas en "Which card for what".
+- **Couriers (v1.1.183):** *Couriers & shipping* alimenta la regla de LAFISE Clásica. La promoción de BDI va por `merchants`: en
+  `data/promotions.json`, una categoría que la versión instalada no conoce descarta la promoción entera (usarla cuando ambos hayan actualizado).
 - **Retiros de efectivo (v1.1.169):** son gasto, pero no compras con tarjeta: `isCashWithdrawal` los saca de millas, cashback y promociones.
 - **Programas de tarjeta (v1.1.105):** una tarjeta nueva del catálogo con cashback necesita su entrada en `CARD_PROGRAMS`
   (y, si paga un tipo de gasto nuevo, una fila en `SPENDING_KINDS`): de ahí salen la tabla y los cálculos de los resúmenes.
@@ -363,6 +365,8 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
 - **IBKR:** un dividendo con su retención y una venta reales (v1.1.80; hoy según la documentación).
 - **BDI, estado de la tarjeta:** uno con un pago, cashback o consumos en US$ (v1.1.97; el texto no dice en qué columna va
   cada monto: los créditos se reconocen por el concepto y, si no cuadra, va a Unrecognized).
+- **BDI, consumos (v1.1.184):** un correo con estado REVERSADA o ANULADA (solo, va a Unrecognized; junto a otra fila, se omite): si anula una
+  compra ya guardada, debe restarla como DEVOLUCION.
 - **BHD, estado de la tarjeta (v1.1.150–152):** uno con intereses o una devolución de un comercio (los conceptos son supuestos; uno
   desconocido va a Unrecognized; "ANULACION COMPRA", los US$ y los cargos ya se leen. Con la tarjeta en 0, el "balance
   anterior" impreso es el del primer día con movimientos), y cuál de los montos es el pago mínimo (el texto no trae etiquetas).

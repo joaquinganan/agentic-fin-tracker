@@ -47,6 +47,8 @@ newly published month once in the daily summary.
   listed name inside the card's name ("Clásica" → "Visa Clásica").
 - `categories` only when the promotion covers a whole category of the tracker (`DEFAULT_CATEGORIES`,
   `src/02_categorizer.gs`): salons → *Personal care*, gas stations → *Fuel & vehicle*, supermarkets → *Groceries*.
+  A category the reader's version doesn't know drops the whole promotion, so couriers (*Couriers & shipping*, v1.1.183) go by
+  `merchants` until both users have updated.
   Otherwise `merchants`: words as they appear in a card alert (uppercase, no accents). A word of 4 letters or fewer
   matches only as a whole word; a longer one matches inside others, so avoid generic words (MARKET, EXPRESS, GROUND).
 - `title`: what the promotion covers, not when ("Zara", not "Zara, Mondays"): the days are in `days`.

@@ -99,6 +99,8 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v275.test.js` | v1.1.175: the Dashboard, the daily and the monthly email give the same spending and pace, with transfers without a category and fixed costs over their usual. |
 | `v281.test.js` | v1.1.181: a fixed category with about the same amount in the three months before has it as its usual month; groups and TOTAL add up their categories. |
 | `v282.test.js` | v1.1.182: a bank statement not read (no PDF, a PDF not read or that does not add up) is named in the log with its reason; one read cleanly logs nothing. |
+| `v283.test.js` | v1.1.183: Couriers & shipping — public courier names, bank charges ("CARGO POR…") left out, LAFISE Clásica's 10% (also by hand), the BDI promotion, not a recurring charge. |
+| `v284.test.js` | v1.1.184: BDI refunds (DEVOLUCION) — a negative purchase at its merchant, never a cashback; an unknown status goes to Unrecognized; a refunded ride is left out of the Uber receipts. |
 | `v280.test.js` | v1.1.180: BDI account statements sent by hand: ASCII85, two PDFs in one email, the last day as the cut, replies without PDFs, no row twice. |
 | `v279.test.js` | v1.1.179: the menu's Dashboard puts the year on "Current year" (and the month, coming from another year); other rebuilds keep both. |
 | `v278.test.js` | v1.1.178: Holdings' "By year": each year's and each account's dividends, deposits, fees, realized P/L and return; the value at the turn of the year, accounts opened and closed, a late December statement, no value → no return; both sizes. |

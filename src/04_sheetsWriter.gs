@@ -3071,6 +3071,7 @@ function reconcileRideReceipts(now, since, daily) {
     const id = String(r[TX_COL.MESSAGE_ID] || '');
     if (!id || /^manual:/.test(id) || isSplitPart(id)) return;   // typed by hand: no alert email to look up; v1.1.80: a split's part
     if (isStatementRef(r[TX_COL.TX_REF])) return;   // v1.1.72: a card statement's row is what was charged, not an alert
+    if (Number(r[TX_COL.AMOUNT]) < 0) return;   // v1.1.184: a refund is not a ride: its receipt would turn it into a charge
     rides.push({ i: i, gmailId: id.replace(/_\d+$/, ''), day: dayNumber(r[TX_COL.DATE]), state: rideRowState(r[TX_COL.DESCRIPTION]) });
   });
   const open = rides.filter(x => !x.state && !(daily && dayNumber(now) - x.day > RIDE_DAILY_DAYS));

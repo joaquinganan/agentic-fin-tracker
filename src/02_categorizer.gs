@@ -4,7 +4,7 @@
  */
 
 /**
- * v1.1.70: the categories were rebuilt — 25 categories in 8 groups (CATEGORY_GROUPS), agreed by both users after
+ * v1.1.70: the categories were rebuilt — 25 categories (26 since v1.1.183) in 8 groups (CATEGORY_GROUPS), agreed by both users after
  * looking at a year of real rows. Why:
  *  - 'Dining/Delivery + Entertainment + Other' was the fallback (v1.1.5), so every merchant the tracker didn't know
  *    landed there, next to restaurants: in one user's file it held half of all spending (shopping, a whole trip,
@@ -175,6 +175,14 @@ const DEFAULT_CATEGORIES = {
                'PRINTERIA', 'PARTY FIESTA'],
     icon: '🛍️', color: ['#FDF2F8', '#9D174D']
   },
+  'Couriers & shipping': {
+    // v1.1.183: couriers earn their own cashback (LAFISE Clásica) and were left in Unclassified. Never bare 'CARGO': "CARGO POR
+    // MORA" is a bank charge. Public names; another one, by hand or with a Custom Rule.
+    group: 'Lifestyle', fixed: false,
+    keywords: ['COURIER', 'COURRIER', 'EPS', 'BM CARGO', 'BMCARGO', 'AIR CARGO', 'AEROPAQ', 'DOMEX', 'VIMENPAQ', 'JETPACK', 'JET PACK',
+               'BPS PACK', 'MAIL BOXES', 'MAILBOXES', 'CPS', 'DHL', 'FEDEX', 'UPS'],
+    icon: '📦', color: ['#F3E3CF', '#6B3F12']
+  },
   'Leisure & going out': {
     // v1.1.71: game stores (ENEBA — also "PAYPAL *ENEBA" —, Driffle, Eldorado.gg) and Smart Ticket
     group: 'Lifestyle', fixed: false,
@@ -254,10 +262,11 @@ const DEFAULT_CATEGORIES = {
  *   Restaurants ('BONJOUR' — a store inside a gas station) before Fuel ('TOTAL');
  *   Shopping ('METRO PLAZA' — a mall) before Public transport ('METRO');
  *   Subscriptions ('AMAZON PRIME') before Shopping ('AMAZON');  Restaurants ('IKEA REST') before Shopping ('IKEA');
+ *   Couriers ('AEROPAQ', 'FEDEX') before Groceries ('PLAZA LAMA', a branch's mall) and Delivery ('DELIVERY') (v1.1.183);
  *   Pets ('VETERINARIA') before Health ('CLINICA');  Shopping ('PUMA STORE') before Fuel ('PUMA').
  * The rest keeps the relative order the old categories had. Every category with keywords is listed once (tested).
  */
-const CATEGORY_MATCH_ORDER = ['Rent & housing', 'Gym', 'Phone & internet', 'Subscriptions', 'Utilities', 'Groceries',
+const CATEGORY_MATCH_ORDER = ['Rent & housing', 'Gym', 'Phone & internet', 'Subscriptions', 'Utilities', 'Couriers & shipping', 'Groceries',
   'Personal care', 'Delivery', 'Restaurants & cafés', 'Leisure & going out', 'Shopping & home', 'Fuel & vehicle', 'Pets',
   'Health & pharmacy', 'Ride apps & taxis', 'Public transport & parking', 'Travel', 'Education & books', 'Insurance',
   'Government & procedures', 'Cash', 'Bank fees & taxes'];

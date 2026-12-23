@@ -824,7 +824,8 @@ function parseEmailMessage(message, rawCustomRules, stats) {
       // category are filled in from the original purchase at save time
       // (resolveReversals(), 04_sheetsWriter.gs), so the two net to zero.
       const isReversal = !!item.reversal;
-      if (isReversal) stats.reversals++;
+      const isRefund = !!item.refund;   // v1.1.184: negative too, but it names its merchant: nothing to look for
+      if (isReversal || isRefund) stats.reversals++;
       const merchant = isReversal ? REVERSAL_UNMATCHED : (String(item.merchant || '').trim() || 'Unknown Merchant');
       // v1.1.62: an item can carry its own type (the tax row of a card payment is a Transfer, not the payment itself)
       const type = item.type || emailType;
@@ -851,7 +852,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
         date: date,
         bank: bank,
         merchant: merchant,
-        amount: isReversal || isIncoming ? -item.amount : item.amount,
+        amount: isReversal || isRefund || isIncoming ? -item.amount : item.amount,
         currency: currency,
         category: category,
         type: type,
@@ -862,7 +863,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
         subject: subject,
         timestamp: new Date().toISOString(),
         messageId: baseMessageId + '_' + (itemIndex++),
-        isCredit: isReversal || isIncoming || computeIsCredit(type, item.context),
+        isCredit: isReversal || isRefund || isIncoming || computeIsCredit(type, item.context),
         isCashback: type === 'Cashback'
       });
     }
@@ -2384,16 +2385,27 @@ function moneyCurrency(token, fallback) {
   return fallback || 'DOP';
 }
 
-/** BDI "Notificacion de Consumos": a table — Fecha | Moneda | Monto | Comercio | Estado — with one or more rows. */
+/**
+ * BDI "Notificacion de Consumos": a table — Fecha | Moneda | Monto | Comercio | Estado — with one or more rows.
+ * v1.1.184 (real email): DEVOLUCION is a refund, in an email of its own, with its own time and the merchant's name: a negative
+ * purchase there. Every row is a Transaction: the word in the body made the whole email a Cashback, approved rows included.
+ * Fewer rows read than rows there are: one has a status not seen yet (its merchant ran into the next row). Not guessed.
+ */
+const BDI_ROW_START = '(\\d{2}\\/\\d{2}\\/\\d{2,4}\\s+\\d{1,2}:\\d{2})\\s+(RD\\$|US\\$|DOP|USD|EUR)\\s*([\\d,]+\\.\\d{2})\\s';
 function extractBDIConsumoTransactions(text) {
   const flat = flatText(text);   // v1.1.62: without Gmail's bold markers
-  const re = /(\d{2}\/\d{2}\/\d{2,4}\s+\d{1,2}:\d{2})\s+(RD\$|US\$|DOP|USD|EUR)\s*([\d,]+\.\d{2})\s+(.+?)\s+(APROBADA|RECHAZADA|DECLINADA|REVERSADA|ANULADA)\b/gi;
+  const re = new RegExp(BDI_ROW_START + '*(.+?)\\s+(APROBADA|RECHAZADA|DECLINADA|REVERSADA|ANULADA|DEVOLUCI[OÓ]N)(?![A-ZÁÉÍÓÚÑ])', 'gi');
   const out = [];
-  let m;
+  let m, rows = 0;
   while ((m = re.exec(flat)) !== null) {
-    if (m[5].toUpperCase() !== 'APROBADA') continue;   // only charges that went through
+    rows++;
+    const status = m[5].toUpperCase();
+    if (/^(REVERSADA|ANULADA)$/.test(status)) continue;   // not a charge that went through
     out.push({ amount: parseFloat(m[3].replace(/,/g, '')), currency: moneyCurrency(m[2]), merchant: m[4].trim().substring(0, 50),
-      timeKey: m[1], context: m[0] });
+      type: 'Transaction', declined: /^(RECHAZADA|DECLINADA)$/.test(status), refund: /^DEVOLUCI/.test(status), timeKey: m[1], context: m[0] });
+  }
+  if ((flat.match(new RegExp(BDI_ROW_START, 'gi')) || []).length > rows) {
+    return [{ unknown: 'BDI purchase with a status not known yet. Share its original email (.eml) to add it', amount: 0 }];
   }
   return out;
 }

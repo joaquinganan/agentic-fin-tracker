@@ -2,6 +2,33 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.184 (Dec 23, 2026) — BDI's refunds
+- **Reported from Unrecognized:** a BDI "Notificacion de Consumos" with the status DEVOLUCION, a store giving back its verification
+  charge minutes later. The reader knew five statuses and not that one. A refund is now a negative purchase at its own merchant, so it
+  gets the category that merchant gets and the two net to zero. It isn't paired with its purchase: its time is another one, and it can
+  come days later or for part of the amount.
+- DEVOLUCION in the body also made the whole email a Cashback, so an approved purchase in the same email would have stopped counting as
+  spending. BDI's table is always purchases now.
+- A row with a status not known was joined to the next approved row (that row's status, the first one's amount), or left out in silence
+  after it. Now the whole email goes to Unrecognized, which says so. A RECHAZADA row alone is counted as declined, not unrecognized.
+- A refund is left out of the Uber receipts' matching, which reads amounts without their sign: a trip's receipt would have turned it
+  into a charge.
+- Not changed, no sample: REVERSADA and ANULADA rows are still left out; an email with only one of them goes to Unrecognized.
+- Tests: `tests/v284.test.js`, with an invented fixture.
+
+### v1.1.183 (Dec 22, 2026) — couriers have a category of their own
+- **Requested:** LAFISE Clásica pays 10% at couriers, but the rule had no category and no merchants: it was in "Which card for what" and
+  no purchase ever counted for the month's progress or the missed cashback. No keyword knew couriers either, so they stayed in
+  Unclassified. New category **Couriers & shipping** (Lifestyle, variable), used by that rule: a courier the keywords don't know counts
+  once its category is set by hand or with a Custom Rule.
+- Keywords: COURIER and the public names (EPS, BM Cargo, Aeropaq, Domex, Vimenpaq, Jetpack, Mail Boxes, CPS, DHL, FedEx, UPS…). Never
+  a bare CARGO: "CARGO POR MORA" is a bank charge. They are tried before Groceries and Delivery ("AEROPAQ PLAZA LAMA").
+- BDI's Wednesday promotion lists those local names too, as merchants and not as the category: a version without the category would drop
+  the whole promotion. A courier it doesn't name, set by hand, doesn't count for that promotion.
+- Recategorize moves the saved purchases that match, unless their category was set by hand, so past months change between categories;
+  their totals don't. Couriers are left out of the recurring charges, like the other day-to-day categories.
+- Tests: `tests/v283.test.js`; `tests/v128` and `tests/v170` follow (26 categories).
+
 ### v1.1.182 (Dec 21, 2026) — a bank statement that isn't read is named in the log
 - **Reported with the 6 AM log:** "left 1 unread because something in them failed to parse", and no line said which email. A bank
   statement that wasn't read (no PDF, a PDF that couldn't be opened, or one that doesn't add up) went to Unrecognized without a word

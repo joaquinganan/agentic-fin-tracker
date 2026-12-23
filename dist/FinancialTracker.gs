@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.182 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.184 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.182"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.184"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -1806,7 +1806,7 @@ function describeMoneyLines(list) {
  */
 
 /**
- * v1.1.70: the categories were rebuilt — 25 categories in 8 groups (CATEGORY_GROUPS), agreed by both users after
+ * v1.1.70: the categories were rebuilt — 25 categories (26 since v1.1.183) in 8 groups (CATEGORY_GROUPS), agreed by both users after
  * looking at a year of real rows. Why:
  *  - 'Dining/Delivery + Entertainment + Other' was the fallback (v1.1.5), so every merchant the tracker didn't know
  *    landed there, next to restaurants: in one user's file it held half of all spending (shopping, a whole trip,
@@ -1977,6 +1977,14 @@ const DEFAULT_CATEGORIES = {
                'PRINTERIA', 'PARTY FIESTA'],
     icon: '🛍️', color: ['#FDF2F8', '#9D174D']
   },
+  'Couriers & shipping': {
+    // v1.1.183: couriers earn their own cashback (LAFISE Clásica) and were left in Unclassified. Never bare 'CARGO': "CARGO POR
+    // MORA" is a bank charge. Public names; another one, by hand or with a Custom Rule.
+    group: 'Lifestyle', fixed: false,
+    keywords: ['COURIER', 'COURRIER', 'EPS', 'BM CARGO', 'BMCARGO', 'AIR CARGO', 'AEROPAQ', 'DOMEX', 'VIMENPAQ', 'JETPACK', 'JET PACK',
+               'BPS PACK', 'MAIL BOXES', 'MAILBOXES', 'CPS', 'DHL', 'FEDEX', 'UPS'],
+    icon: '📦', color: ['#F3E3CF', '#6B3F12']
+  },
   'Leisure & going out': {
     // v1.1.71: game stores (ENEBA — also "PAYPAL *ENEBA" —, Driffle, Eldorado.gg) and Smart Ticket
     group: 'Lifestyle', fixed: false,
@@ -2056,10 +2064,11 @@ const DEFAULT_CATEGORIES = {
  *   Restaurants ('BONJOUR' — a store inside a gas station) before Fuel ('TOTAL');
  *   Shopping ('METRO PLAZA' — a mall) before Public transport ('METRO');
  *   Subscriptions ('AMAZON PRIME') before Shopping ('AMAZON');  Restaurants ('IKEA REST') before Shopping ('IKEA');
+ *   Couriers ('AEROPAQ', 'FEDEX') before Groceries ('PLAZA LAMA', a branch's mall) and Delivery ('DELIVERY') (v1.1.183);
  *   Pets ('VETERINARIA') before Health ('CLINICA');  Shopping ('PUMA STORE') before Fuel ('PUMA').
  * The rest keeps the relative order the old categories had. Every category with keywords is listed once (tested).
  */
-const CATEGORY_MATCH_ORDER = ['Rent & housing', 'Gym', 'Phone & internet', 'Subscriptions', 'Utilities', 'Groceries',
+const CATEGORY_MATCH_ORDER = ['Rent & housing', 'Gym', 'Phone & internet', 'Subscriptions', 'Utilities', 'Couriers & shipping', 'Groceries',
   'Personal care', 'Delivery', 'Restaurants & cafés', 'Leisure & going out', 'Shopping & home', 'Fuel & vehicle', 'Pets',
   'Health & pharmacy', 'Ride apps & taxis', 'Public transport & parking', 'Travel', 'Education & books', 'Insurance',
   'Government & procedures', 'Cash', 'Bank fees & taxes'];
@@ -3224,7 +3233,8 @@ function parseEmailMessage(message, rawCustomRules, stats) {
       // category are filled in from the original purchase at save time
       // (resolveReversals(), 04_sheetsWriter.gs), so the two net to zero.
       const isReversal = !!item.reversal;
-      if (isReversal) stats.reversals++;
+      const isRefund = !!item.refund;   // v1.1.184: negative too, but it names its merchant: nothing to look for
+      if (isReversal || isRefund) stats.reversals++;
       const merchant = isReversal ? REVERSAL_UNMATCHED : (String(item.merchant || '').trim() || 'Unknown Merchant');
       // v1.1.62: an item can carry its own type (the tax row of a card payment is a Transfer, not the payment itself)
       const type = item.type || emailType;
@@ -3251,7 +3261,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
         date: date,
         bank: bank,
         merchant: merchant,
-        amount: isReversal || isIncoming ? -item.amount : item.amount,
+        amount: isReversal || isRefund || isIncoming ? -item.amount : item.amount,
         currency: currency,
         category: category,
         type: type,
@@ -3262,7 +3272,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
         subject: subject,
         timestamp: new Date().toISOString(),
         messageId: baseMessageId + '_' + (itemIndex++),
-        isCredit: isReversal || isIncoming || computeIsCredit(type, item.context),
+        isCredit: isReversal || isRefund || isIncoming || computeIsCredit(type, item.context),
         isCashback: type === 'Cashback'
       });
     }
@@ -4784,16 +4794,27 @@ function moneyCurrency(token, fallback) {
   return fallback || 'DOP';
 }
 
-/** BDI "Notificacion de Consumos": a table — Fecha | Moneda | Monto | Comercio | Estado — with one or more rows. */
+/**
+ * BDI "Notificacion de Consumos": a table — Fecha | Moneda | Monto | Comercio | Estado — with one or more rows.
+ * v1.1.184 (real email): DEVOLUCION is a refund, in an email of its own, with its own time and the merchant's name: a negative
+ * purchase there. Every row is a Transaction: the word in the body made the whole email a Cashback, approved rows included.
+ * Fewer rows read than rows there are: one has a status not seen yet (its merchant ran into the next row). Not guessed.
+ */
+const BDI_ROW_START = '(\\d{2}\\/\\d{2}\\/\\d{2,4}\\s+\\d{1,2}:\\d{2})\\s+(RD\\$|US\\$|DOP|USD|EUR)\\s*([\\d,]+\\.\\d{2})\\s';
 function extractBDIConsumoTransactions(text) {
   const flat = flatText(text);   // v1.1.62: without Gmail's bold markers
-  const re = /(\d{2}\/\d{2}\/\d{2,4}\s+\d{1,2}:\d{2})\s+(RD\$|US\$|DOP|USD|EUR)\s*([\d,]+\.\d{2})\s+(.+?)\s+(APROBADA|RECHAZADA|DECLINADA|REVERSADA|ANULADA)\b/gi;
+  const re = new RegExp(BDI_ROW_START + '*(.+?)\\s+(APROBADA|RECHAZADA|DECLINADA|REVERSADA|ANULADA|DEVOLUCI[OÓ]N)(?![A-ZÁÉÍÓÚÑ])', 'gi');
   const out = [];
-  let m;
+  let m, rows = 0;
   while ((m = re.exec(flat)) !== null) {
-    if (m[5].toUpperCase() !== 'APROBADA') continue;   // only charges that went through
+    rows++;
+    const status = m[5].toUpperCase();
+    if (/^(REVERSADA|ANULADA)$/.test(status)) continue;   // not a charge that went through
     out.push({ amount: parseFloat(m[3].replace(/,/g, '')), currency: moneyCurrency(m[2]), merchant: m[4].trim().substring(0, 50),
-      timeKey: m[1], context: m[0] });
+      type: 'Transaction', declined: /^(RECHAZADA|DECLINADA)$/.test(status), refund: /^DEVOLUCI/.test(status), timeKey: m[1], context: m[0] });
+  }
+  if ((flat.match(new RegExp(BDI_ROW_START, 'gi')) || []).length > rows) {
+    return [{ unknown: 'BDI purchase with a status not known yet. Share its original email (.eml) to add it', amount: 0 }];
   }
   return out;
 }
@@ -8381,6 +8402,7 @@ function reconcileRideReceipts(now, since, daily) {
     const id = String(r[TX_COL.MESSAGE_ID] || '');
     if (!id || /^manual:/.test(id) || isSplitPart(id)) return;   // typed by hand: no alert email to look up; v1.1.80: a split's part
     if (isStatementRef(r[TX_COL.TX_REF])) return;   // v1.1.72: a card statement's row is what was charged, not an alert
+    if (Number(r[TX_COL.AMOUNT]) < 0) return;   // v1.1.184: a refund is not a ride: its receipt would turn it into a charge
     rides.push({ i: i, gmailId: id.replace(/_\d+$/, ''), day: dayNumber(r[TX_COL.DATE]), state: rideRowState(r[TX_COL.DESCRIPTION]) });
   });
   const open = rides.filter(x => !x.state && !(daily && dayNumber(now) - x.day > RIDE_DAILY_DAYS));
@@ -15242,7 +15264,7 @@ const CARD_PROGRAMS = {
     { kind: 'Gyms', categories: ['Gym'], rate: 0.10, min: 1500, cap: 500 },
     { kind: 'Streaming', categories: ['Subscriptions'], rate: 0.10, min: 600, minText: 'US$10', cap: 500, note: 'US$10 minimum' },
     { kind: 'Cinema', merchants: ['CINE', 'CINEMA', 'CINEMAS'], rate: 0.10, min: 1000, cap: 500 },
-    { kind: 'Couriers', rate: 0.10, min: 1000, cap: 500 },
+    { kind: 'Couriers', categories: ['Couriers & shipping'], rate: 0.10, min: 1000, cap: 500 },
     { kind: 'Electricity, water, public services', excluded: true }
   ], notes: ['LAFISE 10/10 — all or nothing per category: below the minimum in a calendar month that category earns RD$0. ' +
     'Total cap RD$7,000/month. Credited on the next statement. Excludes cash advances, taxes & public services, fees, gambling, balance transfers.'] },
@@ -15300,7 +15322,7 @@ const SPENDING_KINDS = [
   ['Fast food', '5814', 'Restaurants & cafés'], ['Gas stations', '5541, 5542', 'Fuel & vehicle'],
   ['Telecommunications', '4814, 4899', 'Phone & internet'], ['Taxi apps (Uber, DiDi)', '4121', 'Ride apps & taxis'],
   ['Salons & barbershops', '7230', 'Personal care'], ['Spa', '7298', 'Personal care'], ['Gyms', '7997', 'Gym'],
-  ['Streaming', '5815, 5968', 'Subscriptions'], ['Cinema', '7832, 7922', 'Leisure & going out'], ['Couriers', '4215', 'Shopping & home'],
+  ['Streaming', '5815, 5968', 'Subscriptions'], ['Cinema', '7832, 7922', 'Leisure & going out'], ['Couriers', '4215', 'Couriers & shipping'],
   ['Amazon', 'name "AMAZON"', 'Shopping & home'], ['Insurance', '6300', 'Insurance'], ['Laundries', '7210, 7211, 7216', 'Shopping & home'],
   ['Ferretería Listo', '—', 'Shopping & home'], ['Tiendas Corripio', '—', 'Shopping & home'],
   ['Everything else', '—', 'the rest']
@@ -15535,7 +15557,7 @@ function missedCashback(rows, cards, promotions) {
  * price change): day-to-day categories are left out — one purchase a month there is a habit, not a charge.
  */
 const RECURRING_SKIP_CATEGORIES = ['Groceries', 'Restaurants & cafés', 'Delivery', 'Ride apps & taxis', 'Public transport & parking',
-  'Fuel & vehicle', 'Shopping & home', 'Leisure & going out', 'Cash'];
+  'Fuel & vehicle', 'Shopping & home', 'Couriers & shipping', 'Leisure & going out', 'Cash'];
 function recurringCharges(rows, monthKey) {
   const shift = (key, n) => { const d = new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1 + n, 1, 12); return rewardsDayKey(d).slice(0, 7); };
   const months = [0, -1, -2, -3].map(n => shift(monthKey, n));

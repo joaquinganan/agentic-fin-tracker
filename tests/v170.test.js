@@ -30,12 +30,12 @@ const row = (h, merchant, category, type, auto) => { const x = new Array(15).fil
   x[9] = 'NO'; x[11] = type; x[12] = 'm-' + merchant.replace(/\W/g, ''); x[14] = auto === undefined ? '' : auto; return x; };
 const put = (mock, rows) => mock.ss.getSheetByName('Transactions').getRange(2, 1, rows.length, 15).setValues(rows);
 
-test('the table: 25 categories in 8 groups, each keyword list tried once, in an order of its own', () => {
+test('the table: 26 categories in 8 groups, each keyword list tried once, in an order of its own', () => {
   const h = load();
   const cats = h.plain(h.get('DEFAULT_CATEGORIES'));
   const groups = h.plain(h.get('CATEGORY_GROUPS'));
   assert.deepEqual(groups, ['Housing', 'Food', 'Mobility', 'Health & care', 'Lifestyle', 'Travel', 'Bank & debt', 'Other']);
-  assert.equal(Object.keys(cats).length, 25);
+  assert.equal(Object.keys(cats).length, 26);   // v1.1.183: + Couriers & shipping
   // display order follows the groups
   const order = Object.keys(cats).map(c => groups.indexOf(cats[c].group));
   assert.ok(order.every((g, i) => g >= 0 && (i === 0 || g >= order[i - 1])), 'grouped, in group order');

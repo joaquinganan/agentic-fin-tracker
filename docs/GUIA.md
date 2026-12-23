@@ -120,7 +120,7 @@ Para ver otro año, elígelo en su celda; al correr **📊 Dashboard** vuelve a 
 
 - Cada consumo recibe una categoría automática según el nombre del comercio. Si ninguna palabra lo reconoce, queda en
   **Unclassified**, a la vista, para que le pongas la categoría o una Custom Rule.
-- Hay 25 categorías en 8 grupos (desde v1.1.70). El Dashboard muestra cada grupo con su subtotal y sus categorías debajo:
+- Hay 26 categorías en 8 grupos (desde v1.1.70; *Couriers & shipping*, desde v1.1.183). El Dashboard muestra cada grupo con su subtotal y sus categorías debajo:
 
   | Grupo | Categorías (★ = fija: una factura de cada mes) |
   |---|---|
@@ -128,7 +128,7 @@ Para ver otro año, elígelo en su celda; al correr **📊 Dashboard** vuelve a 
   | Food | Groceries · Restaurants & cafés · Delivery |
   | Mobility | Ride apps & taxis · Public transport & parking · Fuel & vehicle |
   | Health & care | Health & pharmacy · Personal care · Pets · Gym ★ |
-  | Lifestyle | Subscriptions ★ · Shopping & home · Leisure & going out · Education & books |
+  | Lifestyle | Subscriptions ★ · Shopping & home · Couriers & shipping · Leisure & going out · Education & books |
   | Travel | Travel (aerolíneas, aeropuertos y sitios de hospedaje; lo demás de un viaje, a mano o con una Custom Rule) |
   | Bank & debt | Bank fees & taxes · Loan payments ★ · Insurance ★ |
   | Other | Cash · Government & procedures · Payments to people · Unclassified |

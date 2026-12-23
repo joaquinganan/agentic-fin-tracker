@@ -29,7 +29,7 @@ const CARD_PROGRAMS = {
     { kind: 'Gyms', categories: ['Gym'], rate: 0.10, min: 1500, cap: 500 },
     { kind: 'Streaming', categories: ['Subscriptions'], rate: 0.10, min: 600, minText: 'US$10', cap: 500, note: 'US$10 minimum' },
     { kind: 'Cinema', merchants: ['CINE', 'CINEMA', 'CINEMAS'], rate: 0.10, min: 1000, cap: 500 },
-    { kind: 'Couriers', rate: 0.10, min: 1000, cap: 500 },
+    { kind: 'Couriers', categories: ['Couriers & shipping'], rate: 0.10, min: 1000, cap: 500 },
     { kind: 'Electricity, water, public services', excluded: true }
   ], notes: ['LAFISE 10/10 — all or nothing per category: below the minimum in a calendar month that category earns RD$0. ' +
     'Total cap RD$7,000/month. Credited on the next statement. Excludes cash advances, taxes & public services, fees, gambling, balance transfers.'] },
@@ -87,7 +87,7 @@ const SPENDING_KINDS = [
   ['Fast food', '5814', 'Restaurants & cafés'], ['Gas stations', '5541, 5542', 'Fuel & vehicle'],
   ['Telecommunications', '4814, 4899', 'Phone & internet'], ['Taxi apps (Uber, DiDi)', '4121', 'Ride apps & taxis'],
   ['Salons & barbershops', '7230', 'Personal care'], ['Spa', '7298', 'Personal care'], ['Gyms', '7997', 'Gym'],
-  ['Streaming', '5815, 5968', 'Subscriptions'], ['Cinema', '7832, 7922', 'Leisure & going out'], ['Couriers', '4215', 'Shopping & home'],
+  ['Streaming', '5815, 5968', 'Subscriptions'], ['Cinema', '7832, 7922', 'Leisure & going out'], ['Couriers', '4215', 'Couriers & shipping'],
   ['Amazon', 'name "AMAZON"', 'Shopping & home'], ['Insurance', '6300', 'Insurance'], ['Laundries', '7210, 7211, 7216', 'Shopping & home'],
   ['Ferretería Listo', '—', 'Shopping & home'], ['Tiendas Corripio', '—', 'Shopping & home'],
   ['Everything else', '—', 'the rest']
@@ -322,7 +322,7 @@ function missedCashback(rows, cards, promotions) {
  * price change): day-to-day categories are left out — one purchase a month there is a habit, not a charge.
  */
 const RECURRING_SKIP_CATEGORIES = ['Groceries', 'Restaurants & cafés', 'Delivery', 'Ride apps & taxis', 'Public transport & parking',
-  'Fuel & vehicle', 'Shopping & home', 'Leisure & going out', 'Cash'];
+  'Fuel & vehicle', 'Shopping & home', 'Couriers & shipping', 'Leisure & going out', 'Cash'];
 function recurringCharges(rows, monthKey) {
   const shift = (key, n) => { const d = new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1 + n, 1, 12); return rewardsDayKey(d).slice(0, 7); };
   const months = [0, -1, -2, -3].map(n => shift(monthKey, n));

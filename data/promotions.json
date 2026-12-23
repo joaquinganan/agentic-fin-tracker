@@ -424,7 +424,17 @@
    "merchants": [
     "COURIER",
     "COURRIER",
-    "CARGO"
+    "CARGO",
+    "EPS",
+    "AEROPAQ",
+    "DOMEX",
+    "VIMENPAQ",
+    "JETPACK",
+    "JET PACK",
+    "BPS PACK",
+    "MAIL BOXES",
+    "MAILBOXES",
+    "CPS"
    ],
    "rate": 0.15,
    "days": [
