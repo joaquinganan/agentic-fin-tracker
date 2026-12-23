@@ -101,6 +101,7 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v282.test.js` | v1.1.182: a bank statement not read (no PDF, a PDF not read or that does not add up) is named in the log with its reason; one read cleanly logs nothing. |
 | `v283.test.js` | v1.1.183: Couriers & shipping — public courier names, bank charges ("CARGO POR…") left out, LAFISE Clásica's 10% (also by hand), the BDI promotion, not a recurring charge. |
 | `v284.test.js` | v1.1.184: BDI refunds (DEVOLUCION) — a negative purchase at its merchant, never a cashback; an unknown status goes to Unrecognized; a refunded ride is left out of the Uber receipts. |
+| `v285.test.js` | v1.1.185: a crypto's Day is against its last daily close (00:00 UTC), as TradingView — not 12:00 AM here, today's candle or an older one; from the daily candles, with no hourly request |
 | `v280.test.js` | v1.1.180: BDI account statements sent by hand: ASCII85, two PDFs in one email, the last day as the cut, replies without PDFs, no row twice. |
 | `v279.test.js` | v1.1.179: the menu's Dashboard puts the year on "Current year" (and the month, coming from another year); other rebuilds keep both. |
 | `v278.test.js` | v1.1.178: Holdings' "By year": each year's and each account's dividends, deposits, fees, realized P/L and return; the value at the turn of the year, accounts opened and closed, a late December statement, no value → no return; both sizes. |

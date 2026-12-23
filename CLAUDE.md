@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.184** (23 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.185** (23 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.184)
+## 2. Estado actual (v1.1.185)
 
-- **897 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **899 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -153,6 +153,8 @@ git push
   `HC.value`; T guarda el changepct oculto. Las pruebas leen las columnas por nombre (`tests/holdings_rows.js`).
 - **TODAY de Holdings (v1.1.168):** `changepct` es el de la última sesión hasta que abre la siguiente. El título de la tarjeta y el de los
   movers salen de `sessionLabel()`, con el día de la última operación (`tradetime`) de la acción más grande, oculto en W7.
+  El de una cripto (v1.1.185) es contra el último cierre diario de Coinbase, 00:00 UTC, como TradingView; el correo diario la valora a las 12:00 AM
+  de aquí, a propósito. Su precio es el de la última actualización, no en vivo.
 - **Por año (v1.1.178):** las tarjetas de Holdings cuentan solo el año en curso; *By year* (`investmentYears`, `writeYearsBlock`) tiene una fila por año y otra por cuenta, en B:P sin usar F:H (plegadas en FHD). El valor
   de una cuenta al cambiar el año (`atTurn`): por saldo, su última Valuation (hasta 62 días antes); con posiciones, el día de Portfolio
   History más cercano al 1 de enero (25 dic.–3 ene.). Sin ese valor, el rendimiento es "—" y la nota nombra la cuenta.

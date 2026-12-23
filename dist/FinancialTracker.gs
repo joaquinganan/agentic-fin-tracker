@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.184 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.185 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.184"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.185"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -10232,13 +10232,14 @@ function fetchCryptoMidnightPrices(tickers, dayKeys) {
 
 /**
  * v1.1.134 (requested: crypto had no "Day" nor "30 days" — GOOGLEFINANCE has no crypto history): Coinbase's daily
- * candles (public, no key; one request per pair, all at once) → { TICKER: [close, …] }, oldest first, the last
- * CRYPTO_SPARK_DAYS. Missing on any failure.
+ * candles (public, no key; one request per pair, all at once) → { TICKER: { closes: [close, …], prevClose } }: the closes
+ * oldest first, the last CRYPTO_SPARK_DAYS; v1.1.185: prevClose, the close of the last finished day ('' without it).
+ * Missing on any failure.
  */
 const CRYPTO_SPARK_DAYS = 30;
 const CRYPTO_DAILY_URL = (pair, endMs) => 'https://api.exchange.coinbase.com/products/' + pair + '/candles?granularity=86400&start=' +
   new Date(endMs - CRYPTO_SPARK_DAYS * 86400000).toISOString() + '&end=' + new Date(endMs).toISOString();
-function fetchCryptoDailyCloses(tickers, nowMs) {
+function fetchCryptoDaily(tickers, nowMs) {
   const pairs = tickers.filter(isCryptoPair).filter((t, i, a) => a.indexOf(t) === i);
   const out = {};
   if (!pairs.length) return out;
@@ -10253,9 +10254,8 @@ function fetchCryptoDailyCloses(tickers, nowMs) {
     try {
       if (response.getResponseCode() !== 200) return;
       // each candle is [time, low, high, open, close, volume], newest first
-      const closes = JSON.parse(response.getContentText()).filter(c => Number(c[4]) > 0)
-        .sort((a, b) => a[0] - b[0]).map(c => Number(c[4])).slice(-CRYPTO_SPARK_DAYS);
-      if (closes.length >= 2) out[pairs[i]] = closes;
+      const candles = JSON.parse(response.getContentText()).filter(c => Number(c[4]) > 0).sort((a, b) => a[0] - b[0]);
+      if (candles.length >= 2) out[pairs[i]] = { closes: candles.map(c => Number(c[4])).slice(-CRYPTO_SPARK_DAYS), prevClose: cryptoPrevClose(candles, nowMs) };
     } catch (error) {
       Logger.log('Crypto daily prices for ' + pairs[i] + ' unreadable: ' + error);
     }
@@ -10263,9 +10263,21 @@ function fetchCryptoDailyCloses(tickers, nowMs) {
   return out;
 }
 
-/** v1.1.134: a crypto's change today — its price now against 12:00 AM's (the summary's day too) → a fraction, or ''. Pure. */
-function cryptoDayChange(now, midnight) {
-  return Number(now) > 0 && Number(midnight) > 0 ? Number(now) / Number(midnight) - 1 : '';
+/**
+ * v1.1.185 (reported: ETHUSD's Day was +0.24% where TradingView said −2.84%): the crypto market's day turns at 00:00 UTC
+ * (8:00 PM in Santo Domingo), and its change is against the close of the day before. Counted from 12:00 AM here, the first
+ * four hours were missing. The daily summary keeps 12:00 AM: it reports your day. The close of yesterday's candle (UTC),
+ * or '' — never an older one's, which would be the change of several days. Pure.
+ */
+function cryptoPrevClose(candles, nowMs) {
+  const today = Math.floor(nowMs / 86400000) * 86400;   // a candle's time is its start, in seconds
+  const c = candles.filter(x => Number(x[0]) === today - 86400)[0];
+  return c && Number(c[4]) > 0 ? Number(c[4]) : '';
+}
+
+/** v1.1.134: a crypto's change today — its price now against the last daily close (v1.1.185) → a fraction, or ''. Pure. */
+function cryptoDayChange(now, prevClose) {
+  return Number(now) > 0 && Number(prevClose) > 0 ? Number(now) / Number(prevClose) - 1 : '';
 }
 
 /** v1.1.134: the 30 days of a crypto as a SPARKLINE of the closes written in the formula. Pure. */
@@ -10809,7 +10821,7 @@ const HOLDINGS_SESSION_ROW = 7;   // v1.1.168: in the same hidden column, the da
  * v1.1.168 (reported: before the market opened, TODAY showed the day before's change): GOOGLEFINANCE's changepct is the last
  * session's until the next one starts, so the card's title follows the day of the last trade: `today` on that day,
  * `before` and the date otherwise (also weekends and holidays), `unknown` without a date. Only crypto: its change is
- * since 12:00 AM, always today's. A formula, so it turns by itself when the market opens. Pure.
+ * since 00:00 UTC (v1.1.185), always today's. A formula, so it turns by itself when the market opens. Pure.
  */
 function sessionLabel(hasStocks, today, before, unknown) {
   if (!hasStocks) return today;
@@ -10870,13 +10882,14 @@ function writeHoldingPositions(sheet, h, prices, R) {
     row[HC.source] = '=IF(' + raw + '="live","✓ live",IF(LEFT(' + raw + ',8)="Coinbase","✓ Coinbase",IF(' + raw + '="","","⚠ "&SUBSTITUTE(' + raw + ',"last known — ",""))))';   // v1.1.153: "⚠ check symbol" — the whole ran under the next panel
     row[HC.day] = '=IF(T' + r + '="","",T' + r + ')';
     // v1.1.56: each stock's change in the last session, in a hidden helper column — the "biggest moves" of the daily report
-    // v1.1.134: crypto — since 12:00 AM, from Coinbase (it has no session); before, left empty
+    // v1.1.134: crypto — from Coinbase; v1.1.185: since its last daily close, 00:00 UTC, as TradingView
+    const daily = (prices.cryptoDaily || {})[p.ticker] || {};
     if (isCryptoPair(p.ticker)) {
-      row[DAY_CHANGE_COL] = cryptoDayChange((prices.fetched || {})[p.ticker], (prices.cryptoMidnight || {})[p.ticker]);
+      row[DAY_CHANGE_COL] = cryptoDayChange((prices.fetched || {})[p.ticker], daily.prevClose);
     } else row[DAY_CHANGE_COL] = '=IFERROR(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","changepct")/100,"")';
     // v1.1.110: the last 30 days; v1.1.134: crypto's from Coinbase's daily closes (GOOGLEFINANCE has no crypto history)
     if (isCryptoPair(p.ticker)) {
-      const closes = (prices.cryptoCloses || {})[p.ticker];
+      const closes = daily.closes;
       row[HC.spark] = cryptoSparkFormula(closes, closes && closes[closes.length - 1] < closes[0] ? DASH_THEME.bad : DASH_THEME.accent);
     } else row[HC.spark] = '=IFERROR(SPARKLINE(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","close",TODAY()-30,TODAY())' +
       ',{"charttype","line";"color",IF(' + at(HC.plPct) + '<0,"' + DASH_THEME.bad + '","' + DASH_THEME.accent + '");"linewidth",1.5}),"")';
@@ -11416,9 +11429,8 @@ function refreshHoldings(timeLap) {
   const now = new Date(), todayKey = normalizeDateForCompare(now);
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
   const priceOpts = { today: todayKey, fetched: fetched, fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'),
-    // v1.1.134: crypto's day (against 12:00 AM) and its 30 days, from Coinbase
-    cryptoMidnight: (fetchCryptoMidnightPrices(h.positions.map(p => p.ticker), [todayKey])[todayKey]) || {},
-    cryptoCloses: fetchCryptoDailyCloses(h.positions.map(p => p.ticker), now.getTime()) };
+    // v1.1.134: crypto's day and its 30 days, from Coinbase; v1.1.185: both from the daily candles
+    cryptoDaily: fetchCryptoDaily(h.positions.map(p => p.ticker), now.getTime()) };
   timeLap('holdings and crypto prices');
   const seenWithDay = latestHistoryPrices(readHistory(), todayKey, true), prevPrices = splitAdjustedPrices(seenWithDay, h.positions);
   priceOpts.seen = {};
@@ -11631,7 +11643,7 @@ function holdingsValueRows(h, marketValues, opts) {
     const mv = marketValues ? Number(marketValues[i]) : NaN;
     const price = isFinite(mv) && mv > 0 ? mv / p.qty : (fetched[p.ticker] > 0 ? fetched[p.ticker] : p.lastPrice);
     const dc = opts.dayChange ? opts.dayChange[i] : '';
-    // v1.1.134: crypto's day in Holdings is since 12:00 AM, not a session — Portfolio History keeps none for it, as before
+    // v1.1.134: crypto's day in Holdings is since 00:00 UTC (v1.1.185), not a session — Portfolio History keeps none for it, as before
     // (the daily summary values crypto at midnight by itself; a session change would count its move twice)
     const dayChange = !isCryptoPair(p.ticker) && typeof dc === 'number' && isFinite(dc) ? dc : '';
     if (opts.live && !opts.live[i]) {

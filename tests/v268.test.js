@@ -47,7 +47,7 @@ test('written again by weight, the day follows the stock that is now first', () 
   assert.match(String(sheet.getRange(7, 23).getValue()), /"BBB","tradetime"/);
 });
 
-test('only crypto: its change is since 12:00 AM, always TODAY', () => {
+test('only crypto: its change is since 00:00 UTC (v1.1.185), always TODAY', () => {
   const { sheet } = holdings('WIDE', [['ETHUSD', 1]]);
   assert.equal(sheet.getRange(4, 4).getValue(), 'TODAY');
   assert.equal(sheet.getRange(4, 26).getValue(), 'TODAY\'S MOVERS');

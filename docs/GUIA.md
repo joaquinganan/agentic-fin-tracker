@@ -333,7 +333,8 @@ inversiones y los ahorros.
   ganancia no realizada y peso.
 - **TODAY** (v1.1.168): el cambio del día de tus posiciones. Antes de que abra el mercado, en fines de semana y en feriados dice
   **LAST SESSION** con su fecha, porque la cifra es la de la última sesión; cambia sola a TODAY con la primera operación del día.
-  Las criptomonedas cuentan desde las 12:00 AM.
+  Las criptomonedas cuentan desde el último cierre diario de su mercado (00:00 UTC, 8:00 PM en Santo Domingo), como en TradingView
+  (v1.1.185). Su precio es el de la última actualización: para verlo al momento, **Refresh Investments**.
 - **Accounts:** cada cuenta en RD$ y en US$: los brókers con sus posiciones y su efectivo, y los fondos y la pensión con su último
   estado. El total es la suma de todas.
 - **By year:** debajo de las posiciones, una fila por año y otra por cuenta: valor al inicio y al final, depósitos netos, dividendos,

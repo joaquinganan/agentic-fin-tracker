@@ -12,7 +12,7 @@ const { holdingRow } = require('./holdings_rows');
 // (2) Positions' rows of uneven height: the right panel's titles (Performance, Value over time) set 28 px on rows they
 //     share with positions at 2K / 4K, and row heights of another layout outlived the rebuild.
 // (3) "Value over time" a flat line on an axis from 0 to 30000, without US$.
-// (4) Crypto without "Day" and "30 days": now from Coinbase (since 12:00 AM; the daily closes).
+// (4) Crypto without "Day" and "30 days": now from Coinbase (v1.1.185, on purpose: since the last daily close, not 12:00 AM).
 function holdings(size, extra) {
   const mock = makeServices({ ui: true });
   const h = load({ services: mock.services });
@@ -137,12 +137,12 @@ test('Coinbase daily candles → the closes, oldest first; a failure → nothing
   const now = Date.UTC(2026, 11, 14, 16);
   const url = get('CRYPTO_DAILY_URL')('ETH-USD', now);
   mock.http.responses[url] = { code: 200, body: JSON.stringify([[now - 86400000, 1, 1, 1, 2400, 9], [now - 2 * 86400000, 1, 1, 1, 2300, 9], [now - 3 * 86400000, 1, 1, 1, 2350, 9]]) };
-  assert.deepEqual(plain(ctx.fetchCryptoDailyCloses(['ETHUSD', 'GOOGL'], now)), { ETHUSD: [2350, 2300, 2400] });
+  assert.deepEqual(plain(ctx.fetchCryptoDaily(['ETHUSD', 'GOOGL'], now)).ETHUSD.closes, [2350, 2300, 2400]);
   mock.http.responses[url] = { code: 500, body: 'oops' };
-  assert.deepEqual(plain(ctx.fetchCryptoDailyCloses(['ETHUSD'], now)), {});
+  assert.deepEqual(plain(ctx.fetchCryptoDaily(['ETHUSD'], now)), {});
 });
 
-test('crypto\'s day against 12:00 AM; its 30 days as a sparkline of the closes', () => {
+test('crypto\'s day against the last daily close; its 30 days as a sparkline of the closes', () => {
   const { ctx } = load();
   assert.ok(Math.abs(ctx.cryptoDayChange(2420, 2200) - 0.1) < 1e-12);
   assert.equal(ctx.cryptoDayChange(2420, undefined), '');
@@ -153,18 +153,16 @@ test('crypto\'s day against 12:00 AM; its 30 days as a sparkline of the closes',
 test('Holdings: ETHUSD gets its day and its 30 days; Portfolio History keeps no session change for it', () => {
   const { h, mock, sheet } = holdings('WIDE', hh => [[hh.date(2026, 9, 26), 'HAPI', 'Snapshot', 'ETHUSD', 0.5, 2600, 1100, '', 'USD', 'manual', '', '']]);
   mock.http.responses['https://api.coinbase.com/v2/prices/ETH-USD/spot'] = { code: 200, body: JSON.stringify({ data: { amount: '2420' } }) };
-  h.ctx.fetchCryptoMidnightPrices = (tickers, days) => ({ [days[0]]: { ETHUSD: 2200 } });
-  h.ctx.fetchCryptoDailyCloses = () => ({ ETHUSD: [2300, 2250, 2400] });
+  h.ctx.fetchCryptoDaily = () => ({ ETHUSD: { closes: [2300, 2250, 2400], prevClose: 2200 } });
   h.ctx.refreshHoldings();
   const DAY = h.get('DAY_CHANGE_COL');
   const eth = holdingRow(h, sheet(), 'ETHUSD');
-  assert.ok(Math.abs(sheet().getRange(eth.row, DAY).getValue() - 0.1) < 1e-9, 'since 12:00 AM');
+  assert.ok(Math.abs(sheet().getRange(eth.row, DAY).getValue() - 0.1) < 1e-9, 'since the last daily close');
   assert.match(String(eth.spark), /^=SPARKLINE\(\{2300,2250,2400\},/);
   const hist = mock.ss.getSheetByName('Portfolio History').getDataRange().getValues().find(r => r[2] === 'ETHUSD');
   assert.equal(hist[6], '', 'no session change recorded for crypto');
   // Coinbase unavailable: both empty, nothing breaks
-  h.ctx.fetchCryptoMidnightPrices = () => ({});
-  h.ctx.fetchCryptoDailyCloses = () => ({});
+  h.ctx.fetchCryptoDaily = () => ({});
   h.ctx.refreshHoldings();
   const again = holdingRow(h, sheet(), 'ETHUSD');
   assert.equal(sheet().getRange(again.row, DAY).getValue(), '');

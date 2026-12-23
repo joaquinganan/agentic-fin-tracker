@@ -316,7 +316,8 @@ stock no longer held at the Snapshot has nothing to go by: it is left out, and t
 
 **TODAY** (v1.1.168) is the day's change of your positions. Before the market opens, on weekends and on holidays it says **LAST
 SESSION** and its date, since the figure is that session's; it turns into TODAY with the day's first trade. Crypto counts
-from 12:00 AM.
+from its market's last daily close (00:00 UTC, 8:00 PM in Santo Domingo), as in TradingView (v1.1.185). Its price is the one of the
+last update: for the current one, **Refresh Investments**.
 
 **By year**, under the positions, has a row for each year and one per account: start and end values, net deposits, dividends, realized P/L, fees,
 gain and return (the cards above count the running year only). A past year with nothing but fees is not listed. "—" as the return means an account has no value near January 1: the cell's note says which.

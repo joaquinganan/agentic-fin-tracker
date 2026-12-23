@@ -2,6 +2,18 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.185 (Dec 23, 2026) — crypto's Day as in TradingView
+- **Reported:** Holdings said ETHUSD was up 0.24% where TradingView had it down 2.84%. The price was right; the starting point was
+  not the same. Since v1.1.134 a crypto's Day counted from 12:00 AM in Santo Domingo, and the crypto market's day turns at 00:00 UTC,
+  8:00 PM the evening before: most of that day's fall came in the four hours left out. It now counts from the last daily close
+  (00:00 UTC). TODAY and the movers follow, since they are worked out from that column. Stocks were compared with a broker's quotes
+  and were right.
+- That close comes from the daily candles already read for "30 days", so each refresh makes one request less per crypto. Without
+  yesterday's candle the cell is empty: an older close would give the change of several days.
+- The daily summary still values crypto at 12:00 AM: it reports your day, not the market's.
+- Not changed: a crypto's price, and so its Day, is the one of the last refresh (stocks move by themselves). The guides say so.
+- Tests: `tests/v285.test.js`; `tests/v234` follows on purpose.
+
 ### v1.1.184 (Dec 23, 2026) — BDI's refunds
 - **Reported from Unrecognized:** a BDI "Notificacion de Consumos" with the status DEVOLUCION, a store giving back its verification
   charge minutes later. The reader knew five statuses and not that one. A refund is now a negative purchase at its own merchant, so it
