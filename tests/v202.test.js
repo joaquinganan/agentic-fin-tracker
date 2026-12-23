@@ -40,8 +40,8 @@ test('cards: BANESCO\'s Clásica/Gold/Platinum/Black promotions skip a Super Cas
   const mine = [{ bank: 'BANESCO', rate: 0.07, name: 'Super Cashback' }, { bank: 'BDI', rate: 0, name: 'Visa Clásica' }];
   const banks = day => [...new Set(plain(ctx.activePromotions(promos, day, mine)).map(p => p.bank))];
   assert.deepEqual(banks('2026-12-11'), ['BDI'], 'a Friday: BANESCO has MBS, Ikea and gas — none for a Super Cashback');
-  assert.ok(plain(ctx.activePromotions(promos, '2026-12-11', [{ bank: 'BANESCO', name: 'Clásica' }])).some(p => p.title === 'Ikea'));
-  assert.deepEqual(plain(ctx.activePromotions(promos, '2026-12-11', [{ bank: 'LAFISE', name: 'Clásica Mastercard' }])).map(p => p.title), ['BM Cargo', 'Sirena', 'Jumbo'], '25% (BM Cargo, Dec 3-12), 25%, 15%');
+  assert.ok(plain(ctx.activePromotions(promos, '2026-12-14', [{ bank: 'BANESCO', name: 'Clásica' }])).some(p => p.title === 'Ferreterías Ochoa'));
+  assert.deepEqual(plain(ctx.activePromotions(promos, '2026-12-18', [{ bank: 'LAFISE', name: 'Clásica Mastercard' }])).map(p => p.title), ['Liquor stores', 'Toy stores'], '20% each, Dec 18-20');
 });
 
 test('the tip: a purchase that a promotion of another card covers, if it reaches a minimum per purchase', () => {
@@ -80,9 +80,9 @@ test('both sources: the rows typed in the Promotions sheet and the shared list',
 test('v1.1.103: today\'s promotions grouped by card, best first, no days of the week; titles say what, not when', () => {
   const { ctx, plain } = load(), promos = ctx.parsePromotionJson(SHARED).promotions;
   const cards = [{ bank: 'BDI', rate: 0, name: 'Visa Clásica' }, { bank: 'LAFISE', rate: 0.01, name: 'Clásica Mastercard' }];
-  const today = plain(ctx.promotionSummary(promos, '2026-12-11', '2026-12-10', [], cards)).today;
-  assert.deepEqual(today.map(g => g.card), ['LAFISE Clásica Mastercard', 'BDI Visa Clásica']);
-  assert.deepEqual(today[0].items, ['25% back · BM Cargo · until Dec 12', '25% back · Sirena · until Dec 13', '15% back · Jumbo · until Dec 13']);
+  const today = plain(ctx.promotionSummary(promos, '2026-12-18', '2026-12-17', [], cards)).today;
+  assert.deepEqual(today.map(g => g.card), ['BDI Visa Clásica', 'LAFISE Clásica Mastercard']);
+  assert.deepEqual(today[1].items, ['20% back · Liquor stores · until Dec 20', '20% back · Toy stores · until Dec 20']);
   assert.ok(today.every(g => g.items.every(t => !/\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b|Thursday|Sunday/.test(t))), JSON.stringify(today));
   JSON.parse(SHARED).promotions.forEach(p => assert.doesNotMatch(p.title, /(days|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)s?$/, p.id));
 });
