@@ -1,0 +1,690 @@
+{
+ "version": 1,
+ "updated": "2026-12-23",
+ "banks": {
+  "BANESCO": {
+   "published": "2026-12",
+   "checked": "2026-12-23"
+  },
+  "BDI": {
+   "published": "2026-12",
+   "checked": "2026-12-23"
+  },
+  "LAFISE": {
+   "published": "2026-12",
+   "checked": "2026-12-23"
+  }
+ },
+ "promotions": [
+  {
+   "id": "banesco-ochoa-2026-12",
+   "bank": "BANESCO",
+   "title": "Ferreterías Ochoa",
+   "cards": [
+    "Clásica",
+    "Gold",
+    "Platinum",
+    "Black"
+   ],
+   "categories": [],
+   "merchants": [
+    "OCHOA"
+   ],
+   "rate": 0.2,
+   "days": [],
+   "from": "2026-12-14",
+   "until": "2026-12-16",
+   "min": 4000,
+   "minPer": "period",
+   "cap": 4000,
+   "capPer": "period",
+   "notes": "",
+   "source": "https://www.banesco.com.do/promociones/ferreteria-ochoa/",
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "banesco-amazon-tue-2026-12",
+   "bank": "BANESCO",
+   "title": "Amazon",
+   "cards": [
+    "Clásica",
+    "Gold",
+    "Platinum",
+    "Black",
+    "Connect Miles",
+    "Air Europa"
+   ],
+   "categories": [],
+   "merchants": [
+    "AMAZON"
+   ],
+   "rate": 0.15,
+   "days": [
+    2
+   ],
+   "from": "2026-12-01",
+   "until": "2026-12-31",
+   "min": 12000,
+   "minPer": "period",
+   "cap": 3000,
+   "capPer": "period",
+   "notes": "US$200 minimum, US$50 cap; courier payments excluded",
+   "source": "https://www.banesco.com.do/promociones/promo-martesamazon/",
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "banesco-coffee-mon-2026-12",
+   "bank": "BANESCO",
+   "title": "Coffee shops",
+   "cards": [
+    "Clásica",
+    "Gold",
+    "Platinum",
+    "Black",
+    "Connect Miles",
+    "Air Europa"
+   ],
+   "categories": [],
+   "merchants": [
+    "COFFEE",
+    "CAFE",
+    "CAFETERIA",
+    "STARBUCKS"
+   ],
+   "rate": 0.15,
+   "days": [
+    1
+   ],
+   "from": "2026-12-01",
+   "until": "2026-12-31",
+   "min": 1500,
+   "minPer": "period",
+   "cap": 2000,
+   "capPer": "period",
+   "notes": "no delivery",
+   "source": "https://www.banesco.com.do/promociones/promo-lunes-coffee-shop/",
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "banesco-licor-wed-2026-12",
+   "bank": "BANESCO",
+   "title": "Liquor stores",
+   "cards": [
+    "Clásica",
+    "Gold",
+    "Platinum",
+    "Black",
+    "Connect Miles",
+    "Air Europa"
+   ],
+   "categories": [],
+   "merchants": [
+    "LICOR",
+    "LICORERIA",
+    "LICORMART"
+   ],
+   "rate": 0.15,
+   "days": [
+    3
+   ],
+   "from": "2026-12-01",
+   "until": "2026-12-31",
+   "min": 3000,
+   "minPer": "period",
+   "cap": 2000,
+   "capPer": "period",
+   "notes": "no delivery",
+   "source": "https://www.banesco.com.do/promociones/promociones-diciembre/",
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "banesco-cine-pizza-thu-2026-12",
+   "bank": "BANESCO",
+   "title": "Cinemas and pizzerias",
+   "cards": [
+    "Clásica",
+    "Gold",
+    "Platinum",
+    "Black",
+    "Connect Miles",
+    "Air Europa"
+   ],
+   "categories": [],
+   "merchants": [
+    "CINE",
+    "CINEMA",
+    "CINEMAS",
+    "PIZZA",
+    "PIZZERIA"
+   ],
+   "rate": 0.15,
+   "days": [
+    4
+   ],
+   "from": "2026-12-01",
+   "until": "2026-12-31",
+   "min": 4000,
+   "minPer": "period",
+   "cap": 3000,
+   "capPer": "period",
+   "notes": "no delivery",
+   "source": "https://www.banesco.com.do/promociones/promo-jueves-cine-y-pizzerias-2/",
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "banesco-clubes-fri-sun-2026-12",
+   "bank": "BANESCO",
+   "title": "Social clubs' restaurants",
+   "cards": [
+    "Clásica",
+    "Gold",
+    "Platinum",
+    "Black",
+    "Connect Miles",
+    "Air Europa"
+   ],
+   "categories": [],
+   "merchants": [
+    "CASA DE ESPANA",
+    "COUNTRY CLUB",
+    "NAUTICO",
+    "CLUB NACO",
+    "CENTRO ESPANOL"
+   ],
+   "rate": 0.15,
+   "days": [
+    5,
+    6,
+    0
+   ],
+   "from": "2026-12-01",
+   "until": "2026-12-31",
+   "min": 4000,
+   "minPer": "period",
+   "cap": 3000,
+   "capPer": "period",
+   "notes": "",
+   "source": "https://www.banesco.com.do/promociones/promo-viernes-a-domingos-clubes/",
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "banesco-salones-sat-2026-12",
+   "bank": "BANESCO",
+   "title": "Beauty salons and barbershops",
+   "cards": [
+    "Clásica",
+    "Gold",
+    "Platinum",
+    "Black",
+    "Connect Miles",
+    "Air Europa"
+   ],
+   "categories": [
+    "Personal care"
+   ],
+   "merchants": [],
+   "rate": 0.15,
+   "days": [
+    6
+   ],
+   "from": "2026-12-01",
+   "until": "2026-12-31",
+   "min": 3000,
+   "minPer": "period",
+   "cap": 2000,
+   "capPer": "period",
+   "notes": "",
+   "source": "https://www.banesco.com.do/promociones/promo-sabados-salones-de-belleza-y-barberia/",
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "banesco-gas-fri-2026-12",
+   "bank": "BANESCO",
+   "title": "Gas stations",
+   "cards": [
+    "Clásica",
+    "Gold",
+    "Platinum",
+    "Black",
+    "Connect Miles",
+    "Air Europa"
+   ],
+   "categories": [
+    "Fuel & vehicle"
+   ],
+   "merchants": [],
+   "rate": 0.07,
+   "days": [
+    5
+   ],
+   "from": "2026-12-01",
+   "until": "2026-12-31",
+   "min": 3000,
+   "minPer": "period",
+   "cap": 1000,
+   "capPer": "period",
+   "notes": "Clásica: min RD$3,000, cap RD$1,000; Gold 4,000/1,500; Platinum 5,000/2,000; Infinite-Black 6,000/3,000",
+   "source": "https://www.banesco.com.do/promociones/promo-viernes-gasolineras/",
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "bdi-zara-mon-2026",
+   "bank": "BDI",
+   "title": "Zara",
+   "cards": [],
+   "categories": [],
+   "merchants": [
+    "ZARA"
+   ],
+   "rate": 0.15,
+   "days": [
+    1
+   ],
+   "from": "2026-01-01",
+   "until": "2026-12-31",
+   "min": 1500,
+   "minPer": "purchase",
+   "cap": 3000,
+   "capPer": "month",
+   "notes": "",
+   "source": "https://www.bdi.com.do/novedades/descubre-los-bdi-beneficios-de-tus-tarjetas-en-el-2026/",
+   "checked": "2026-12-11"
+  },
+  {
+   "id": "bdi-anthonys-travel-mon-2026",
+   "bank": "BDI",
+   "title": "Anthony's and Services Travel",
+   "cards": [],
+   "categories": [],
+   "merchants": [
+    "ANTHONY",
+    "SERVICES TRAVEL"
+   ],
+   "rate": 0.15,
+   "days": [
+    1
+   ],
+   "from": "2026-01-01",
+   "until": "2026-12-31",
+   "min": 1000,
+   "minPer": "purchase",
+   "cap": 3500,
+   "capPer": "month",
+   "notes": "cap per merchant",
+   "source": "https://www.bdi.com.do/novedades/descubre-los-bdi-beneficios-de-tus-tarjetas-en-el-2026/",
+   "checked": "2026-12-11"
+  },
+  {
+   "id": "bdi-salones-tue-2026",
+   "bank": "BDI",
+   "title": "Beauty salons and barbershops",
+   "cards": [],
+   "categories": [
+    "Personal care"
+   ],
+   "merchants": [],
+   "rate": 0.15,
+   "days": [
+    2
+   ],
+   "from": "2026-01-01",
+   "until": "2026-12-31",
+   "min": 750,
+   "minPer": "purchase",
+   "cap": 1000,
+   "capPer": "month",
+   "notes": "no spas; local purchases",
+   "source": "https://www.bdi.com.do/novedades/descubre-los-bdi-beneficios-de-tus-tarjetas-en-el-2026/",
+   "checked": "2026-12-11"
+  },
+  {
+   "id": "bdi-couriers-wed-2026",
+   "bank": "BDI",
+   "title": "Couriers",
+   "cards": [],
+   "categories": [],
+   "merchants": [
+    "COURIER",
+    "COURRIER",
+    "CARGO",
+    "EPS",
+    "AEROPAQ",
+    "DOMEX",
+    "VIMENPAQ",
+    "JETPACK",
+    "JET PACK",
+    "BPS PACK",
+    "MAIL BOXES",
+    "MAILBOXES",
+    "CPS"
+   ],
+   "rate": 0.15,
+   "days": [
+    3
+   ],
+   "from": "2026-01-01",
+   "until": "2026-12-31",
+   "min": 750,
+   "minPer": "purchase",
+   "cap": 1000,
+   "capPer": "month",
+   "notes": "local couriers (by the merchant's MCC)",
+   "source": "https://www.bdi.com.do/novedades/descubre-los-bdi-beneficios-de-tus-tarjetas-en-el-2026/",
+   "checked": "2026-12-11"
+  },
+  {
+   "id": "bdi-catador-wed-2026",
+   "bank": "BDI",
+   "title": "El Catador",
+   "cards": [],
+   "categories": [],
+   "merchants": [
+    "CATADOR"
+   ],
+   "rate": 0.15,
+   "days": [
+    3
+   ],
+   "from": "2026-02-01",
+   "until": "2026-12-31",
+   "min": 1500,
+   "minPer": "purchase",
+   "cap": 3000,
+   "capPer": "month",
+   "notes": "",
+   "source": "https://www.bdi.com.do/novedades/descubre-los-bdi-beneficios-de-tus-tarjetas-en-el-2026/",
+   "checked": "2026-12-11"
+  },
+  {
+   "id": "bdi-vitasalud-citymarket-thu-sun-2026",
+   "bank": "BDI",
+   "title": "Vitasalud and City Market",
+   "cards": [],
+   "categories": [],
+   "merchants": [
+    "VITASALUD",
+    "CITY MARKET"
+   ],
+   "rate": 0.15,
+   "days": [
+    4,
+    5,
+    6,
+    0
+   ],
+   "from": "2026-01-01",
+   "until": "2026-12-31",
+   "min": 1000,
+   "minPer": "purchase",
+   "cap": 3000,
+   "capPer": "month",
+   "notes": "cap per merchant",
+   "source": "https://www.bdi.com.do/novedades/descubre-los-bdi-beneficios-de-tus-tarjetas-en-el-2026/",
+   "checked": "2026-12-11"
+  },
+  {
+   "id": "bdi-ruta-restaurantes-thu-sun-2026",
+   "bank": "BDI",
+   "title": "Ruta Gastronómica restaurants",
+   "cards": [],
+   "categories": [],
+   "merchants": [
+    "BOGA BOGA",
+    "CHALET BOLIVAR",
+    "BACARETO",
+    "CASSINA",
+    "MARIETTA",
+    "O LIVIA",
+    "OLIVIA",
+    "ODETTE",
+    "OKAZU",
+    "MADE IN CHINA",
+    "PEPERONI",
+    "ANDALE",
+    "SAMURAI"
+   ],
+   "rate": 0.2,
+   "days": [
+    4,
+    5,
+    6,
+    0
+   ],
+   "from": "2026-01-01",
+   "until": "2026-12-31",
+   "min": 1000,
+   "minPer": "purchase",
+   "cap": 2000,
+   "capPer": "month",
+   "notes": "cap per merchant and month: Clásica RD$2,000, Gold 2,500, Platinum 3,000, Signature 3,500",
+   "source": "https://www.bdi.com.do/novedades/descubre-los-bdi-beneficios-de-tus-tarjetas-en-el-2026/",
+   "checked": "2026-12-11"
+  },
+  {
+   "id": "bdi-ruta-comida-rapida-thu-sun-2026",
+   "bank": "BDI",
+   "title": "Ruta Gastronómica fast food",
+   "cards": [],
+   "categories": [],
+   "merchants": [
+    "BURGER KING",
+    "PAPA JOHN",
+    "KRISPY KREME",
+    "POPEYES",
+    "PIZZARELLI",
+    "GREENBOWL",
+    "PRONTO",
+    "CROST"
+   ],
+   "rate": 0.2,
+   "days": [
+    4,
+    5,
+    6,
+    0
+   ],
+   "from": "2026-01-01",
+   "until": "2026-12-31",
+   "min": 500,
+   "minPer": "purchase",
+   "cap": 1000,
+   "capPer": "month",
+   "notes": "cap per merchant and month: Clásica RD$1,000, Gold 1,500, Platinum 2,000, Signature 2,500",
+   "source": "https://www.bdi.com.do/novedades/descubre-los-bdi-beneficios-de-tus-tarjetas-en-el-2026/",
+   "checked": "2026-12-11"
+  },
+  {
+   "id": "lafise-licorerias-2026-12",
+   "bank": "LAFISE",
+   "title": "Liquor stores",
+   "cards": [],
+   "categories": [],
+   "merchants": [
+    "LICOR",
+    "LICORERIA",
+    "LICORMART"
+   ],
+   "rate": 0.2,
+   "days": [],
+   "from": "2026-12-18",
+   "until": "2026-12-20",
+   "min": null,
+   "minPer": null,
+   "cap": null,
+   "capPer": null,
+   "notes": "eligible cards, minimum and cap: see the rule (PDF)",
+   "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-licorerias-diciembre-2026.pdf",
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "lafise-jugueterias-2026-12",
+   "bank": "LAFISE",
+   "title": "Toy stores",
+   "cards": [],
+   "categories": [],
+   "merchants": [
+    "JUGUETERIA",
+    "JUGUETES",
+    "JUGUETON"
+   ],
+   "rate": 0.2,
+   "days": [],
+   "from": "2026-12-18",
+   "until": "2026-12-20",
+   "min": null,
+   "minPer": null,
+   "cap": null,
+   "capPer": null,
+   "notes": "eligible cards, minimum and cap: see the rule (PDF)",
+   "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-jugueterias-diciembre-2026.pdf",
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "lafise-supermercados-2026-12",
+   "bank": "LAFISE",
+   "title": "Supermarkets",
+   "cards": [],
+   "categories": [
+    "Groceries"
+   ],
+   "merchants": [],
+   "rate": 0.2,
+   "days": [],
+   "from": "2026-12-23",
+   "until": "2026-12-24",
+   "min": null,
+   "minPer": null,
+   "cap": null,
+   "capPer": null,
+   "notes": "eligible cards, minimum and cap: see the rule (PDF)",
+   "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-supermercados-cena-de-navidad-diciembre-2026.pdf",
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "lafise-salones-2026-12-a",
+   "bank": "LAFISE",
+   "title": "Beauty salons and barbershops",
+   "cards": [],
+   "categories": [
+    "Personal care"
+   ],
+   "merchants": [],
+   "rate": 0.2,
+   "days": [],
+   "from": "2026-12-23",
+   "until": "2026-12-24",
+   "min": null,
+   "minPer": null,
+   "cap": null,
+   "capPer": null,
+   "notes": "eligible cards, minimum and cap: see the rule (PDF)",
+   "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-salones-barberias-diciembre-2026.pdf",
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "lafise-salones-2026-12-b",
+   "bank": "LAFISE",
+   "title": "Beauty salons and barbershops",
+   "cards": [],
+   "categories": [
+    "Personal care"
+   ],
+   "merchants": [],
+   "rate": 0.2,
+   "days": [],
+   "from": "2026-12-29",
+   "until": "2026-12-30",
+   "min": null,
+   "minPer": null,
+   "cap": null,
+   "capPer": null,
+   "notes": "eligible cards, minimum and cap: see the rule (PDF)",
+   "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-salones-barberias-diciembre-2026.pdf",
+   "checked": "2026-12-23"
+  },
+  {
+   "id": "lafise-merca-jumbo-2026-12",
+   "bank": "LAFISE",
+   "title": "Merca Jumbo",
+   "cards": [],
+   "categories": [],
+   "merchants": [
+    "MERCA JUMBO"
+   ],
+   "rate": 0.15,
+   "days": [],
+   "from": "2026-12-28",
+   "until": "2026-12-30",
+   "min": null,
+   "minPer": null,
+   "cap": null,
+   "capPer": null,
+   "notes": "eligible cards, minimum and cap: see the rule (PDF)",
+   "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-merca-jumbo-fin-de-ano-diciembre-2026.pdf",
+   "checked": "2026-12-23"
+  },
+  {
+   "bank": "BANESCO",
+   "categories": [],
+   "minPer": "period",
+   "capPer": "period",
+   "checked": "2026-12-23",
+   "id": "banesco-aliss-2026-12",
+   "title": "Aliss",
+   "cards": [
+    "Clásica",
+    "Gold",
+    "Platinum",
+    "Black"
+   ],
+   "merchants": [
+    "ALISS"
+   ],
+   "rate": 0.2,
+   "days": [],
+   "from": "2026-12-19",
+   "until": "2026-12-20",
+   "min": 2000,
+   "cap": 2000,
+   "notes": "DOP purchases in physical and online stores",
+   "source": "https://www.banesco.com.do/promociones/promo-aliss-2/"
+  },
+  {
+   "bank": "BANESCO",
+   "categories": [],
+   "minPer": "period",
+   "capPer": "period",
+   "checked": "2026-12-23",
+   "id": "banesco-comida-rapida-sun-2026-12",
+   "title": "Fast food restaurants",
+   "cards": [
+    "Clásica",
+    "Gold",
+    "Platinum",
+    "Black",
+    "Connect Miles",
+    "Air Europa"
+   ],
+   "merchants": [
+    "MCDONALD",
+    "BURGER KING",
+    "WENDY",
+    "KFC",
+    "POPEYES",
+    "PIZZA HUT",
+    "SUBWAY",
+    "DOMINO"
+   ],
+   "rate": 0.15,
+   "days": [
+    0
+   ],
+   "from": "2026-12-06",
+   "until": "2026-12-27",
+   "min": 3000,
+   "cap": 2000,
+   "notes": "Sundays Dec 6, 13, 20, 27; delivery applies; merchant list is a guess of common chains (the bank names none)",
+   "source": "https://www.banesco.com.do/promociones/promo-domingos-comida-rapida-2/"
+  }
+ ]
+}

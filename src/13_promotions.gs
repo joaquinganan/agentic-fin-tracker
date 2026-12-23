@@ -169,7 +169,7 @@ function promotionSummary(promotions, todayKey, dayKey, items, cards) {
     const used = Math.max.apply(null, [0].concat((cards || []).filter(c => c.bank === it.bank).map(c => c.rate || 0))
       .concat(yesterday.filter(p => p.bank === it.bank && promoCovers(p, it)).map(p => p.rate)));
     // a minimum per purchase that this one doesn't reach: no promotion (one for the whole period may still be reached)
-    const best = yesterday.find(p => promoCovers(p, it) && p.rate > used && !(p.minPer === 'purchase' && it.amount < p.min));
+    const best = yesterday.find(p => promoCovers(p, it) && p.rate > used && !(p.minPer === 'purchase' && wholePurchase(it) < p.min));
     if (!best) return;
     seen[it.merchant] = true;
     const back = Math.min(it.amount * best.rate, best.cap || Infinity);

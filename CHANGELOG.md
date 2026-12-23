@@ -2,6 +2,22 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.189 (Dec 23, 2026) — figures and texts that were wrong
+More points of the same regression.
+- **Someone with your same first two names was taken for you**, and their transfer was Exclude: only two words were compared. Now the
+  whole name counts. You are still recognized when a bank cuts your name, writes "Ñ" as a space, leaves out a surname or uses an
+  initial. Too little to know ("Ana Perez" for Ana Maria Perez) is not decided for you, as before. Saved rows are not changed.
+- **The daily email of the 1st spoke of a month that had ended as if it went on**: "RD$4,000 more by Dec 31", a pace with bills still to
+  come, "this month". It now says how the month ended and what was left of your net income. A card's minimum that was not reached is
+  no longer a tip, nor a reason to keep quiet about a card that did pay.
+- "Nov 1–31" is "Nov 1–30".
+- **A split purchase was one purchase per part** in both emails, and "↳ shop" a merchant of its own. It is one, with its parts still
+  listed apart in the daily. Its pharmacy part is not a recurring charge; a bill you split every month is.
+- **The cashback of a split purchase counted twice** in the daily email and in the Dashboard's cards, when the card pays by the shop's
+  name or there is a promotion there: the row and its parts were added. A promotion's minimum per purchase is of the whole purchase.
+- Tests: `tests/v289.test.js`. The promotions tests use a copy of the list that does not change
+  (`tests/fixtures/promotions_2026-12.json`): with the live one, each weekly update that removed an expired promotion had to edit them.
+
 ### v1.1.188 (Dec 23, 2026) — nothing you type is lost
 - **The Setup Wizard, Balance or Deposit and Paste closed 1.5 s after the button**, also when another run held the run lock: nothing was
   saved and what you typed was gone. Each window now closes only when it is saved. If it can't be, it stays open, says why and lets

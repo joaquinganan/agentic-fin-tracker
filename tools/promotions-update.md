@@ -22,7 +22,9 @@ newly published month once in the daily summary.
 - Update `banks.<BANK>.checked` on every read, and `banks.<BANK>.published` when a new month appears.
 - If a site fails, blocks the request or changed its layout, leave that bank's promotions as they are and say so in
   the pull request. Don't work around a block.
-- Before opening the pull request: `node --test tests/v202.test.js` must pass.
+- Before opening the pull request: `node --test tests/v202.test.js` must pass. It checks that the list is valid; its other tests use
+  a copy that never changes (`tests/fixtures/promotions_2026-12.json`, v1.1.189). If it fails, correct the list, never the test: the
+  pull request changes only `data/promotions.json`.
 
 ## Sources
 | Bank | Where | How |

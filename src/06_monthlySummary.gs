@@ -46,6 +46,9 @@ function computeMonthlySummary(values, opts) {
   };
 
   const monthRows = [], recentRows = [];   // v1.1.104: for the cashback left on the table and the recurring charges
+  // v1.1.189: a split purchase is one: its merchant without the "↳", one payment, one purchase of all its parts
+  const splits = splitIndex(values), paid = {}, bought = {};
+  const first = (seen, id) => { if (!id) return 1; if (seen[id]) return 0; seen[id] = true; return 1; };
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
     if (!r[TX_COL.DATE]) continue;
@@ -55,7 +58,8 @@ function computeMonthlySummary(values, opts) {
     const saved = canonicalCategory(r[TX_COL.CATEGORY]);   // v1.1.144: case and spaces as the Dashboard's SUMIFS
     const open = type === 'Transfer' && saved === '', cat = open ? OPEN_TRANSFERS_LABEL : saved;   // v1.1.175: counted, as in the Dashboard
     const amt = toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]);
-    const merchant = String(r[TX_COL.MERCHANT] || '');
+    const merchant = splitMerchant(r[TX_COL.MERCHANT]);
+    const part = splits.of(r), whole = toDop(part.whole, r[TX_COL.CURRENCY]);
     const bank = String(r[TX_COL.BANK] || '');
     const spend = (type === 'Transaction' || type === 'Transfer' || type === 'Incoming') && isSpendingCategory(cat);   // v1.1.51; v1.1.70: nor Investments & savings
     if (spend) m.monthTotals[mk] = (m.monthTotals[mk] || 0) + amt;
@@ -74,17 +78,19 @@ function computeMonthlySummary(values, opts) {
         }
         m.byBank[bank] = (m.byBank[bank] || 0) + amt;
         const g = m.merchants[merchant] || (m.merchants[merchant] = { merchant: merchant, total: 0, count: 0 });
-        g.total += amt; g.count++;
+        g.total += amt; g.count += first(paid, part.purchase);
         if (isFixedCategory(cat)) m.fixed += amt; else if (!open) m.variable += amt;   // v1.1.70: one list of fixed categories
         if (amt > 0 && type === 'Transaction') {
-          m.purchases++;
-          if (!m.biggest || amt > m.biggest.amount) m.biggest = { merchant: merchant, amount: amt, bank: bank, date: key };
+          const id = part.purchase, sum = (id && bought[id] || 0) + amt;
+          if (!id || !bought[id]) m.purchases++;
+          if (id) bought[id] = sum;
+          if (!m.biggest || sum > m.biggest.amount) m.biggest = { merchant: merchant, amount: sum, bank: bank, date: key };
         }
         if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) {
-          const sg = m.subs[merchant] || (m.subs[merchant] = { merchant: merchant, total: 0, count: 0 });
-          sg.total += amt; sg.count++;
+          const sg = m.subs[merchant] || (m.subs[merchant] = { merchant: merchant, total: 0 });
+          sg.total += amt;
         }
-        if (!open) monthRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });   // v1.1.104
+        if (!open) monthRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type, whole: whole });   // v1.1.104
       }
       if (type === 'Transfer' && !isReservedCategory(cat)) { m.transfersOut += amt; m.transfersCount++; }
       if (open) { m.openCount++; m.openTotal += amt; }
@@ -96,7 +102,7 @@ function computeMonthlySummary(values, opts) {
       if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) m.prevSubs[merchant] = true;
     }
     if (spend && usualKeys.indexOf(mk) !== -1) m.usualCatSums[cat] = (m.usualCatSums[cat] || 0) + amt;
-    if (spend && !open && (mk === monthKey || usualKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });
+    if (spend && !open && (mk === monthKey || usualKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type, purchase: part.purchase });
   }
 
   // comparisons

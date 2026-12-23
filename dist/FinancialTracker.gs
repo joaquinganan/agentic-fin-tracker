@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.188 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.189 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.188"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.189"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -4050,15 +4050,45 @@ function findUntrackedBanks(selectedBanks, range) {
  * ====================================================================== */
 const OWN_ACCOUNT_SUFFIX = ' (own account)';
 
-/** Two person names are the same holder when their first two names match (accents, case and signs aside — a
- *  statement writes "Ñ" as a space and cuts long names). Pure. */
 function normalizedWords(s) {
   return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z ]/g, ' ').split(/\s+/).filter(Boolean);
 }
 
+const NAME_PARTICLE_RE = /^(?:DE|DEL|LA|LAS|LOS|I)$/;   // "I": the "y" of "Pérez y Soto", as nameWords writes it
+/** A name's words, spelled one way: GONZALES is GONZALEZ. */
+function nameWords(s) { return normalizedWords(s).map(w => w.replace(/Z/g, 'S').replace(/V/g, 'B').replace(/Y/g, 'I')); }
+/** A bank writes "Ñ" as a space: "PE", "A" → PEÑA (one or two letters lost). */
+function isSplitName(whole, start, end) {
+  const lost = end === undefined ? 0 : whole.length - start.length - end.length;
+  return (lost === 1 || lost === 2) && whole.indexOf(start) === 0 && whole.slice(-end.length) === end;
+}
+/** Every word of x is in y, in its order; y may have more. The last word of a name can be cut, and any word an initial. */
+function nameWithin(x, y) {
+  const cut = (w, v, last) => (last || w.length === 1) && v.indexOf(w) === 0;
+  const fits = (i, j) => i >= x.length ||
+    (j < y.length && (
+      ((x[i] === y[j] || cut(x[i], y[j], i === x.length - 1) || cut(y[j], x[i], j === y.length - 1)) && fits(i + 1, j + 1)) ||
+      (isSplitName(y[j], x[i], x[i + 1]) && fits(i + 2, j + 1)) || (isSplitName(x[i], y[j], y[j + 1]) && fits(i + 1, j + 2)) ||
+      fits(i, j + 1))) ||
+    (NAME_PARTICLE_RE.test(x[i]) && fits(i + 1, j));
+  return fits(0, 0);
+}
+
+/**
+ * Two names are the same holder when their first two words match and the rest does not say otherwise: one can be cut, lack a
+ * surname or have an initial, but not have a surname the other doesn't. v1.1.189: only the first two were compared, so
+ * someone who shares your first two names was you, and their transfer was Exclude. Pure.
+ */
 function sameHolder(a, b) {
-  const x = normalizedWords(a), y = normalizedWords(b);
-  return x.length >= 2 && y.length >= 2 && x[0] === y[0] && x[1] === y[1];
+  const x = nameWords(a), y = nameWords(b);
+  if (x.length < 2 || y.length < 2 || x[0] !== y[0]) return false;
+  if (x[1] !== y[1] && !isSplitName(y[1], x[1], x[2]) && !isSplitName(x[1], y[1], y[2])) return false;
+  return nameWithin(x, y) || nameWithin(y, x);
+}
+/** v1.1.189: a statement's row that ends with the holder's name ("Transf Recibida Ana Maria Perez Soto"). Pure. */
+function endsWithHolder(description, holder) {
+  const words = normalizedWords(description);
+  return !!holder && words.some((w, i) => sameHolder(words.slice(i).join(' '), holder));
 }
 
 /**
@@ -4155,11 +4185,10 @@ function parseBanescoSavingsStatement(text) {
   // v1.1.55: EVERY credit is money received — descriptions vary ("Ach Ibanking", "Lbtr <name>", deposits, interest…);
   // what each one pays back is the user's call (a Custom Rule on its description, or typed in Incoming Transfers).
   // Yours when it's an LBTR from the holder or its description names the holder.
-  const holderKey = out.holder ? normalizedWords(out.holder).slice(0, 2).join(' ') : '';
   out.rows.filter(r => r.direction === 'credit').forEach(r => {
     const lbtr = /^LBTR\b/i.test(r.description), ach = /^ACH\b/i.test(r.description);
     const name = lbtr ? r.description.replace(/^LBTR\s+/i, '').trim() : '';
-    const own = !!out.holder && ((lbtr && sameHolder(name, out.holder)) || (holderKey.length > 3 && (' ' + normalizedWords(r.description).join(' ') + ' ').indexOf(' ' + holderKey + ' ') !== -1));
+    const own = endsWithHolder(r.description, out.holder);
     out.incoming.push({ day: r.day, amount: r.amount, balance: r.balance, currency: out.currency, description: r.description,
       merchant: name || (ach ? 'ACH transfer (sender not in the statement)' : r.description), own: own });
   });
@@ -4179,7 +4208,6 @@ const BANESCO_CARD_PAYMENT_RE = /^Pago\s+(?:TDC|TC|Tarjeta)\b/i;
 const STATEMENT_MONTHS = { ENE: 1, FEB: 2, MAR: 3, ABR: 4, MAY: 5, JUN: 6, JUL: 7, AGO: 8, SEP: 9, SEPT: 9, OCT: 10, NOV: 11, DIC: 12 };
 function banescoStatementDebits(parsed, flat) {
   const debits = parsed.rows.filter(r => r.direction === 'debit');
-  const holderKey = parsed.holder ? normalizedWords(parsed.holder).slice(0, 2).join(' ') : '';
   const out = [];
   let tax = 0;
   debits.forEach(r => {
@@ -4195,8 +4223,7 @@ function banescoStatementDebits(parsed, flat) {
     if (TRANSFER_FEE_RE.test(d)) { out.push(Object.assign(base, { type: 'Transfer', merchant: d, category: autoTransferCategory(d, []) })); return; }
     const lbtr = /^LBTR\b/i.test(d);
     const name = lbtr ? d.replace(/^LBTR\s+/i, '').trim() : '';
-    const own = !!parsed.holder && ((lbtr && sameHolder(name, parsed.holder)) ||
-      (holderKey.length > 3 && (' ' + normalizedWords(d).join(' ') + ' ').indexOf(' ' + holderKey + ' ') !== -1));
+    const own = endsWithHolder(d, parsed.holder);
     out.push(Object.assign(base, { type: 'Transfer', merchant: name || d, category: own ? EXCLUDE_CATEGORY : '', own: own }));
   });
   if (tax > 0) {
@@ -8779,6 +8806,7 @@ function computeDailySummary(values, opts) {
   const rewardRows = [], rewardsFrom = shiftKey(-62);   // v1.1.104
   const credits = [];   // v1.1.149: cashback the tracker learned of since the last summary
   const creditsSince = opts.cashbackSince ? new Date(opts.cashbackSince).getTime() : NaN;
+  const splits = splitIndex(values), bought = {};   // v1.1.189: a split purchase is one
 
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
@@ -8791,9 +8819,12 @@ function computeDailySummary(values, opts) {
     // v1.1.51: money received with a category reduces that category (its amount is negative)
     const spend = (type === 'Transaction' || type === 'Transfer' || type === 'Incoming') && isSpendingCategory(cat);   // v1.1.70
     const month = key.slice(0, 7);
-    const item = { merchant: String(r[TX_COL.MERCHANT] || ''), bank: String(r[TX_COL.BANK] || ''), category: cat, amount: amt, type: type };
+    const part = splits.of(r);
+    const item = { merchant: String(r[TX_COL.MERCHANT] || ''), bank: String(r[TX_COL.BANK] || ''), category: cat, amount: amt, type: type,
+      purchase: part.purchase, whole: toDop(part.whole, r[TX_COL.CURRENCY]) };
     // v1.1.104: the last ~2 months, for the month's progress (v1.1.128: calendar month) and the card payments
-    if (key >= rewardsFrom && key <= dayKey) rewardRows.push(Object.assign({ day: key }, item, { category: saved }));
+    // v1.1.189: not the row that was split: its parts are here too, and a promotion of that merchant paid twice
+    if (key >= rewardsFrom && key <= dayKey && saved !== SPLIT_CATEGORY) rewardRows.push(Object.assign({ day: key }, item, { category: saved }));
 
     // v1.1.149: by when the row was saved, not by its date — a statement arrives days after the credit
     if (type === 'Cashback' && key >= rewardsFrom && new Date(r[TX_COL.TIMESTAMP]).getTime() >= creditsSince) {
@@ -8808,7 +8839,9 @@ function computeDailySummary(values, opts) {
     if (key === dayKey) {
       if (spend) s.items.push(item);
       if (out) {
-        s.spent += amt; s.purchases++;
+        s.spent += amt;
+        if (!part.purchase || !bought[part.purchase]) s.purchases++;
+        if (part.purchase) bought[part.purchase] = true;
         if (!isBillCategory(cat)) s.spentDayToDay += amt;
       } else if (spend && amt < 0) {
         s.received += -amt;
@@ -8850,7 +8883,7 @@ function computeDailySummary(values, opts) {
   s.highDay = comparable && s.highDayThreshold > 0 && s.spentDayToDay > s.highDayThreshold;
   s.vsTypical = comparable && s.spentDayToDay > 0 ? s.spentDayToDay / s.typicalDay - 1 : null;
   // Purchases of several typical days at once (fuel, an appliance): named apart, the rest compared on its own
-  s.sporadic = comparable ? s.items.filter(it => !isBillCategory(it.category) && it.amount >= s.typicalDay * SUMMARY_SPORADIC_MULTIPLE)
+  s.sporadic = comparable ? joinSplitParts(s.items.filter(it => !isBillCategory(it.category))).filter(it => it.amount >= s.typicalDay * SUMMARY_SPORADIC_MULTIPLE)
     .sort((a, b) => b.amount - a.amount).map(it => ({ merchant: it.merchant, amount: it.amount })) : [];
   s.restDayToDay = s.spentDayToDay - s.sporadic.reduce((sum, it) => sum + it.amount, 0);
   s.vsTypicalRest = comparable ? s.restDayToDay / s.typicalDay - 1 : null;
@@ -8863,7 +8896,10 @@ function computeDailySummary(values, opts) {
   // left (a rent paid on day 1 made day 5 project the month at 6.2 rents). Bills of a usual month not paid yet are
   // added, so the pace is not low before rent day. Only day-to-day spending is extrapolated.
   s.mtdDayToDay = s.mtd - s.mtdFixed;
-  s.pendingFixed = fixedCategoryNames()
+  // v1.1.189: the email of the 1st is about the month's last day: it is over, and no bill is still to come
+  s.monthOver = s.dayOfMonth === s.daysInMonth;
+  s.monthName = SUMMARY_MONTHS_FULL[day.getMonth()];
+  s.pendingFixed = s.monthOver ? 0 : fixedCategoryNames()
     .reduce((sum, c) => sum + Math.max(0, (s.usualByCategory[c] || 0) - (s.mtdByCategory[c] || 0)), 0);
   s.projected = s.dayOfMonth ? s.mtdFixed + s.pendingFixed + s.mtdDayToDay / s.dayOfMonth * s.daysInMonth : 0;
   s.mtdPct = s.netIncomeDop > 0 ? s.mtd / s.netIncomeDop : null;
@@ -8892,19 +8928,20 @@ function computeDailySummary(values, opts) {
   // v1.1.145: the month's cashback so far (as the monthly email's tile), to act on while the month runs
   s.hasCards = (opts.cards || []).length > 0;
   if (s.hasCards) {
-    const back = missedCashback(rewardRows.filter(r => r.day.slice(0, 7) === dayKey.slice(0, 7)), opts.cards, opts.promotions || [], dayKey < rewardsMonth(dayKey).end);
+    const back = missedCashback(rewardRows.filter(r => r.day.slice(0, 7) === dayKey.slice(0, 7)), opts.cards, opts.promotions || [], !s.monthOver);
     s.cashbackEarned = back.earned;
     s.cashbackMissed = back.total;
   }
   s.cashbackCredits = groupCashbackCredits(credits);   // v1.1.149
   s.prevMonthName = SUMMARY_MONTHS[(day.getMonth() + 11) % 12];
+  s.prevSameDay = Math.min(s.dayOfMonth, new Date(day.getFullYear(), day.getMonth(), 0).getDate());   // v1.1.189: there is no Nov 31
   // v1.1.101: the Promotions sheet — today's, and a promotion yesterday's purchase missed (one tip per merchant)
   const promo = promotionSummary(opts.promotions || [], normalizeDateForCompare(today), dayKey, s.items, opts.cards || []);
   s.promotionsToday = promo.today;
   promo.tips.forEach(t => { if (!s.tips.some(x => x.text.indexOf(t.text.split(' (')[0] + ' (') === 0)) s.tips.push(t); });
   // v1.1.104: the minimums and caps (v1.1.128: of the calendar month), the card payments coming up, and on Mondays the week's promotions
   const todayKey = normalizeDateForCompare(today);
-  s.progress = cycleProgress(rewardRows, opts.cards || [], dayKey);
+  s.progress = s.monthOver ? [] : cycleProgress(rewardRows, opts.cards || [], dayKey);   // v1.1.189: "more by Dec 31", said on Jan 1
   s.dues = dueNotices(opts.cards || [], opts.cardDues || {}, rewardRows.filter(r => r.type === 'Card Payment').map(r => ({ day: r.day, bank: r.bank,
     amount: Math.abs(r.amount) })).concat(opts.extraPayments || []), todayKey);
   s.weekPromotions = today.getDay() === 1 ? weekPromotions(opts.promotions || [], todayKey, opts.cards || []) : [];
@@ -8977,7 +9014,7 @@ function summaryRecommendations(s) {
     out.push({ icon: '🟢', text: 'No spending logged yesterday.' });
   } else if (s.highDay) {
     // v1.1.64: from the day's rank among the last 60 days, not from a percentage over the average
-    const top = s.items.filter(it => !isBillCategory(it.category))[0];
+    const top = joinSplitParts(s.items.filter(it => !isBillCategory(it.category))).sort((a, b) => b.amount - a.amount)[0];
     out.push({ icon: '🟠', text: 'Day-to-day spending (' + summaryMoney(s.spentDayToDay) + ') was one of your highest days in the last ' +
       s.historyDays + ' days (the top ' + summaryPct(1 - SUMMARY_HIGH_DAY_PERCENTILE) + ' start above ' + summaryMoney(s.highDayThreshold) +
       '). A typical day is ' + summaryMoney(s.typicalDay) + '.' + (s.sporadic.length ? ' It includes ' + summarySporadicText(s.sporadic) + '.'
@@ -8986,7 +9023,10 @@ function summaryRecommendations(s) {
     out.push({ icon: '🟢', text: 'Nice — day-to-day spending was ' + summaryPct(s.vsTypical) + ' below a typical day (' +
       summaryMoney(s.typicalDay) + ').' });
   }
-  if (s.projectedPct !== null && s.dayOfMonth >= SUMMARY_PACE_FROM_DAY) {
+  if (s.monthOver && s.mtdPct !== null) {   // v1.1.189: how it ended, not a pace
+    out.push({ icon: s.mtdPct > 1 ? '🔴' : s.mtdPct > 0.85 ? '🟠' : '🟢', text: s.monthName + ' ended at ' + summaryMoney(s.mtd) + ' — ' +
+      summaryPct(s.mtdPct) + ' of your net income.' });
+  } else if (s.projectedPct !== null && s.dayOfMonth >= SUMMARY_PACE_FROM_DAY) {
     if (s.projectedPct > 1) {
       out.push({ icon: '🔴', text: 'At this pace the month ends around ' + summaryMoney(s.projected) + ' — ' +
         summaryPct(s.projectedPct) + ' of your net income.' });
@@ -9004,9 +9044,9 @@ function summaryRecommendations(s) {
     .sort((a, b) => b.mtd / b.usual - a.mtd / a.usual)
     .slice(0, 2)
     .forEach(x => out.push({ icon: '🟠', text: x.cat + ': ' + summaryMoney(x.mtd) +
-      ' so far this month, already above your usual month (' + summaryMoney(x.usual) + ').' }));
+      (s.monthOver ? ' in ' + s.monthName + ', above' : ' so far this month, already above') + ' your usual month (' + summaryMoney(x.usual) + ').' }));
   if (s.mtdOpenCount > 0) {
-    out.push({ icon: '📝', text: summaryCount(s.mtdOpenCount, 'transfer') + ' this month ' + (s.mtdOpenCount === 1 ? 'has' : 'have') + ' no category (' + summaryMoney(s.mtdOpenTotal) +
+    out.push({ icon: '📝', text: summaryCount(s.mtdOpenCount, 'transfer') + (s.monthOver ? ' in ' + s.monthName + ' ' : ' this month ') + (s.mtdOpenCount === 1 ? 'has' : 'have') + ' no category (' + summaryMoney(s.mtdOpenTotal) +
       ', counted in the total) — add a Custom Rule, or use "Exclude" for transfers between your own accounts.' });
   }
   return out;
@@ -9350,16 +9390,20 @@ function buildDailySummaryEmail(s, opts) {
   // ---- month KPIs + pace
   if (sec.vsAverage) {
     // v1.1.145: against the month before at the same day (the share of net income is in the bar below)
-    const prevSame = s.prevMonthName + ' 1–' + s.dayOfMonth;
-    const tiles = [{ label: 'This month', value: summaryMoneyShort(s.mtd),
+    const prevSame = s.prevMonthName + ' 1–' + (s.prevSameDay || s.dayOfMonth);
+    const tiles = [{ label: s.monthOver ? 'Spent' : 'This month', value: summaryMoneyShort(s.mtd),
       sub: s.prevMonthAny ? prevSame + ': ' + summaryMoneyShort(s.prevMtd) : s.mtdPct !== null ? summaryPct(s.mtdPct) + ' of net income' : 'day ' + s.dayOfMonth + ' of ' + s.daysInMonth }];
-    tiles.push({ label: 'Month-end pace', value: s.dayOfMonth >= SUMMARY_PACE_FROM_DAY ? summaryMoneyShort(s.projected) : '—',
+    // v1.1.189: the month over, what was left of the net income (nothing without one) instead of a pace
+    if (s.monthOver) {
+      if (s.mtdPct !== null) tiles.push({ label: s.mtdPct > 1 ? 'Over your net income' : 'Left of net income', value: summaryMoneyShort(Math.abs(s.netIncomeDop - s.mtd)),
+        sub: summaryPct(s.mtdPct) + ' used', tone: s.mtdPct > 1 ? 'bad' : s.mtdPct > 0.85 ? 'warn' : 'good' });
+    } else tiles.push({ label: 'Month-end pace', value: s.dayOfMonth >= SUMMARY_PACE_FROM_DAY ? summaryMoneyShort(s.projected) : '—',
       sub: s.dayOfMonth < SUMMARY_PACE_FROM_DAY ? 'from day ' + SUMMARY_PACE_FROM_DAY : (s.projectedPct !== null ? summaryPct(s.projectedPct) + ' of net income' : 'projected'),
       tone: s.projectedPct !== null && s.dayOfMonth >= SUMMARY_PACE_FROM_DAY ? (s.projectedPct > 1 ? 'bad' : s.projectedPct > 0.85 ? 'warn' : null) : null });
     // v1.1.145: the month's cashback so far (the typical day is in the chip above); without cards, the typical day as before
     if (s.hasCards) {
       tiles.push({ label: 'Cashback (est.)', value: summaryMoneyShort(s.cashbackEarned),
-        sub: s.cashbackMissed >= 50 ? '≈ ' + summaryMoneyShort(s.cashbackMissed) + ' missed' : 'this month so far', tone: s.cashbackEarned > 0 ? 'good' : null });
+        sub: s.cashbackMissed >= 50 ? '≈ ' + summaryMoneyShort(s.cashbackMissed) + ' missed' : s.monthOver ? 'in ' + s.monthName : 'this month so far', tone: s.cashbackEarned > 0 ? 'good' : null });
     } else {
       tiles.push({ label: 'Typical day', value: s.typicalDay !== null ? summaryMoneyShort(s.typicalDay) : '—',
         sub: s.typicalDay !== null ? 'median of ' + s.historyDays + ' days' : 'not enough history yet' });
@@ -9370,13 +9414,13 @@ function buildDailySummaryEmail(s, opts) {
       const color = used > 1 ? ekTone('bad').fg : used > elapsed + 0.05 ? ekTone('warn').fg : ekTone('good').fg;
       inner += '<div style="height:14px;font-size:0">&nbsp;</div>' +
         ekBar('Net income used', used, color, summaryPct(used)) +
-        ekBar('Month elapsed', elapsed, '#C7D5EE', summaryPct(elapsed));
+        (s.monthOver ? '' : ekBar('Month elapsed', elapsed, '#C7D5EE', summaryPct(elapsed)));
     }
-    rows.push(ekSection('This month', inner));
-    T.push('', 'This month so far: ' + summaryMoney(s.mtd) + (s.mtdPct !== null ? ' (' + summaryPct(s.mtdPct) + ' of net income)' : '') +
+    rows.push(ekSection(s.monthOver ? s.monthName : 'This month', inner));
+    T.push('', (s.monthOver ? s.monthName : 'This month so far') + ': ' + summaryMoney(s.mtd) + (s.mtdPct !== null ? ' (' + summaryPct(s.mtdPct) + ' of net income)' : '') +
       (s.prevMonthAny ? ' · ' + prevSame + ': ' + summaryMoney(s.prevMtd) : ''));
-    if (s.hasCards) T.push('Cashback this month (estimated): ' + summaryMoney(s.cashbackEarned) + (s.cashbackMissed >= 50 ? ' (≈ ' + summaryMoney(s.cashbackMissed) + ' missed)' : ''));
-    if (s.dayOfMonth >= SUMMARY_PACE_FROM_DAY) T.push('At this pace: ' + summaryMoney(s.projected) + (s.projectedPct !== null ? ' (' + summaryPct(s.projectedPct) + ' of net income)' : '') + ' by month-end');
+    if (s.hasCards) T.push('Cashback ' + (s.monthOver ? 'in ' + s.monthName : 'this month') + ' (estimated): ' + summaryMoney(s.cashbackEarned) + (s.cashbackMissed >= 50 ? ' (≈ ' + summaryMoney(s.cashbackMissed) + ' missed)' : ''));
+    if (s.dayOfMonth >= SUMMARY_PACE_FROM_DAY && !s.monthOver) T.push('At this pace: ' + summaryMoney(s.projected) + (s.projectedPct !== null ? ' (' + summaryPct(s.projectedPct) + ' of net income)' : '') + ' by month-end');
     if (s.typicalDay === null) T.push('Typical day: not enough history yet (needs ' + SUMMARY_MIN_HISTORY_DAYS + ' days).');
   }
 
@@ -9406,7 +9450,7 @@ function buildDailySummaryEmail(s, opts) {
   // ---- categories this month vs usual
   if (sec.vsAverage && s.mtdTop.length) {
     const max = Math.max.apply(null, s.mtdTop.map(c => Math.max(c.mtd, c.usual || 0)).concat([1]));
-    rows.push(ekSection('Where this month is going', s.mtdTop.map(c => {
+    rows.push(ekSection(s.monthOver ? 'Where ' + s.monthName + ' went' : 'Where this month is going', s.mtdTop.map(c => {
       const over = isAboveUsual(c.mtd, c.usual);
       const sub = c.usual > 0 ? (over ? '<span style="color:' + ekTone('warn').fg + '">above usual ' +
         summaryEscape(summaryMoneyShort(c.usual)) + '</span>' : 'usual ' + summaryEscape(summaryMoneyShort(c.usual))) : '';
@@ -9422,7 +9466,7 @@ function buildDailySummaryEmail(s, opts) {
       inner = ekList(s.openTransfers.map(t => ({ title: t.merchant, meta: t.bank + ' · no category', right: summaryMoney(t.amount) })));
     } else {
       inner = '<div style="font-size:14px;color:' + EK.muted + '">None yesterday.' +
-        (s.mtdOpenCount ? ' ' + s.mtdOpenCount + ' still open this month (' + summaryMoney(s.mtdOpenTotal) + ').' : '') + '</div>';
+        (s.mtdOpenCount ? ' ' + s.mtdOpenCount + ' still open ' + (s.monthOver ? 'in ' + s.monthName : 'this month') + ' (' + summaryMoney(s.mtdOpenTotal) + ').' : '') + '</div>';
     }
     rows.push(ekSection('Transfers to review', inner));
     T.push('', 'Transfers to review: ' + (s.openTransfers.length
@@ -9549,7 +9593,8 @@ function buildDailySummaryEmail(s, opts) {
   if (links.dashboard) T.push('', 'Open ' + name + ': ' + links.dashboard);
 
   const preheader = summaryMoney(s.spent) + ' yesterday' + (s.mtdPct !== null
-    ? ' · ' + summaryPct(s.mtdPct) + ' of net income used with ' + summaryPct(s.elapsedPct) + ' of the month gone' : '');
+    ? ' · ' + summaryPct(s.mtdPct) + (s.monthOver ? ' of ' + s.monthName + '\'s net income used'
+      : ' of net income used with ' + summaryPct(s.elapsedPct) + ' of the month gone') : '');
   const html = ekShell({
     eyebrow: 'Daily summary', title: summaryLongDate(d), subtitle: 'Amounts in DOP-equivalent',
     preheader: preheader, body: rows.join(''), buttons: buttons,
@@ -9800,6 +9845,9 @@ function computeMonthlySummary(values, opts) {
   };
 
   const monthRows = [], recentRows = [];   // v1.1.104: for the cashback left on the table and the recurring charges
+  // v1.1.189: a split purchase is one: its merchant without the "↳", one payment, one purchase of all its parts
+  const splits = splitIndex(values), paid = {}, bought = {};
+  const first = (seen, id) => { if (!id) return 1; if (seen[id]) return 0; seen[id] = true; return 1; };
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
     if (!r[TX_COL.DATE]) continue;
@@ -9809,7 +9857,8 @@ function computeMonthlySummary(values, opts) {
     const saved = canonicalCategory(r[TX_COL.CATEGORY]);   // v1.1.144: case and spaces as the Dashboard's SUMIFS
     const open = type === 'Transfer' && saved === '', cat = open ? OPEN_TRANSFERS_LABEL : saved;   // v1.1.175: counted, as in the Dashboard
     const amt = toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]);
-    const merchant = String(r[TX_COL.MERCHANT] || '');
+    const merchant = splitMerchant(r[TX_COL.MERCHANT]);
+    const part = splits.of(r), whole = toDop(part.whole, r[TX_COL.CURRENCY]);
     const bank = String(r[TX_COL.BANK] || '');
     const spend = (type === 'Transaction' || type === 'Transfer' || type === 'Incoming') && isSpendingCategory(cat);   // v1.1.51; v1.1.70: nor Investments & savings
     if (spend) m.monthTotals[mk] = (m.monthTotals[mk] || 0) + amt;
@@ -9828,17 +9877,19 @@ function computeMonthlySummary(values, opts) {
         }
         m.byBank[bank] = (m.byBank[bank] || 0) + amt;
         const g = m.merchants[merchant] || (m.merchants[merchant] = { merchant: merchant, total: 0, count: 0 });
-        g.total += amt; g.count++;
+        g.total += amt; g.count += first(paid, part.purchase);
         if (isFixedCategory(cat)) m.fixed += amt; else if (!open) m.variable += amt;   // v1.1.70: one list of fixed categories
         if (amt > 0 && type === 'Transaction') {
-          m.purchases++;
-          if (!m.biggest || amt > m.biggest.amount) m.biggest = { merchant: merchant, amount: amt, bank: bank, date: key };
+          const id = part.purchase, sum = (id && bought[id] || 0) + amt;
+          if (!id || !bought[id]) m.purchases++;
+          if (id) bought[id] = sum;
+          if (!m.biggest || sum > m.biggest.amount) m.biggest = { merchant: merchant, amount: sum, bank: bank, date: key };
         }
         if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) {
-          const sg = m.subs[merchant] || (m.subs[merchant] = { merchant: merchant, total: 0, count: 0 });
-          sg.total += amt; sg.count++;
+          const sg = m.subs[merchant] || (m.subs[merchant] = { merchant: merchant, total: 0 });
+          sg.total += amt;
         }
-        if (!open) monthRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });   // v1.1.104
+        if (!open) monthRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type, whole: whole });   // v1.1.104
       }
       if (type === 'Transfer' && !isReservedCategory(cat)) { m.transfersOut += amt; m.transfersCount++; }
       if (open) { m.openCount++; m.openTotal += amt; }
@@ -9850,7 +9901,7 @@ function computeMonthlySummary(values, opts) {
       if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) m.prevSubs[merchant] = true;
     }
     if (spend && usualKeys.indexOf(mk) !== -1) m.usualCatSums[cat] = (m.usualCatSums[cat] || 0) + amt;
-    if (spend && !open && (mk === monthKey || usualKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type });
+    if (spend && !open && (mk === monthKey || usualKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type, purchase: part.purchase });
   }
 
   // comparisons
@@ -14648,6 +14699,35 @@ const SPLIT_MAX_PARTS = 12;
 function isSplitPart(id) { return String(id === null || id === undefined ? '' : id).indexOf(SPLIT_ID_PREFIX) === 0; }
 /** The id of the row a part belongs to ("split:<row id>:<n>" → "<row id>"). */
 function splitParentId(partId) { return String(partId).slice(SPLIT_ID_PREFIX.length).replace(/:\d+$/, ''); }
+/** v1.1.189: the merchant of a part, without its "↳": the purchase it comes from. */
+function splitMerchant(merchant) { const t = String(merchant || ''); return t.indexOf(SPLIT_PART_MARK) === 0 ? t.slice(SPLIT_PART_MARK.length) : t; }
+/**
+ * v1.1.189: what the emails need to count a split purchase once: { of(row) → { purchase, whole } } — the id of the row the part
+ * comes from ('' for any other row) and the amount of all its parts, in the row's currency. Pure.
+ */
+function splitIndex(values) {
+  const whole = {};
+  values.forEach(r => {
+    if (isSplitPart(r[TX_COL.MESSAGE_ID])) { const p = splitParentId(r[TX_COL.MESSAGE_ID]); whole[p] = (whole[p] || 0) + (Number(r[TX_COL.AMOUNT]) || 0); }
+  });
+  return { of: r => {
+    const purchase = isSplitPart(r[TX_COL.MESSAGE_ID]) ? splitParentId(r[TX_COL.MESSAGE_ID]) : '';
+    return { purchase: purchase, whole: purchase ? whole[purchase] : 0 };
+  } };
+}
+/** The items with the parts of one purchase joined ({merchant, amount}: their sum), in their order. Pure. */
+function joinSplitParts(items) {
+  const out = [], seen = {};
+  items.forEach(it => {
+    if (it.purchase && seen[it.purchase]) { seen[it.purchase].amount += it.amount; return; }
+    const one = Object.assign({}, it, { merchant: splitMerchant(it.merchant) });
+    if (it.purchase) seen[it.purchase] = one;
+    out.push(one);
+  });
+  return out;
+}
+/** What a purchase was, whole: a promotion's minimum per purchase is not of each part. */
+function wholePurchase(it) { return Math.abs(it.whole || it.amount); }
 function splitCents(n) { return Math.round(Math.abs(Number(n) || 0) * 100); }
 
 /** The Transactions id of the selected row: in Transactions, Bank Transfers or Incoming Transfers. */
@@ -15400,7 +15480,7 @@ function promotionSummary(promotions, todayKey, dayKey, items, cards) {
     const used = Math.max.apply(null, [0].concat((cards || []).filter(c => c.bank === it.bank).map(c => c.rate || 0))
       .concat(yesterday.filter(p => p.bank === it.bank && promoCovers(p, it)).map(p => p.rate)));
     // a minimum per purchase that this one doesn't reach: no promotion (one for the whole period may still be reached)
-    const best = yesterday.find(p => promoCovers(p, it) && p.rate > used && !(p.minPer === 'purchase' && it.amount < p.min));
+    const best = yesterday.find(p => promoCovers(p, it) && p.rate > used && !(p.minPer === 'purchase' && wholePurchase(it) < p.min));
     if (!best) return;
     seen[it.merchant] = true;
     const back = Math.min(it.amount * best.rate, best.cap || Infinity);
@@ -15669,7 +15749,8 @@ function cycleProgress(rows, cards, dayKey) {
  * v1.1.129: daily — for each of yesterday's purchases, a card of yours whose program pays more than the card used
  * (its program, or a promotion of that day for it) → [{text}]. The same rules as missedCashback. A minimum of the
  * calendar month counts the month so far on any card (as the monthly does); not reached yet, the tip says how far it is.
- * Promotions only count for the card used: a promotion of another card is promotionSummary's tip. Pure.
+ * Promotions only count for the card used: a promotion of another card is promotionSummary's tip.
+ * v1.1.189: on the month's last day a minimum not reached no longer will be: it is not a tip, nor what the card used may earn. Pure.
  */
 const DAILY_TIP_MIN_BACK = 10;   // RD$: less than this back is not worth a tip
 function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
@@ -15680,25 +15761,26 @@ function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
     return { rule: rule, card: card, reached: !rule.min || spent >= rule.min, spent: spent };
   };
   const promos = dayKey ? activePromotions(promotions, dayKey, cards) : [];
+  const over = !!dayKey && dayKey === rewardsMonth(dayKey).end;
   const tips = [], seen = {};
   (items || []).forEach(it => {
     if (it.type !== 'Transaction' || !(it.amount > 0) || seen[it.merchant]) return;
     const used = Math.max.apply(null, [0].concat(cards.filter(c => c.bank === it.bank).map(c => {
       const r = ruleOf(c, it);
       return r && r.reached ? r.rule.rate : 0;
-    })).concat(promos.filter(p => p.bank === it.bank && promoCovers(p, it) && !(p.minPer === 'purchase' && it.amount < p.min)).map(p => p.rate)));
+    })).concat(promos.filter(p => p.bank === it.bank && promoCovers(p, it) && !(p.minPer === 'purchase' && wholePurchase(it) < p.min)).map(p => p.rate)));
     // v1.1.136 (reported: "a coffee on LAFISE: restaurants earn 5% with your BHD", under "RD$… more by Dec 31 and it all
     // earns 10%"): a purchase toward the used card's minimum not reached yet still earns its rate if the month gets
     // there — no tip unless another card pays more than that too
     const pending = Math.max.apply(null, [0].concat(cards.filter(c => c.bank === it.bank).map(c => {
       const r = ruleOf(c, it);
-      return r && !r.reached ? r.rule.rate : 0;
+      return r && !r.reached && !over ? r.rule.rate : 0;
     })));
     // another bank's card (two cards of one bank can't be told apart): the best that pays now; one whose minimum the
     // month hasn't reached only when the card used earned nothing (otherwise a tip for every purchase of the kind)
     const others = cards.filter(c => c.bank !== it.bank).map(c => ruleOf(c, it)).filter(r => r && r.rule.rate > Math.max(used, pending))
       .sort((a, b) => b.rule.rate - a.rule.rate);
-    const best = others.find(r => r.reached) || (used === 0 ? others[0] : null);
+    const best = others.find(r => r.reached) || (used === 0 && !over ? others[0] : null);
     if (!best || it.amount * best.rule.rate < DAILY_TIP_MIN_BACK) return;
     seen[it.merchant] = true;
     const name = best.card.bank + (best.card.name ? ' ' + best.card.name : '');
@@ -15781,7 +15863,7 @@ function missedCashback(rows, cards, promotions, running) {
   const out = { total: 0, list: [], earned: 0 };
   const earnedBy = {}, capOf = {};   // v1.1.141: what the cards used earned, per program rule or promotion (its cap applies)
   rows.filter(r => r.type === 'Transaction').forEach(r => {
-    const promos = activePromotions(promotions || [], r.day, cards).filter(p => promoCovers(p, r) && !(p.minPer === 'purchase' && Math.abs(r.amount) < p.min));
+    const promos = activePromotions(promotions || [], r.day, cards).filter(p => promoCovers(p, r) && !(p.minPer === 'purchase' && wholePurchase(r) < p.min));
     const own = promos.filter(p => p.bank === r.bank).sort((a, b) => b.rate - a.rate)[0];
     const mine = (cards || []).filter(c => c.bank === r.bank).map(c => ({ c: c, rule: bestCardRule(c, r) })).filter(x => x.rule)
       .sort((a, b) => b.rule.rate - a.rule.rate);
@@ -15822,15 +15904,20 @@ function missedHow(e) { return e.short ? 'had your ' + e.best + ' reached ' + e.
  * last month (this month and the one before only). A price change of more than 5% (and RD$50) is noted. Pure.
  * v1.1.143 (reported: a fast-food meal and a tank of fuel, once a month at a similar amount, came out as "new" and as a
  * price change): day-to-day categories are left out — one purchase a month there is a habit, not a charge.
+ * v1.1.189: the parts of a split are one charge, and day-to-day if any of them is (the pharmacy part of a supermarket
+ * purchase came out as a charge, and a bill split every month did not).
  */
 const RECURRING_SKIP_CATEGORIES = ['Groceries', 'Restaurants & cafés', 'Delivery', 'Ride apps & taxis', 'Public transport & parking',
   'Fuel & vehicle', 'Shopping & home', 'Couriers & shipping', 'Leisure & going out', 'Cash'];
 function recurringCharges(rows, monthKey) {
   const shift = (key, n) => { const d = new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1 + n, 1, 12); return rewardsDayKey(d).slice(0, 7); };
   const months = [0, -1, -2, -3].map(n => shift(monthKey, n));
-  const byMerchant = {};
-  rows.filter(r => r.amount > 0 && (r.type === 'Transaction' || r.type === 'Transfer') && months.indexOf(r.day.slice(0, 7)) !== -1 &&
-    RECURRING_SKIP_CATEGORIES.indexOf(r.category) === -1).forEach(r => {
+  const byMerchant = {}, daily = r => RECURRING_SKIP_CATEGORIES.indexOf(r.category) !== -1;
+  const paid = rows.filter(r => r.amount > 0 && (r.type === 'Transaction' || r.type === 'Transfer') && months.indexOf(r.day.slice(0, 7)) !== -1)
+    .map(r => Object.assign({}, r, { purchase: r.purchase ? r.purchase + '|' + r.day.slice(0, 7) : '' }));
+  const dayToDay = {};
+  paid.forEach(r => { if (r.purchase && daily(r)) dayToDay[r.purchase] = true; });
+  joinSplitParts(paid.filter(r => !daily(r) && !dayToDay[r.purchase])).forEach(r => {
     const key = normalizedWords(r.merchant).slice(0, 3).join(' ');
     if (!key) return;
     const e = byMerchant[key] || (byMerchant[key] = { merchant: r.merchant, by: {} });
@@ -16163,6 +16250,23 @@ function cardMonthEarned(card, cards, rows, promotions, todayKey, usdRate) {
   return earned >= 1 ? summaryMoney(earned) + ' back this month' : '';
 }
 
+/**
+ * The rows of Transactions between two days, as the cards' rules read them (amounts in DOP). v1.1.189: without the row that was
+ * split, whose parts are here too: a rule or a promotion by merchant counted the purchase twice. Pure.
+ */
+function cardRows(values, rates, from, to) {
+  const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
+  const splits = splitIndex(values), rows = [];
+  values.forEach(r => {
+    if (!r[TX_COL.DATE]) return;
+    const key = normalizeDateForCompare(r[TX_COL.DATE]), category = canonicalCategory(r[TX_COL.CATEGORY]);
+    if (key < from || key > to || category === SPLIT_CATEGORY) return;
+    rows.push({ day: key, bank: String(r[TX_COL.BANK] || ''), merchant: String(r[TX_COL.MERCHANT] || ''), category: category,
+      amount: toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]), type: r[TX_COL.TYPE] || 'Transaction', whole: toDop(splits.of(r).whole, r[TX_COL.CURRENCY]) });
+  });
+  return rows;
+}
+
 /** Writes "Your cards" (the Dashboard build and every daily run). Nothing when the Dashboard has no block yet. */
 function refreshDashboardCards() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -16173,15 +16277,7 @@ function refreshDashboardCards() {
   const tx = ss.getSheetByName(TRANSACTIONS_SHEET);
   const todayKey = rewardsDayKey(new Date());
   const from = rewardsDayKey(new Date(Number(todayKey.slice(0, 4)), Number(todayKey.slice(5, 7)) - 1, Number(todayKey.slice(8, 10)) - 62, 12));
-  const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
-  const rows = [];
-  (tx && tx.getLastRow() > 1 ? tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues() : []).forEach(r => {
-    if (!r[TX_COL.DATE]) return;
-    const key = normalizeDateForCompare(r[TX_COL.DATE]);
-    if (key < from || key > todayKey) return;
-    rows.push({ day: key, bank: String(r[TX_COL.BANK] || ''), merchant: String(r[TX_COL.MERCHANT] || ''), category: canonicalCategory(r[TX_COL.CATEGORY]),
-      amount: toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]), type: r[TX_COL.TYPE] || 'Transaction' });
-  });
+  const rows = cardRows(tx && tx.getLastRow() > 1 ? tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues() : [], rates, from, todayKey);
   const payments = rows.filter(r => r.type === 'Card Payment').map(r => ({ day: r.day, bank: r.bank, amount: Math.abs(r.amount) }));
   let promotions = [];
   try { promotions = allPromotions(ss); } catch (error) { promotions = []; }

@@ -149,7 +149,7 @@ In groups since v1.1.161: emails and movements; sheets; investments; summaries; 
 - **✂️ Split Transaction** — (v1.1.80) one movement shared among categories: select its row in Transactions, Bank
   Transfers or Incoming Transfers, then give each part a category and an amount (saved only when they add up to the
   total). The row stays, as the reserved category **Split** (neither spending nor income), so it still matches its
-  statement row or email and nothing is saved twice; its parts ("↳ …") are what the Dashboard and the summaries count.
+  statement row or email and nothing is saved twice; its parts ("↳ …") are what the Dashboard and the summaries count (one purchase in the emails, v1.1.189).
   Open it again on the row (or a part) to change it, or **Undo the split**. 📘 Start here warns about a split that no
   longer adds up. **Each part has its own date** (the row's unless you change it, at most a year either way): a
   November part of an October payment counts in November, while the row keeps the date its statement row is matched on.
@@ -333,7 +333,7 @@ Money you receive lands in **Incoming Transfers**, without a category (highlight
 — a roommate's share of the rent → *Rent & housing* — and it is taken off what you spent there, on the Dashboard and in the
 summaries; *Exclude* for money that pays nothing back. When the transfer names its sender (LAFISE does), a Custom Rule
 on that name categorizes it by itself. Transfers from your own account are recognized and excluded,
-BHD's "entre mis productos" too (v1.1.186).
+BHD's "entre mis productos" too (v1.1.186). Your whole name counts, not only its first two words (v1.1.189).
 
 Banesco doesn't notify most incoming transfers, but its monthly savings statement (a PDF) lists them. Every credit on it
 is taken, with its description as written ("Ach Ibanking" has no sender; "Lbtr <name>", deposits, interest…):

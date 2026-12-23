@@ -57,8 +57,8 @@ test('two courier payments alike in two months are not a recurring charge', () =
 
 test('the BDI couriers promotion of the shared list covers couriers whose name does not say so', () => {
   const h = load();
-  const list = h.ctx.parsePromotionJson(fs.readFileSync(path.join(__dirname, '..', 'data', 'promotions.json'), 'utf8'));
+  const list = h.ctx.parsePromotionJson(fs.readFileSync(path.join(__dirname, 'fixtures', 'promotions_2026-12.json'), 'utf8'));
   const promo = list.promotions.find(p => p.id === 'bdi-couriers-wed-2026');
-  if (!promo) return;   // it ends Dec 31, 2026: the weekly update removes it then
+  assert.ok(promo);   // v1.1.189: in a copy of the list that does not change
   for (const m of ['EPS SANTO DOMINGO', 'AEROPAQ', 'DOMEX']) assert.ok(h.ctx.promoCovers(promo, { merchant: m, category: CAT, type: 'Transaction' }), m);
 });

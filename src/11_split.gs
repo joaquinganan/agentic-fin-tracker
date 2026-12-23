@@ -21,6 +21,35 @@ const SPLIT_MAX_PARTS = 12;
 function isSplitPart(id) { return String(id === null || id === undefined ? '' : id).indexOf(SPLIT_ID_PREFIX) === 0; }
 /** The id of the row a part belongs to ("split:<row id>:<n>" → "<row id>"). */
 function splitParentId(partId) { return String(partId).slice(SPLIT_ID_PREFIX.length).replace(/:\d+$/, ''); }
+/** v1.1.189: the merchant of a part, without its "↳": the purchase it comes from. */
+function splitMerchant(merchant) { const t = String(merchant || ''); return t.indexOf(SPLIT_PART_MARK) === 0 ? t.slice(SPLIT_PART_MARK.length) : t; }
+/**
+ * v1.1.189: what the emails need to count a split purchase once: { of(row) → { purchase, whole } } — the id of the row the part
+ * comes from ('' for any other row) and the amount of all its parts, in the row's currency. Pure.
+ */
+function splitIndex(values) {
+  const whole = {};
+  values.forEach(r => {
+    if (isSplitPart(r[TX_COL.MESSAGE_ID])) { const p = splitParentId(r[TX_COL.MESSAGE_ID]); whole[p] = (whole[p] || 0) + (Number(r[TX_COL.AMOUNT]) || 0); }
+  });
+  return { of: r => {
+    const purchase = isSplitPart(r[TX_COL.MESSAGE_ID]) ? splitParentId(r[TX_COL.MESSAGE_ID]) : '';
+    return { purchase: purchase, whole: purchase ? whole[purchase] : 0 };
+  } };
+}
+/** The items with the parts of one purchase joined ({merchant, amount}: their sum), in their order. Pure. */
+function joinSplitParts(items) {
+  const out = [], seen = {};
+  items.forEach(it => {
+    if (it.purchase && seen[it.purchase]) { seen[it.purchase].amount += it.amount; return; }
+    const one = Object.assign({}, it, { merchant: splitMerchant(it.merchant) });
+    if (it.purchase) seen[it.purchase] = one;
+    out.push(one);
+  });
+  return out;
+}
+/** What a purchase was, whole: a promotion's minimum per purchase is not of each part. */
+function wholePurchase(it) { return Math.abs(it.whole || it.amount); }
 function splitCents(n) { return Math.round(Math.abs(Number(n) || 0) * 100); }
 
 /** The Transactions id of the selected row: in Transactions, Bank Transfers or Incoming Transfers. */

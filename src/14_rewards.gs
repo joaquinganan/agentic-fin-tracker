@@ -190,7 +190,8 @@ function cycleProgress(rows, cards, dayKey) {
  * v1.1.129: daily — for each of yesterday's purchases, a card of yours whose program pays more than the card used
  * (its program, or a promotion of that day for it) → [{text}]. The same rules as missedCashback. A minimum of the
  * calendar month counts the month so far on any card (as the monthly does); not reached yet, the tip says how far it is.
- * Promotions only count for the card used: a promotion of another card is promotionSummary's tip. Pure.
+ * Promotions only count for the card used: a promotion of another card is promotionSummary's tip.
+ * v1.1.189: on the month's last day a minimum not reached no longer will be: it is not a tip, nor what the card used may earn. Pure.
  */
 const DAILY_TIP_MIN_BACK = 10;   // RD$: less than this back is not worth a tip
 function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
@@ -201,25 +202,26 @@ function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
     return { rule: rule, card: card, reached: !rule.min || spent >= rule.min, spent: spent };
   };
   const promos = dayKey ? activePromotions(promotions, dayKey, cards) : [];
+  const over = !!dayKey && dayKey === rewardsMonth(dayKey).end;
   const tips = [], seen = {};
   (items || []).forEach(it => {
     if (it.type !== 'Transaction' || !(it.amount > 0) || seen[it.merchant]) return;
     const used = Math.max.apply(null, [0].concat(cards.filter(c => c.bank === it.bank).map(c => {
       const r = ruleOf(c, it);
       return r && r.reached ? r.rule.rate : 0;
-    })).concat(promos.filter(p => p.bank === it.bank && promoCovers(p, it) && !(p.minPer === 'purchase' && it.amount < p.min)).map(p => p.rate)));
+    })).concat(promos.filter(p => p.bank === it.bank && promoCovers(p, it) && !(p.minPer === 'purchase' && wholePurchase(it) < p.min)).map(p => p.rate)));
     // v1.1.136 (reported: "a coffee on LAFISE: restaurants earn 5% with your BHD", under "RD$… more by Dec 31 and it all
     // earns 10%"): a purchase toward the used card's minimum not reached yet still earns its rate if the month gets
     // there — no tip unless another card pays more than that too
     const pending = Math.max.apply(null, [0].concat(cards.filter(c => c.bank === it.bank).map(c => {
       const r = ruleOf(c, it);
-      return r && !r.reached ? r.rule.rate : 0;
+      return r && !r.reached && !over ? r.rule.rate : 0;
     })));
     // another bank's card (two cards of one bank can't be told apart): the best that pays now; one whose minimum the
     // month hasn't reached only when the card used earned nothing (otherwise a tip for every purchase of the kind)
     const others = cards.filter(c => c.bank !== it.bank).map(c => ruleOf(c, it)).filter(r => r && r.rule.rate > Math.max(used, pending))
       .sort((a, b) => b.rule.rate - a.rule.rate);
-    const best = others.find(r => r.reached) || (used === 0 ? others[0] : null);
+    const best = others.find(r => r.reached) || (used === 0 && !over ? others[0] : null);
     if (!best || it.amount * best.rule.rate < DAILY_TIP_MIN_BACK) return;
     seen[it.merchant] = true;
     const name = best.card.bank + (best.card.name ? ' ' + best.card.name : '');
@@ -302,7 +304,7 @@ function missedCashback(rows, cards, promotions, running) {
   const out = { total: 0, list: [], earned: 0 };
   const earnedBy = {}, capOf = {};   // v1.1.141: what the cards used earned, per program rule or promotion (its cap applies)
   rows.filter(r => r.type === 'Transaction').forEach(r => {
-    const promos = activePromotions(promotions || [], r.day, cards).filter(p => promoCovers(p, r) && !(p.minPer === 'purchase' && Math.abs(r.amount) < p.min));
+    const promos = activePromotions(promotions || [], r.day, cards).filter(p => promoCovers(p, r) && !(p.minPer === 'purchase' && wholePurchase(r) < p.min));
     const own = promos.filter(p => p.bank === r.bank).sort((a, b) => b.rate - a.rate)[0];
     const mine = (cards || []).filter(c => c.bank === r.bank).map(c => ({ c: c, rule: bestCardRule(c, r) })).filter(x => x.rule)
       .sort((a, b) => b.rule.rate - a.rule.rate);
@@ -343,15 +345,20 @@ function missedHow(e) { return e.short ? 'had your ' + e.best + ' reached ' + e.
  * last month (this month and the one before only). A price change of more than 5% (and RD$50) is noted. Pure.
  * v1.1.143 (reported: a fast-food meal and a tank of fuel, once a month at a similar amount, came out as "new" and as a
  * price change): day-to-day categories are left out — one purchase a month there is a habit, not a charge.
+ * v1.1.189: the parts of a split are one charge, and day-to-day if any of them is (the pharmacy part of a supermarket
+ * purchase came out as a charge, and a bill split every month did not).
  */
 const RECURRING_SKIP_CATEGORIES = ['Groceries', 'Restaurants & cafés', 'Delivery', 'Ride apps & taxis', 'Public transport & parking',
   'Fuel & vehicle', 'Shopping & home', 'Couriers & shipping', 'Leisure & going out', 'Cash'];
 function recurringCharges(rows, monthKey) {
   const shift = (key, n) => { const d = new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1 + n, 1, 12); return rewardsDayKey(d).slice(0, 7); };
   const months = [0, -1, -2, -3].map(n => shift(monthKey, n));
-  const byMerchant = {};
-  rows.filter(r => r.amount > 0 && (r.type === 'Transaction' || r.type === 'Transfer') && months.indexOf(r.day.slice(0, 7)) !== -1 &&
-    RECURRING_SKIP_CATEGORIES.indexOf(r.category) === -1).forEach(r => {
+  const byMerchant = {}, daily = r => RECURRING_SKIP_CATEGORIES.indexOf(r.category) !== -1;
+  const paid = rows.filter(r => r.amount > 0 && (r.type === 'Transaction' || r.type === 'Transfer') && months.indexOf(r.day.slice(0, 7)) !== -1)
+    .map(r => Object.assign({}, r, { purchase: r.purchase ? r.purchase + '|' + r.day.slice(0, 7) : '' }));
+  const dayToDay = {};
+  paid.forEach(r => { if (r.purchase && daily(r)) dayToDay[r.purchase] = true; });
+  joinSplitParts(paid.filter(r => !daily(r) && !dayToDay[r.purchase])).forEach(r => {
     const key = normalizedWords(r.merchant).slice(0, 3).join(' ');
     if (!key) return;
     const e = byMerchant[key] || (byMerchant[key] = { merchant: r.merchant, by: {} });
@@ -684,6 +691,23 @@ function cardMonthEarned(card, cards, rows, promotions, todayKey, usdRate) {
   return earned >= 1 ? summaryMoney(earned) + ' back this month' : '';
 }
 
+/**
+ * The rows of Transactions between two days, as the cards' rules read them (amounts in DOP). v1.1.189: without the row that was
+ * split, whose parts are here too: a rule or a promotion by merchant counted the purchase twice. Pure.
+ */
+function cardRows(values, rates, from, to) {
+  const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
+  const splits = splitIndex(values), rows = [];
+  values.forEach(r => {
+    if (!r[TX_COL.DATE]) return;
+    const key = normalizeDateForCompare(r[TX_COL.DATE]), category = canonicalCategory(r[TX_COL.CATEGORY]);
+    if (key < from || key > to || category === SPLIT_CATEGORY) return;
+    rows.push({ day: key, bank: String(r[TX_COL.BANK] || ''), merchant: String(r[TX_COL.MERCHANT] || ''), category: category,
+      amount: toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]), type: r[TX_COL.TYPE] || 'Transaction', whole: toDop(splits.of(r).whole, r[TX_COL.CURRENCY]) });
+  });
+  return rows;
+}
+
 /** Writes "Your cards" (the Dashboard build and every daily run). Nothing when the Dashboard has no block yet. */
 function refreshDashboardCards() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -694,15 +718,7 @@ function refreshDashboardCards() {
   const tx = ss.getSheetByName(TRANSACTIONS_SHEET);
   const todayKey = rewardsDayKey(new Date());
   const from = rewardsDayKey(new Date(Number(todayKey.slice(0, 4)), Number(todayKey.slice(5, 7)) - 1, Number(todayKey.slice(8, 10)) - 62, 12));
-  const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
-  const rows = [];
-  (tx && tx.getLastRow() > 1 ? tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues() : []).forEach(r => {
-    if (!r[TX_COL.DATE]) return;
-    const key = normalizeDateForCompare(r[TX_COL.DATE]);
-    if (key < from || key > todayKey) return;
-    rows.push({ day: key, bank: String(r[TX_COL.BANK] || ''), merchant: String(r[TX_COL.MERCHANT] || ''), category: canonicalCategory(r[TX_COL.CATEGORY]),
-      amount: toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]), type: r[TX_COL.TYPE] || 'Transaction' });
-  });
+  const rows = cardRows(tx && tx.getLastRow() > 1 ? tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues() : [], rates, from, todayKey);
   const payments = rows.filter(r => r.type === 'Card Payment').map(r => ({ day: r.day, bank: r.bank, amount: Math.abs(r.amount) }));
   let promotions = [];
   try { promotions = allPromotions(ss); } catch (error) { promotions = []; }

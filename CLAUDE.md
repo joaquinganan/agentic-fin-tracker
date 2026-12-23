@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.188** (23 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.189** (23 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.188)
+## 2. Estado actual (v1.1.189)
 
-- **947 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **959 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -194,6 +194,10 @@ git push
   `saveFirst`, de `SAVE_FIRST_JS`), y la ventana se cierra solo si `ok`; la segunda (`finishSetup`, `finishInvestmentEntry`) actualiza las hojas con la
   ventana cerrada. Con una ventana abierta, el servidor no muestra avisos (`busy: ''`). Un texto que aparece al salir de un campo necesita su
   altura fija: mueve el botón que se está pulsando y el clic se pierde.
+- **Una compra dividida es una (v1.1.189):** quien cuente compras o comercios en un recorrido de Transactions usa `splitIndex` / `joinSplitParts`
+  (`11_split.gs`), y quien sume por comercio salta la fila *Split*: sus partes ya están (`cardRows`).
+- **El correo del día 1 habla de un mes que terminó** (`s.monthOver`): nada de "this month", ritmo ni "more by".
+- **¿Es el titular?** `sameHolder` (nombre completo; tolera cortes, Ñ perdida, iniciales y un apellido de menos), o `endsWithHolder` para la fila de un estado.
 - **Una propiedad o una hoja nueva** va en *Reset System* (`resetSystem`), o en lo que conserva: `tests/v288.test.js` falla si no.
 - **Un texto que viene de fuera** (correo, reporte, lista) pasa por `cellText` antes de ir a una celda: si empieza con "=" o "+", Sheets lo toma por
   una fórmula (v1.1.187). Un texto propio tampoco empieza así.
@@ -344,12 +348,10 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   lecturas automáticas (403): no se rodea el bloqueo; van a mano en la hoja. Falta: los reglamentos PDF de LAFISE
   (tarjetas y topes; usan *object streams*, que `09_pdfText.gs` no lee) y usarlas en "Which card for what".
 - **Tarea de promociones:** lee los tres bancos desde el 23 dic. (sus sitios se permiten en la red del entorno, en claude.ai/code). Nada avisa si la lista
-  está vieja. `tests/v202.test.js` fija promociones de la lista vigente: cada corrida que quita vencidas tiene que cambiar la prueba (PR #3); falta que use
-  una copia fija en `tests/fixtures/`. `bdi.com.do/tarjetas-de-credito/` da 404.
-- **Regresión del 23 dic. (sin corregir; v1.1.186–188 corrigieron el resto):**
-  - `sameHolder` compara solo dos palabras.
-  - Resumen diario: "Nov 1–31"; el día 1 aconseja gastar "by" el último día del mes anterior; el último día, el ritmo suma fijos por pagar. Un Split cuenta como dos pagos en el mensual.
-  - Mejoras: Holdings se redibuja entero cada mañana (~60 % de las llamadas); README y el menú de USER_GUIDE, atrasados.
+  está vieja. Su PR cambia solo `data/promotions.json`: las pruebas usan una copia fija (v1.1.189). `bdi.com.do/tarjetas-de-credito/` da 404.
+- **Regresión del 23 dic. (sin corregir; v1.1.186–189 corrigieron el resto):**
+  - Mejoras: Holdings se redibuja entero cada mañana (~60 % de las llamadas); README y el menú de USER_GUIDE, atrasados; *usual month* es el promedio
+    de los demás meses del año en el Dashboard y de los tres anteriores en los correos.
 - **Couriers (v1.1.183):** *Couriers & shipping* alimenta la regla de LAFISE Clásica. La promoción de BDI va por `merchants`: en
   `data/promotions.json`, una categoría que la versión instalada no conoce descarta la promoción entera (usarla cuando ambos hayan actualizado).
 - **Retiros de efectivo (v1.1.169):** son gasto, pero no compras con tarjeta: `isCashWithdrawal` los saca de millas, cashback y promociones.
@@ -450,7 +452,7 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   *Monitor by Date Range* en sus fechas. Aplica a consumos de POPULAR sin comercio (antes de v1.1.71; 📘 Start here los
   cuenta), vouchers de LAFISE con comercio falso (antes de v1.1.84), retenciones de Uber (antes de v1.1.67; mes por
   mes) y transferencias de BANESCO guardadas dos veces, por correo y por el estado (antes de v1.1.66; borrar la del
-  estado). Lo mismo para una fila de un estado de cuenta borrada a mano: la corrida diaria ya no relee ese estado (v1.1.87).
+  estado). Una transferencia de alguien con tus dos primeros nombres quedó en Exclude (antes de v1.1.189): basta con cambiarle la categoría. Lo mismo para una fila de un estado de cuenta borrada a mano: la corrida diaria ya no relee ese estado (v1.1.87).
 - **Estados de cuenta:** cerrar un mes de BANESCO a mano antes del estado = escribir lo que falta y el impuesto del mes
   en **una** fila fechada el último día; si las filas y el estado llegan en la misma corrida, queda la del estado
   (v1.1.80).

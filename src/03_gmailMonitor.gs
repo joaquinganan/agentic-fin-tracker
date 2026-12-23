@@ -1580,15 +1580,45 @@ function findUntrackedBanks(selectedBanks, range) {
  * ====================================================================== */
 const OWN_ACCOUNT_SUFFIX = ' (own account)';
 
-/** Two person names are the same holder when their first two names match (accents, case and signs aside — a
- *  statement writes "Ñ" as a space and cuts long names). Pure. */
 function normalizedWords(s) {
   return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z ]/g, ' ').split(/\s+/).filter(Boolean);
 }
 
+const NAME_PARTICLE_RE = /^(?:DE|DEL|LA|LAS|LOS|I)$/;   // "I": the "y" of "Pérez y Soto", as nameWords writes it
+/** A name's words, spelled one way: GONZALES is GONZALEZ. */
+function nameWords(s) { return normalizedWords(s).map(w => w.replace(/Z/g, 'S').replace(/V/g, 'B').replace(/Y/g, 'I')); }
+/** A bank writes "Ñ" as a space: "PE", "A" → PEÑA (one or two letters lost). */
+function isSplitName(whole, start, end) {
+  const lost = end === undefined ? 0 : whole.length - start.length - end.length;
+  return (lost === 1 || lost === 2) && whole.indexOf(start) === 0 && whole.slice(-end.length) === end;
+}
+/** Every word of x is in y, in its order; y may have more. The last word of a name can be cut, and any word an initial. */
+function nameWithin(x, y) {
+  const cut = (w, v, last) => (last || w.length === 1) && v.indexOf(w) === 0;
+  const fits = (i, j) => i >= x.length ||
+    (j < y.length && (
+      ((x[i] === y[j] || cut(x[i], y[j], i === x.length - 1) || cut(y[j], x[i], j === y.length - 1)) && fits(i + 1, j + 1)) ||
+      (isSplitName(y[j], x[i], x[i + 1]) && fits(i + 2, j + 1)) || (isSplitName(x[i], y[j], y[j + 1]) && fits(i + 1, j + 2)) ||
+      fits(i, j + 1))) ||
+    (NAME_PARTICLE_RE.test(x[i]) && fits(i + 1, j));
+  return fits(0, 0);
+}
+
+/**
+ * Two names are the same holder when their first two words match and the rest does not say otherwise: one can be cut, lack a
+ * surname or have an initial, but not have a surname the other doesn't. v1.1.189: only the first two were compared, so
+ * someone who shares your first two names was you, and their transfer was Exclude. Pure.
+ */
 function sameHolder(a, b) {
-  const x = normalizedWords(a), y = normalizedWords(b);
-  return x.length >= 2 && y.length >= 2 && x[0] === y[0] && x[1] === y[1];
+  const x = nameWords(a), y = nameWords(b);
+  if (x.length < 2 || y.length < 2 || x[0] !== y[0]) return false;
+  if (x[1] !== y[1] && !isSplitName(y[1], x[1], x[2]) && !isSplitName(x[1], y[1], y[2])) return false;
+  return nameWithin(x, y) || nameWithin(y, x);
+}
+/** v1.1.189: a statement's row that ends with the holder's name ("Transf Recibida Ana Maria Perez Soto"). Pure. */
+function endsWithHolder(description, holder) {
+  const words = normalizedWords(description);
+  return !!holder && words.some((w, i) => sameHolder(words.slice(i).join(' '), holder));
 }
 
 /**
@@ -1685,11 +1715,10 @@ function parseBanescoSavingsStatement(text) {
   // v1.1.55: EVERY credit is money received — descriptions vary ("Ach Ibanking", "Lbtr <name>", deposits, interest…);
   // what each one pays back is the user's call (a Custom Rule on its description, or typed in Incoming Transfers).
   // Yours when it's an LBTR from the holder or its description names the holder.
-  const holderKey = out.holder ? normalizedWords(out.holder).slice(0, 2).join(' ') : '';
   out.rows.filter(r => r.direction === 'credit').forEach(r => {
     const lbtr = /^LBTR\b/i.test(r.description), ach = /^ACH\b/i.test(r.description);
     const name = lbtr ? r.description.replace(/^LBTR\s+/i, '').trim() : '';
-    const own = !!out.holder && ((lbtr && sameHolder(name, out.holder)) || (holderKey.length > 3 && (' ' + normalizedWords(r.description).join(' ') + ' ').indexOf(' ' + holderKey + ' ') !== -1));
+    const own = endsWithHolder(r.description, out.holder);
     out.incoming.push({ day: r.day, amount: r.amount, balance: r.balance, currency: out.currency, description: r.description,
       merchant: name || (ach ? 'ACH transfer (sender not in the statement)' : r.description), own: own });
   });
@@ -1709,7 +1738,6 @@ const BANESCO_CARD_PAYMENT_RE = /^Pago\s+(?:TDC|TC|Tarjeta)\b/i;
 const STATEMENT_MONTHS = { ENE: 1, FEB: 2, MAR: 3, ABR: 4, MAY: 5, JUN: 6, JUL: 7, AGO: 8, SEP: 9, SEPT: 9, OCT: 10, NOV: 11, DIC: 12 };
 function banescoStatementDebits(parsed, flat) {
   const debits = parsed.rows.filter(r => r.direction === 'debit');
-  const holderKey = parsed.holder ? normalizedWords(parsed.holder).slice(0, 2).join(' ') : '';
   const out = [];
   let tax = 0;
   debits.forEach(r => {
@@ -1725,8 +1753,7 @@ function banescoStatementDebits(parsed, flat) {
     if (TRANSFER_FEE_RE.test(d)) { out.push(Object.assign(base, { type: 'Transfer', merchant: d, category: autoTransferCategory(d, []) })); return; }
     const lbtr = /^LBTR\b/i.test(d);
     const name = lbtr ? d.replace(/^LBTR\s+/i, '').trim() : '';
-    const own = !!parsed.holder && ((lbtr && sameHolder(name, parsed.holder)) ||
-      (holderKey.length > 3 && (' ' + normalizedWords(d).join(' ') + ' ').indexOf(' ' + holderKey + ' ') !== -1));
+    const own = endsWithHolder(d, parsed.holder);
     out.push(Object.assign(base, { type: 'Transfer', merchant: name || d, category: own ? EXCLUDE_CATEGORY : '', own: own }));
   });
   if (tax > 0) {

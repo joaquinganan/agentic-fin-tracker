@@ -150,7 +150,7 @@ Para ver otro año, elígelo en su celda; al correr **📊 Dashboard** vuelve a 
   parte (por ejemplo, lo que te devolvió tu roommate: renta, luz y compra); solo se guarda cuando las partes suman el
   total. La fila original se queda con la categoría **Split** —no cuenta ni como gasto ni como ingreso; si es un depósito a tu bróker, en inversiones cuenta entero (v1.1.187)— y sigue
   reconociéndose en el estado de cuenta o en su correo, así que nada se duplica. Las partes aparecen debajo, con "↳" delante del
-  nombre, y son las que cuentan en el Dashboard y en los resúmenes, cada una en su categoría. Para cambiarla, vuelve a
+  nombre, y son las que cuentan en el Dashboard y en los resúmenes, cada una en su categoría; en los correos siguen siendo una sola compra (v1.1.189). Para cambiarla, vuelve a
   abrir la ventana sobre la fila (o una de sus partes); para deshacerla, **Undo the split**. Escribir "Split" a mano no
   divide nada: 📘 Start here te avisa si una división quedó incompleta.
   **Cada parte tiene su fecha** (la de la fila, si no la cambias): una parte de noviembre dentro de un pago de octubre
@@ -189,7 +189,7 @@ PDF por sí solo, sin activar nada, y comprueba que lo leído cuadre con los tot
 cuadra, no toma nada y lo avisa en Unrecognized.
 
 Desde v1.1.80 también toma los **débitos** del estado, porque Banesco tampoco avisa por correo muchas de las
-transferencias que envías: las transferencias (a tu nombre, *Exclude*), los **pagos a tu tarjeta** (*Card Payment*, con
+transferencias que envías: las transferencias (a tu nombre, *Exclude*; desde v1.1.189 cuenta el nombre completo, no solo las dos primeras palabras), los **pagos a tu tarjeta** (*Card Payment*, con
 solo los últimos 4 dígitos), la retención de intereses y el **impuesto de 0.15 %** (Ley 288-04), este en **una sola fila
 por mes**, a la fecha de corte (*Bank fees & taxes*). Un débito que ya está guardado —por su correo, o porque lo
 escribiste en **Bank Transfers**— se reconoce (mismo monto y moneda, ±5 días) y no se guarda otra vez. Así puedes cerrar
