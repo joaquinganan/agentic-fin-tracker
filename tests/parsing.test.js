@@ -42,7 +42,7 @@ for (const fx of manifest()) {
       assert.equal(got.type, exp.type);
       if (exp.category !== undefined) assert.equal(got.category, exp.category);
       assert.equal(got.messageId, 'id-' + fx.name + '_' + i);
-      assert.equal(got.description, got.merchant);
+      assert.equal(got.description, exp.description || got.merchant);
     });
   });
 }

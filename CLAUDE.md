@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.185** (23 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.186** (23 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.185)
+## 2. Estado actual (v1.1.186)
 
-- **899 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **915 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -60,8 +60,8 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | Banco | Qué lee | Remitente |
 |---|---|---|
 | LAFISE | Consumos (tres plantillas; "Voucher Digital por Consumo" solo HTML), pagos de tarjeta, transferencias enviadas (app "¡Transferencia exitosa!", solo HTML; "Aviso de transferencia en banco local" y, desde v1.1.148, "… entre cuentas propias", con la moneda antes del monto: los fallidos se descartan; a una cuenta propia, Exclude), recibidas (Pagos al Instante; "¡Nuevo depósito!", solo HTML), **estado de cuenta de la tarjeta en PDF** (dólares y pesos) | bancolafise.com, digital@ y bancanet@notificaciones.lafise.com, notificacioneslafisedo@lafise.com.do, PagosAlInstanteMT103@lafise.com, info@lafise.com.do (solo el estado de cuenta) |
-| BANESCO | Consumos, transferencias enviadas y recibidas (el correo no nombra al remitente; dos plantillas, la nueva desde `canalesdigitales@`), **estado de cuenta de ahorros en PDF** (créditos y débitos; el impuesto de 0.15 % en una fila por mes) y **de la tarjeta** (`cardStatement`) | notificaciones@banesco.com.do, estadodecuenta@banesco.com.do, canalesdigitales@banesco.com.do (solo asuntos con "transferencia") |
-| BHD | Consumos (tabla con varias filas; "Denegada- …" es rechazada), transferencias, **estado de la tarjeta en PDF** (con contraseña; "AHORRO MI PAIS" es el cashback) | Alertas@bhd.com.do, servicios@bhd.com.do (solo el estado de la tarjeta) |
+| BANESCO | Consumos (reversada, anulada o pendiente: a Unrecognized, v1.1.186; igual en POPULAR), transferencias enviadas y recibidas (el correo no nombra al remitente; dos plantillas, la nueva desde `canalesdigitales@`), **estado de cuenta de ahorros en PDF** (créditos y débitos; el impuesto de 0.15 % en una fila por mes) y **de la tarjeta** (`cardStatement`) | notificaciones@banesco.com.do, estadodecuenta@banesco.com.do, canalesdigitales@banesco.com.do (solo asuntos con "transferencia") |
+| BHD | Consumos (tabla con varias filas; "Denegada- …" es rechazada), transferencias («entre mis productos», Exclude: v1.1.186), **estado de la tarjeta en PDF** (con contraseña; "AHORRO MI PAIS" es el cashback) | Alertas@bhd.com.do, servicios@bhd.com.do (solo el estado de la tarjeta) |
 | POPULAR | Consumos (el comercio puede caer en la línea siguiente: el texto se corta a ~76 columnas), Código Cash, **estado de la cuenta corriente en PDF** (con contraseña) | notificaciones@popularenlinea.com, estados@popularenlinea.com (solo "Cuenta: XXXX-…") |
 | BDI | Consumos (filas APROBADA; DEVOLUCION, en negativo, v1.1.184; un estado desconocido va a Unrecognized), transferencias interbancarias enviadas y recibidas, pago de tarjeta desde la cuenta, transferencia a otra cuenta BDI (a menudo un cambio de moneda), **estados de la tarjeta y de las cuentas en PDF** (con contraseña; los de las cuentas, también enviados a mano por el banco, v1.1.180: `byHand`, todos los PDF del correo, con "Fecha Hasta" como corte) | bdi.com.do |
 | SCOTIABANK | Autorizaciones con tarjeta, Pagos al Instante recibidos, transferencias enviadas (a cuentas propias: a la tarjeta, pago de tarjeta; a un préstamo, gasto; a otra cuenta, Exclude) | alertas@scotiabank.com |
@@ -282,7 +282,8 @@ git push
   `Utilities.parseDate` no lo hacía y una prueba de v1.1.67 empezó a fallar sola al pasar 35 días). **El harness usa el
   día real:** una prueba con fechas fijas de un fixture que pasa por una regla de "días desde…" (90 días de
   `SANITY_MAX_AGE_DAYS`, 35 de Uber) se rompe sola con el calendario (v1.1.96: una de v1.1.29, el 8 de dic.). Pasar el día
-  como parámetro, o probar algo que no dependa de él.
+  como parámetro, fijarlo con `load({ now: '2026-12-18' })` (v1.1.186), o probar algo que no dependa de él. `GS_NOW=2027-01-02 npm test` corre
+  toda la suite como si fuera ese día: hacerlo al agregar una prueba con fechas.
 - **Pruebas en Windows:** desde v1.1.66, `.gitattributes` fija LF en todo el repo, como en CI. Antes, con
   `core.autocrlf=true`, el checkout quedaba en CRLF y fallaban pruebas que buscan `\n` en un fixture y `bundle:check`.
   Un checkout anterior a ese cambio sigue en CRLF hasta renovarlo (`git rm -r --cached -q .` y `git reset --hard`, con
@@ -331,6 +332,16 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   `tools/promotions-update.md`; la tarea programada abre un PR, nunca escribe en `main`). Popular y BHD rechazan las
   lecturas automáticas (403): no se rodea el bloqueo; van a mano en la hoja. Falta: los reglamentos PDF de LAFISE
   (tarjetas y topes; usan *object streams*, que `09_pdfText.gs` no lee) y usarlas en "Which card for what".
+- **Red de la tarea de promociones:** el 14 y el 21 dic. no pudo abrir banesco.com.do, lafise.com ni bdi.com.do (la red del entorno en la nube los
+  bloquea; se permiten en claude.ai/code). La lista de diciembre vence el 31 y nada avisa que está vieja.
+- **Regresión del 23 dic. (sin corregir; v1.1.186 corrigió el resto):**
+  - Correos: una respuesta del banco que cita una alerta se guarda otra vez (el rescate de `isNonTransactionalEmail`); `sameHolder` compara solo dos palabras.
+  - Inversiones: un depósito al bróker dividido con Split, o una cuenta escrita con otras mayúsculas, cuenta dos veces.
+  - Un corte entre borrar y escribir pierde datos (Portfolio History, filas a mano de transferencias y Unrecognized, Paste, Setup Wizard): escribir primero.
+    Setup Wizard, Add Balance y Paste se cierran aunque otra corrida tenga el candado, y pierden lo escrito.
+  - Reset System deja Year, Cards, Categories, Promotions y el token de IBKR. Desmarcar un banco en el Wizard borra sus tarjetas; Add Balance ignora *Kind* si la cuenta existe.
+  - Resumen diario: "Nov 1–31"; el día 1 aconseja gastar "by" el último día del mes anterior; el último día, el ritmo suma fijos por pagar. Un Split cuenta como dos pagos en el mensual.
+  - Mejoras: Holdings se redibuja entero cada mañana (~60 % de las llamadas); README y el menú de USER_GUIDE, atrasados.
 - **Couriers (v1.1.183):** *Couriers & shipping* alimenta la regla de LAFISE Clásica. La promoción de BDI va por `merchants`: en
   `data/promotions.json`, una categoría que la versión instalada no conoce descarta la promoción entera (usarla cuando ambos hayan actualizado).
 - **Retiros de efectivo (v1.1.169):** son gasto, pero no compras con tarjeta: `isCashWithdrawal` los saca de millas, cashback y promociones.
@@ -369,6 +380,9 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   cada monto: los créditos se reconocen por el concepto y, si no cuadra, va a Unrecognized).
 - **BDI, consumos (v1.1.184):** un correo con estado REVERSADA o ANULADA (solo, va a Unrecognized; junto a otra fila, se omite): si anula una
   compra ya guardada, debe restarla como DEVOLUCION.
+- **BANESCO y POPULAR, consumos (v1.1.186):** uno con estado Reversada, Anulada o Pendiente: ver si resta una compra ya guardada.
+- **BHD, transferencias (v1.1.186):** una a un tercero (se supone la misma plantilla) y una «entre mis productos» a un préstamo propio (hoy Exclude,
+  como a cualquier cuenta propia: si es la cuota, ponerle la categoría a mano).
 - **BHD, estado de la tarjeta (v1.1.150–152):** uno con intereses o una devolución de un comercio (los conceptos son supuestos; uno
   desconocido va a Unrecognized; "ANULACION COMPRA", los US$ y los cargos ya se leen. Con la tarjeta en 0, el "balance
   anterior" impreso es el del primer día con movimientos), y cuál de los montos es el pago mínimo (el texto no trae etiquetas).

@@ -95,7 +95,7 @@ test('positions: a sale with no position is flagged, never turned into negative 
 
 test('tiny prices keep their precision all the way into Holdings (v1.1.30)', () => {
   const mock = makeServices();
-  const h = load({ services: mock.services });
+  const h = load({ services: mock.services, now: '2026-10-01' });   // v1.1.186: a price from 90 days before says so in its source
   const led = h.ctx.getOrCreateLedgerSheet();
   led.getRange(2, 1, 2, 12).setValues([
     [h.date(2026, 9, 26), 'HAPI', 'Snapshot', 'SHIBUSD', 50000.5, 0.0000061234, 0.4, '', 'USD', 'manual', '', ''],   // fictitious

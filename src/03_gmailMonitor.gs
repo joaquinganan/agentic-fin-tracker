@@ -383,9 +383,10 @@ function isPromotionalEmail(subject, bodyText) {
  * v1.0.8: renamed from isAccountNoticeEmail — scope widened past just
  * account/security notices (see NON_TRANSACTIONAL_KEYWORDS above).
  */
+const REPLY_SUBJECT_RE = /^\s*(RE|RV|FW|FWD|TR)\s*:/i;
 function isNonTransactionalEmail(subject, bodyText) {
   // v1.1.63: a reply or a forward is a conversation (with the bank's staff, or your own), never an alert
-  if (/^\s*(RE|RV|FW|FWD|TR)\s*:/i.test(String(subject || ''))) {
+  if (REPLY_SUBJECT_RE.test(String(subject || ''))) {
     Logger.log('  ↳ a reply or forward — a conversation, not an alert');
     return true;
   }
@@ -396,6 +397,24 @@ function isNonTransactionalEmail(subject, bodyText) {
     return true;
   }
   return false;
+}
+
+/** Does the bank's own reader find a movement in this email? (an amount; or its template, with something not known yet) */
+function readsAMovement(bank, bankPattern, subject, plainText) {
+  if (!Object.keys(bankPattern.extractors || {}).length) return false;
+  const type = bankTransactionType(bankPattern, subject, plainText);   // v1.1.61: the bank's own reading first
+  return extractTransactionItems(bank, type, plainText).some(x => x && (x.amount > 0 || x.unknown));   // v1.1.83: unknown → Unrecognized
+}
+
+/**
+ * v1.1.186: a purchase at "SUPER OFERTAS" or "PROMOCIONES …" was filtered as an advertisement, with one line in the log. An
+ * alert is read whatever its shop is called: one with a subject the bank uses for its movements, or of a strict bank,
+ * whose readers take nothing but their own template. The others' readers could find "RD$500 … 12/31/2026 … store" in a
+ * real advertisement, so there the subject decides. Never a reply that quotes an alert.
+ */
+function isAlertDespiteAdWords(bank, bankPattern, subject, plainText) {
+  return !REPLY_SUBJECT_RE.test(String(subject || '')) && !!(bankPattern.strict || detectTypeFromSubject(subject)) &&
+    readsAMovement(bank, bankPattern, subject, plainText);
 }
 
 /**
@@ -756,7 +775,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
       return { items: [], status: 'filtered' };
     }
 
-    if (isPromotionalEmail(subject, plainText)) {
+    if (isPromotionalEmail(subject, plainText) && !isAlertDespiteAdWords(bank, bankPattern, subject, plainText)) {
       stats.promotional++;
       Logger.log("Skipped promotional email: " + subject);
       return { items: [], status: 'filtered' };
@@ -764,10 +783,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
     if (isNonTransactionalEmail(subject, plainText)) {
       // v1.1.60: a footer like "we'll never ask for your card's security code" isn't a security-code email. When the
       // bank's own extractor finds a real transaction (an amount), the email is read; otherwise it's filtered.
-      const bankType = bankTransactionType(bankPattern, subject, plainText);   // v1.1.61: the bank's own reading first
-      const real = bankPattern.extractors && Object.keys(bankPattern.extractors).length &&
-        extractTransactionItems(bank, bankType, plainText).some(x => x && (x.amount > 0 || x.unknown));   // v1.1.83: unknown → Unrecognized
-      if (!real) {
+      if (!readsAMovement(bank, bankPattern, subject, plainText)) {
         stats.nonTransactional++;
         Logger.log("Skipped non-transactional email: " + subject);
         return { items: [], status: 'filtered' };
@@ -1014,6 +1030,17 @@ function extractLAFISETransferTransactions(text) {
 }
 
 /**
+ * v1.1.186: the status a bank writes next to a purchase. Declined: no money moved. Reversed, voided or pending: BANESCO's and
+ * POPULAR's were saved as normal purchases (and BANESCO's "denegada" too). No real sample of one yet, so whether it takes
+ * back a purchase already saved isn't known: it goes to Unrecognized, as BDI's (v1.1.184). BHD's reversals are read.
+ */
+const DECLINED_STATUS_RE = /RECHAZ|DECLIN|DENEG/i;
+const UNSETTLED_STATUS_RE = /^(REVERS|ANULAD|PENDIENTE)/i;
+function unsettledPurchase(bank, status) {
+  return { unknown: bank + ' purchase with the status "' + status + '", not read yet. Share its original email (.eml) to add it', amount: 0 };
+}
+
+/**
  * BANESCO consumo, approved ("Alerta de Consumo Banesco RD"). Real sample:
  *   "...presenta un consumo de RD$ 2,640.00, en SM BRAVO LA ESPERILLA y su
  *    estado es aprobada."
@@ -1028,7 +1055,8 @@ function extractBANESCOConsumoTransactions(text) {
   const results = [];
   let m;
   while ((m = re.exec(text)) !== null) {
-    const declined = /RECHAZ|DECLIN/i.test(m[3]); // v1.1.19: flagged, not dropped (M1)
+    if (UNSETTLED_STATUS_RE.test(m[3])) { results.push(unsettledPurchase('BANESCO', m[3])); continue; }
+    const declined = DECLINED_STATUS_RE.test(m[3]); // v1.1.19: flagged, not dropped (M1)
     results.push({ declined: declined, merchant: m[2].trim().substring(0, 50), amount: parseFloat(m[1].replace(/,/g, '')), currency: detectCurrencyFromMatch(m[0]), context: m[0].replace(/\s+/g, ' ').trim() });
   }
   return results;
@@ -1111,7 +1139,7 @@ function extractBHDConsumoTransactions(text) {
   while ((m = re.exec(text)) !== null) {
     const status = m[5];
     results.push({
-      declined: /RECHAZ|DECLIN|DENEG/i.test(status), // v1.1.19: flagged, not dropped (M1)
+      declined: DECLINED_STATUS_RE.test(status), // v1.1.19: flagged, not dropped (M1)
       reversal: /REVERS/i.test(status),
       timeKey: m[1].replace(/\s+/g, ' ').trim(),
       merchant: (m[4] || '').trim().substring(0, 50),
@@ -1175,7 +1203,7 @@ const REVERSAL_UNMATCHED = 'Reversal (original purchase not found)'; // v1.1.23
  * never a merchant: a Código Cash email gets a clear label, anything else the unreadable-merchant placeholder.
  * The category was the fallback, Dining/Delivery + Entertainment + Other; since v1.1.70 it is Cash.
  */
-const STATUS_WORD_MERCHANT = /^(APROBAD[AO]|RECHAZAD[AO]|DECLINAD[AO]|REVERSAD[AO]|REVERSO)$/i;
+const STATUS_WORD_MERCHANT = /^(APROBAD[AO]|RECHAZAD[AO]|DECLINAD[AO]|DENEGAD[AO]|REVERSAD[AO]|REVERSO|ANULAD[AO]|PENDIENTE)$/i;
 const CODIGO_CASH_MERCHANT = 'Código Cash (cash withdrawal)';
 function fixStatusAsMerchant(merchant, subject, text) {
   if (!STATUS_WORD_MERCHANT.test(String(merchant || '').trim())) return merchant;
@@ -1232,8 +1260,13 @@ function looksGarbled(text) {
  * whatever templates it WAS built from, but its premise is unconfirmed —
  * still no real bundled multi-transaction .eml seen to verify that branch
  * or the field-order-repeats-per-row assumption against.
+ * v1.1.186: in the real email every value is in bold, and Gmail writes it "*…*": the beneficiary was taken for garbled text and
+ * the bank's reference was never read (the fixture had no marks). And "Transacciones entre mis productos" is your own money:
+ * Exclude (it counted as spending), named by the account it went to — the beneficiary is only yourself.
  */
+const BHD_OWN_TRANSFER_RE = /Transacciones entre mis productos/i;   // its subject, and the "Tipo de transacción" of its body
 function extractBHDTransferTransactions(text) {
+  text = withoutBold(text);
   const results = [];
   const montoRe = /Monto:\s*\*?\s*(?:RD|DOP|USD|US\$|EUR|COP)?\s*\$?\s*([\d,]+\.?\d*)\*?/gi;
   let m;
@@ -1252,18 +1285,17 @@ function extractBHDTransferTransactions(text) {
     const forwardBlock = text.substring(matches[i].end, forwardEnd);
     const backwardBlock = text.substring(backwardStart, matches[i].index);
 
-    let merchant;
+    const own = BHD_OWN_TRANSFER_RE.test(forwardBlock);
     const benefM = forwardBlock.match(/Beneficiario:\s*([^\n]+)/i);
-    if (benefM && !looksGarbled(benefM[1].trim())) {
-      merchant = benefM[1].trim().substring(0, 50);
-    } else {
+    let merchant = benefM && !looksGarbled(benefM[1].trim()) ? benefM[1].trim().substring(0, 50) : '';
+    if (own || !merchant) {
       // "Producto destino:" comes BEFORE "Monto:" for the same transaction
       // — take the LAST occurrence in the backward block (closest to this
       // transaction's own "Monto:"), not the first, so a bundle doesn't
       // pick up an earlier transaction's account instead of this one's.
       const destMatches = [...backwardBlock.matchAll(/Producto destino:\s*\*?[X\d]*?(\d{4})\D*?(?=\n|Descripci|Monto|$)/gi)];
       const destM = destMatches.length > 0 ? destMatches[destMatches.length - 1] : null;
-      merchant = destM ? `BHD Transfer (to account ...${destM[1]})` : GARBLED_PLACEHOLDER;
+      merchant = destM ? `BHD Transfer (to account ...${destM[1]})` : merchant || GARBLED_PLACEHOLDER;
     }
     const confM = forwardBlock.match(/N[úu]mero de confirmaci[óo]n:\s*([A-Za-z0-9\-]{4,40})/i); // v1.1.23
     results.push({
@@ -1271,7 +1303,8 @@ function extractBHDTransferTransactions(text) {
       amount: matches[i].amount,
       currency: matches[i].currency,
       context: text.substring(Math.max(0, matches[i].index - 100), Math.min(text.length, matches[i].end + 100)).replace(/\s+/g, ' ').trim(),
-      ref: confM ? confM[1] : ''
+      ref: confM ? confM[1] : '',
+      own: own
     });
   }
   return results;
@@ -1312,10 +1345,14 @@ function extractPOPULARTransactions(text) {
   const matchAll = re => { const out = []; let m; re.lastIndex = 0; while ((m = re.exec(text)) !== null) out.push(m); return out; };
   let rows = matchAll(POPULAR_ROW_BY_STATUS_RE);
   if (!rows.length) rows = matchAll(POPULAR_ROW_ONE_LINE_RE);
-  return rows.map(m => ({
-    declined: /RECHAZ|DECLIN|DENEG/i.test(m[3]), // v1.1.19: flagged, not dropped (M1)
-    merchant: m[2].replace(/\s+/g, ' ').trim().substring(0, 50), amount: parseFloat(m[1].replace(/,/g, '')),
-    currency: detectCurrencyFromMatch(m[0]), context: m[0].replace(/\s+/g, ' ').trim() }));
+  return rows.map(m => {
+    const shop = m[2].replace(/\s+/g, ' ').trim();
+    const status = STATUS_WORD_MERCHANT.test(shop) ? shop : m[3];   // v1.1.186: a Código Cash has no shop, its status comes there
+    if (UNSETTLED_STATUS_RE.test(status)) return unsettledPurchase('POPULAR', status);
+    return { declined: DECLINED_STATUS_RE.test(status), // v1.1.19: flagged, not dropped (M1)
+      merchant: shop.substring(0, 50), amount: parseFloat(m[1].replace(/,/g, '')),
+      currency: detectCurrencyFromMatch(m[0]), context: m[0].replace(/\s+/g, ' ').trim() };
+  });
 }
 
 /**
@@ -2372,9 +2409,9 @@ function bankStatementFor(bankPattern, subject, message) {
  * BDI's transfers received went to Unrecognized. An asterisk that touches a space or the edge of the text is a marker
  * and goes; one inside a word stays (UBER*EATS, PedidosYa*Market, a masked 53****1234).
  */
-function flatText(text) {
-  return String(text || '').replace(/\s+/g, ' ').replace(/(^|\s)\*+/g, '$1').replace(/\*+(?=\s|$)/g, '').replace(/\s+/g, ' ').trim();
-}
+function flatText(text) { return withoutBold(text).replace(/\s+/g, ' ').trim(); }
+/** v1.1.186: the text without those marks, its lines kept. */
+function withoutBold(text) { return String(text || '').replace(/(^|\s)\*+/g, '$1').replace(/\*+(?=\s|$)/g, ''); }
 function moneyNumber(s) { return parseFloat(String(s).replace(/,/g, '')); }
 
 function moneyCurrency(token, fallback) {

@@ -187,7 +187,7 @@ function monthlyRecommendations(m) {
   if (m.missed.total >= 50) {
     const top = m.missedList[0];
     out.push({ tone: 'info', text: 'About ' + summaryMoney(m.missed.total) + ' more cashback with the best of your cards in each purchase — ' +
-      'the biggest: ' + top.label + ' (' + summaryMoney(top.spent) + ' on ' + top.paidWith + '), ' + summaryMoney(top.cashback) + ' more with your ' + top.best + '.' });
+      'the biggest: ' + top.label + ' (' + summaryMoney(top.spent) + ' on ' + top.paidWith + '), ' + summaryMoney(top.cashback) + ' more ' + missedHow(top) + '.' });
   }
   // v1.1.104: a repeating charge that is new or changed price
   const changed = (m.recurring || []).filter(x => x.change || x.isNew);
@@ -263,7 +263,7 @@ function buildMonthlySummaryEmail(m, opts) {
   // KPIs + income used
   const tiles = [
     { label: 'Left over', value: m.leftOver !== null ? summaryMoneyShort(m.leftOver) : '—',
-      sub: m.savingsRate !== null ? summaryPct(m.savingsRate) + ' of net income' : 'set income in the wizard',
+      sub: m.savingsRate !== null ? summaryShare(m.savingsRate) + ' of net income' : 'set income in the wizard',
       tone: m.savingsRate === null ? null : m.savingsRate < 0 ? 'bad' : m.savingsRate < 0.1 ? 'warn' : 'good' },
     // v1.1.141: the cashback the cards used earned (was "vs. <month>", already in the chip above)
     { label: 'Cashback', value: m.hasCards ? summaryMoneyShort(m.cashbackEarned) : '—',
@@ -287,7 +287,7 @@ function buildMonthlySummaryEmail(m, opts) {
     summaryEscape(summaryMoney(m.fixed)) + ' (' + summaryPct(fixedShare) + ') &nbsp; <span style="color:#7FA6E8">■</span> Variable ' +
     summaryEscape(summaryMoney(m.variable)) + '</div>';
   rows.push(ekSection('The month in numbers', inner));
-  if (m.leftOver !== null) T.push('Left over: ' + summaryMoney(m.leftOver) + ' (' + summaryPct(m.savingsRate) + ' of net income)');
+  if (m.leftOver !== null) T.push('Left over: ' + summaryMoney(m.leftOver) + ' (' + summaryShare(m.savingsRate) + ' of net income)');
   if (m.vsPrev !== null) T.push('vs. ' + prevName + ': ' + summarySignedPct(m.vsPrev));
   if (m.hasCards) T.push('Cashback: ' + summaryMoney(m.cashbackEarned) + (m.missed.total >= 50 ? ' (≈ ' + summaryMoney(m.missed.total) + ' missed)' : ''));
 
@@ -363,7 +363,7 @@ function buildMonthlySummaryEmail(m, opts) {
     if (m.missedList.length) {
       bankHtml += '<div style="height:6px;font-size:0">&nbsp;</div>' + ekNotes(m.missedList.slice(0, 3).map(e => ({ tone: 'info',
         text: e.label + ' paid with ' + e.paidWith + ' (' + summaryMoney(e.spent) + '): about ' + summaryMoney(e.cashback) +
-          ' more with your ' + e.best + '.' })));
+          ' more ' + missedHow(e) + '.' })));
     }
     rows.push(ekSection('By bank', bankHtml));
   }
@@ -375,7 +375,7 @@ function buildMonthlySummaryEmail(m, opts) {
   rows.push(ekSection(m.month.getFullYear() + ' so far', ekKpis([
     { label: 'Spent', value: summaryMoneyShort(m.ytdTotal), sub: summaryCount(m.ytdMonths, 'month') },
     { label: 'Per month', value: summaryMoneyShort(m.ytdAverage), sub: 'average' },
-    { label: 'Kept', value: m.ytdSavingsRate !== null ? summaryPct(m.ytdSavingsRate) : '—', sub: 'of net income',
+    { label: 'Kept', value: m.ytdSavingsRate !== null ? summaryShare(m.ytdSavingsRate) : '—', sub: 'of net income',
       tone: m.ytdSavingsRate === null ? null : m.ytdSavingsRate < 0 ? 'bad' : m.ytdSavingsRate < 0.1 ? 'warn' : 'good' }
   ])));
   T.push('', m.month.getFullYear() + ' so far: ' + summaryMoney(m.ytdTotal) + ' in ' + summaryCount(m.ytdMonths, 'month'));

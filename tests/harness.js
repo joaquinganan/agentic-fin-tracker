@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Loads the four .gs files into ONE shared V8 context — the same way Apps
+ * Loads the .gs files into ONE shared V8 context — the same way Apps
  * Script does (every file shares a single global scope) — with minimal
  * stubs for the Apps Script services the pure logic touches. Anything that
  * needs the real Gmail/Sheets UI is out of scope here and is covered by the
@@ -16,6 +16,19 @@ const vm = require('vm');
 const ROOT = process.env.GS_BUNDLE ? path.dirname(path.resolve(process.env.GS_BUNDLE)) : (process.env.GS_ROOT || path.join(__dirname, '..', 'src'));
 const FILES = process.env.GS_BUNDLE ? [path.basename(process.env.GS_BUNDLE)] : require('../tools/bundle').FILES;   // one list of files
 const pad = n => String(n).padStart(2, '0');
+
+/**
+ * v1.1.186: another day. load({ now: '2026-12-18' }) for a test whose fixed dates must not age: five of them were about to
+ * fail by themselves, one on Dec 26. GS_NOW=2027-01-02 npm test: the whole suite on that day, the tests' own dates too.
+ */
+function clockCode(now) {
+  const at = new Date(/T/.test(now) ? now : now + 'T12:00:00').getTime();   // a day alone would be UTC's: here, the evening before
+  return `(() => { const Real = Date, shift = ${at} - Real.now();
+    globalThis.Date = new Proxy(Real, {
+      construct: (T, args, self) => Reflect.construct(T, args.length ? args : [T.now() + shift], self),
+      get: (T, key) => (key === 'now' ? () => T.now() + shift : T[key]) }); })()`;
+}
+if (process.env.GS_NOW) vm.runInThisContext(clockCode(process.env.GS_NOW));
 
 /** In-memory stand-in for the handful of Spreadsheet calls the pure paths make. */
 function makeSpreadsheet(initialSheets) {
@@ -60,6 +73,7 @@ function load(options) {
   };
   Object.assign(sandbox, opts.services || {}); // e.g. the strict mock in sheets_mock.js
   const ctx = vm.createContext(sandbox);
+  if (opts.now || process.env.GS_NOW) vm.runInContext(clockCode(opts.now || process.env.GS_NOW), ctx);
   for (const f of FILES) {
     vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f });
   }

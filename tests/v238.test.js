@@ -7,7 +7,7 @@ const { makeServices } = require('./sheets_mock');
 // v1.1.138 (requested): the Cards tab by display size. 2K / 4K: the promotions go to the right (Q:U), beside "Which card
 // for what" — whose rows are all 32 px, so the list stays even — with where they come from beside their title; their
 // rows are the matrix's too, so an empty one is left white instead of hidden. FHD as before (everything in B:O).
-const P = (id, rate, title, days) => ({ id, bank: 'BDI', rate, title, merchants: [], categories: [], days, from: '2026-01-01', until: '2027-12-31', min: null, cap: null });
+const P = (id, rate, title, days) => ({ id, bank: 'BDI', rate, title, merchants: [], categories: [], days, from: '2026-01-01', until: '2099-12-31', min: null, cap: null });
 const ALL = [0, 1, 2, 3, 4, 5, 6];
 function book(size) {
   const mock = makeServices({ ui: true });

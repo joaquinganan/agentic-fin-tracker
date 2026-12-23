@@ -116,9 +116,10 @@ test('an account\'s realized P/L takes its splits', () => {
 
 for (const size of ['FHD', 'WIDE']) {
   test(size + ': the table on Holdings, the width of the positions, over nothing else', () => {
-    const mock = makeServices({ ui: true }), h = load({ services: mock.services });
+    // v1.1.186: a set day — on January 1–3 today's value is the year's start
+    const mock = makeServices({ ui: true }), h = load({ services: mock.services, now: '2026-12-18' });
     h.ctx.PropertiesService.getScriptProperties().setProperty('DISPLAY_SIZE', size);
-    const y = new Date().getFullYear(), row = (year, m, type, t, q, p, amount) => [h.date(year, m, 1), 'BROKER', type, t, q, p, amount, '', 'USD', 'manual', '', ''];
+    const y = 2026, row = (year, m, type, t, q, p, amount) => [h.date(year, m, 1), 'BROKER', type, t, q, p, amount, '', 'USD', 'manual', '', ''];
     const rows = [row(y - 1, 1, 'Snapshot', 'XYZ', 10, 60, 500), row(y - 1, 2, 'Dividend', 'XYZ', '', '', 25), row(y - 1, 3, 'Sell', 'XYZ', 1, 40, 40), row(y, 1, 'Fee', '', '', '', 2)];
     h.ctx.getOrCreateLedgerSheet().getRange(2, 1, rows.length, 12).setValues(rows);
     h.ctx.refreshHoldings();

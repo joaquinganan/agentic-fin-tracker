@@ -9,7 +9,7 @@ const { makeServices } = require('./sheets_mock');
 // card's edge) and Performance's "▼ 9.9%  ·  after 180 d" (it ran over "Now · gain" beside it).
 function book() {
   const mock = makeServices();
-  const h = load({ services: mock.services });
+  const h = load({ services: mock.services, now: '2026-12-18' });   // v1.1.186: the year of the deposit, not yet 180 days in
   h.ctx.getOrCreateLedgerSheet().getRange(2, 1, 3, 12).setValues([
     [h.date(2026, 9, 1), 'HAPI', 'Snapshot', 'GOOGL', 2, 300, 500, '', 'USD', 'manual', '', ''],
     [h.date(2026, 9, 1), 'HAPI', 'Snapshot', 'CASH', '', '', 10, '', 'USD', 'manual', '', ''],

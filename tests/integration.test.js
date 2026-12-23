@@ -67,7 +67,8 @@ test('full-year run: every fixture lands in the right place; re-run is fully ded
   assert.equal(byMerchant['CACHAREPA CHURCHILL'][11], 'Transaction');
   assert.equal(byMerchant['LA CASITA DE'][5], 'Pets');
   assert.equal(byMerchant['UBER EATS-W*UBER EATS- SANTO DOMINGO DOM'][5], 'Delivery');
-  assert.equal(byMerchant['JUAN PEREZ'][11], 'Transfer');
+  // v1.1.186, on purpose: between your own products — Exclude, named by the account (it was your own name, counted as spending)
+  assert.deepEqual([byMerchant['BHD Transfer (to account ...1111)'][11], byMerchant['BHD Transfer (to account ...1111)'][5]], ['Transfer', 'Exclude']);
   assert.ok(!rows.some(r => r[3] === 39766.33), 'balance never saved');
 
   assert.equal(mock.ss.getSheetByName('Bank Transfers')._rows(6).length, 1);

@@ -53,6 +53,8 @@ function summaryMoney(n) {
   return (n < 0 ? '−' : '') + 'RD$' + v;
 }
 function summaryPct(x) { return Math.round(Math.abs(x) * 100) + '%'; }
+/** v1.1.186: a share that can be negative (what is left of the income): "−45%"; summaryPct() gives "45%". */
+function summaryShare(x) { return (Math.round(x * 100) < 0 ? '−' : '') + summaryPct(x); }
 function summaryEscape(t) {
   return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
@@ -254,7 +256,7 @@ function computeDailySummary(values, opts) {
   // v1.1.145: the month's cashback so far (as the monthly email's tile), to act on while the month runs
   s.hasCards = (opts.cards || []).length > 0;
   if (s.hasCards) {
-    const back = missedCashback(rewardRows.filter(r => r.day.slice(0, 7) === dayKey.slice(0, 7)), opts.cards, opts.promotions || []);
+    const back = missedCashback(rewardRows.filter(r => r.day.slice(0, 7) === dayKey.slice(0, 7)), opts.cards, opts.promotions || [], dayKey < rewardsMonth(dayKey).end);
     s.cashbackEarned = back.earned;
     s.cashbackMissed = back.total;
   }

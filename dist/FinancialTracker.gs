@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.185 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.186 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.185"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.186"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -2792,9 +2792,10 @@ function isPromotionalEmail(subject, bodyText) {
  * v1.0.8: renamed from isAccountNoticeEmail — scope widened past just
  * account/security notices (see NON_TRANSACTIONAL_KEYWORDS above).
  */
+const REPLY_SUBJECT_RE = /^\s*(RE|RV|FW|FWD|TR)\s*:/i;
 function isNonTransactionalEmail(subject, bodyText) {
   // v1.1.63: a reply or a forward is a conversation (with the bank's staff, or your own), never an alert
-  if (/^\s*(RE|RV|FW|FWD|TR)\s*:/i.test(String(subject || ''))) {
+  if (REPLY_SUBJECT_RE.test(String(subject || ''))) {
     Logger.log('  ↳ a reply or forward — a conversation, not an alert');
     return true;
   }
@@ -2805,6 +2806,24 @@ function isNonTransactionalEmail(subject, bodyText) {
     return true;
   }
   return false;
+}
+
+/** Does the bank's own reader find a movement in this email? (an amount; or its template, with something not known yet) */
+function readsAMovement(bank, bankPattern, subject, plainText) {
+  if (!Object.keys(bankPattern.extractors || {}).length) return false;
+  const type = bankTransactionType(bankPattern, subject, plainText);   // v1.1.61: the bank's own reading first
+  return extractTransactionItems(bank, type, plainText).some(x => x && (x.amount > 0 || x.unknown));   // v1.1.83: unknown → Unrecognized
+}
+
+/**
+ * v1.1.186: a purchase at "SUPER OFERTAS" or "PROMOCIONES …" was filtered as an advertisement, with one line in the log. An
+ * alert is read whatever its shop is called: one with a subject the bank uses for its movements, or of a strict bank,
+ * whose readers take nothing but their own template. The others' readers could find "RD$500 … 12/31/2026 … store" in a
+ * real advertisement, so there the subject decides. Never a reply that quotes an alert.
+ */
+function isAlertDespiteAdWords(bank, bankPattern, subject, plainText) {
+  return !REPLY_SUBJECT_RE.test(String(subject || '')) && !!(bankPattern.strict || detectTypeFromSubject(subject)) &&
+    readsAMovement(bank, bankPattern, subject, plainText);
 }
 
 /**
@@ -3165,7 +3184,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
       return { items: [], status: 'filtered' };
     }
 
-    if (isPromotionalEmail(subject, plainText)) {
+    if (isPromotionalEmail(subject, plainText) && !isAlertDespiteAdWords(bank, bankPattern, subject, plainText)) {
       stats.promotional++;
       Logger.log("Skipped promotional email: " + subject);
       return { items: [], status: 'filtered' };
@@ -3173,10 +3192,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
     if (isNonTransactionalEmail(subject, plainText)) {
       // v1.1.60: a footer like "we'll never ask for your card's security code" isn't a security-code email. When the
       // bank's own extractor finds a real transaction (an amount), the email is read; otherwise it's filtered.
-      const bankType = bankTransactionType(bankPattern, subject, plainText);   // v1.1.61: the bank's own reading first
-      const real = bankPattern.extractors && Object.keys(bankPattern.extractors).length &&
-        extractTransactionItems(bank, bankType, plainText).some(x => x && (x.amount > 0 || x.unknown));   // v1.1.83: unknown → Unrecognized
-      if (!real) {
+      if (!readsAMovement(bank, bankPattern, subject, plainText)) {
         stats.nonTransactional++;
         Logger.log("Skipped non-transactional email: " + subject);
         return { items: [], status: 'filtered' };
@@ -3423,6 +3439,17 @@ function extractLAFISETransferTransactions(text) {
 }
 
 /**
+ * v1.1.186: the status a bank writes next to a purchase. Declined: no money moved. Reversed, voided or pending: BANESCO's and
+ * POPULAR's were saved as normal purchases (and BANESCO's "denegada" too). No real sample of one yet, so whether it takes
+ * back a purchase already saved isn't known: it goes to Unrecognized, as BDI's (v1.1.184). BHD's reversals are read.
+ */
+const DECLINED_STATUS_RE = /RECHAZ|DECLIN|DENEG/i;
+const UNSETTLED_STATUS_RE = /^(REVERS|ANULAD|PENDIENTE)/i;
+function unsettledPurchase(bank, status) {
+  return { unknown: bank + ' purchase with the status "' + status + '", not read yet. Share its original email (.eml) to add it', amount: 0 };
+}
+
+/**
  * BANESCO consumo, approved ("Alerta de Consumo Banesco RD"). Real sample:
  *   "...presenta un consumo de RD$ 2,640.00, en SM BRAVO LA ESPERILLA y su
  *    estado es aprobada."
@@ -3437,7 +3464,8 @@ function extractBANESCOConsumoTransactions(text) {
   const results = [];
   let m;
   while ((m = re.exec(text)) !== null) {
-    const declined = /RECHAZ|DECLIN/i.test(m[3]); // v1.1.19: flagged, not dropped (M1)
+    if (UNSETTLED_STATUS_RE.test(m[3])) { results.push(unsettledPurchase('BANESCO', m[3])); continue; }
+    const declined = DECLINED_STATUS_RE.test(m[3]); // v1.1.19: flagged, not dropped (M1)
     results.push({ declined: declined, merchant: m[2].trim().substring(0, 50), amount: parseFloat(m[1].replace(/,/g, '')), currency: detectCurrencyFromMatch(m[0]), context: m[0].replace(/\s+/g, ' ').trim() });
   }
   return results;
@@ -3520,7 +3548,7 @@ function extractBHDConsumoTransactions(text) {
   while ((m = re.exec(text)) !== null) {
     const status = m[5];
     results.push({
-      declined: /RECHAZ|DECLIN|DENEG/i.test(status), // v1.1.19: flagged, not dropped (M1)
+      declined: DECLINED_STATUS_RE.test(status), // v1.1.19: flagged, not dropped (M1)
       reversal: /REVERS/i.test(status),
       timeKey: m[1].replace(/\s+/g, ' ').trim(),
       merchant: (m[4] || '').trim().substring(0, 50),
@@ -3584,7 +3612,7 @@ const REVERSAL_UNMATCHED = 'Reversal (original purchase not found)'; // v1.1.23
  * never a merchant: a Código Cash email gets a clear label, anything else the unreadable-merchant placeholder.
  * The category was the fallback, Dining/Delivery + Entertainment + Other; since v1.1.70 it is Cash.
  */
-const STATUS_WORD_MERCHANT = /^(APROBAD[AO]|RECHAZAD[AO]|DECLINAD[AO]|REVERSAD[AO]|REVERSO)$/i;
+const STATUS_WORD_MERCHANT = /^(APROBAD[AO]|RECHAZAD[AO]|DECLINAD[AO]|DENEGAD[AO]|REVERSAD[AO]|REVERSO|ANULAD[AO]|PENDIENTE)$/i;
 const CODIGO_CASH_MERCHANT = 'Código Cash (cash withdrawal)';
 function fixStatusAsMerchant(merchant, subject, text) {
   if (!STATUS_WORD_MERCHANT.test(String(merchant || '').trim())) return merchant;
@@ -3641,8 +3669,13 @@ function looksGarbled(text) {
  * whatever templates it WAS built from, but its premise is unconfirmed —
  * still no real bundled multi-transaction .eml seen to verify that branch
  * or the field-order-repeats-per-row assumption against.
+ * v1.1.186: in the real email every value is in bold, and Gmail writes it "*…*": the beneficiary was taken for garbled text and
+ * the bank's reference was never read (the fixture had no marks). And "Transacciones entre mis productos" is your own money:
+ * Exclude (it counted as spending), named by the account it went to — the beneficiary is only yourself.
  */
+const BHD_OWN_TRANSFER_RE = /Transacciones entre mis productos/i;   // its subject, and the "Tipo de transacción" of its body
 function extractBHDTransferTransactions(text) {
+  text = withoutBold(text);
   const results = [];
   const montoRe = /Monto:\s*\*?\s*(?:RD|DOP|USD|US\$|EUR|COP)?\s*\$?\s*([\d,]+\.?\d*)\*?/gi;
   let m;
@@ -3661,18 +3694,17 @@ function extractBHDTransferTransactions(text) {
     const forwardBlock = text.substring(matches[i].end, forwardEnd);
     const backwardBlock = text.substring(backwardStart, matches[i].index);
 
-    let merchant;
+    const own = BHD_OWN_TRANSFER_RE.test(forwardBlock);
     const benefM = forwardBlock.match(/Beneficiario:\s*([^\n]+)/i);
-    if (benefM && !looksGarbled(benefM[1].trim())) {
-      merchant = benefM[1].trim().substring(0, 50);
-    } else {
+    let merchant = benefM && !looksGarbled(benefM[1].trim()) ? benefM[1].trim().substring(0, 50) : '';
+    if (own || !merchant) {
       // "Producto destino:" comes BEFORE "Monto:" for the same transaction
       // — take the LAST occurrence in the backward block (closest to this
       // transaction's own "Monto:"), not the first, so a bundle doesn't
       // pick up an earlier transaction's account instead of this one's.
       const destMatches = [...backwardBlock.matchAll(/Producto destino:\s*\*?[X\d]*?(\d{4})\D*?(?=\n|Descripci|Monto|$)/gi)];
       const destM = destMatches.length > 0 ? destMatches[destMatches.length - 1] : null;
-      merchant = destM ? `BHD Transfer (to account ...${destM[1]})` : GARBLED_PLACEHOLDER;
+      merchant = destM ? `BHD Transfer (to account ...${destM[1]})` : merchant || GARBLED_PLACEHOLDER;
     }
     const confM = forwardBlock.match(/N[úu]mero de confirmaci[óo]n:\s*([A-Za-z0-9\-]{4,40})/i); // v1.1.23
     results.push({
@@ -3680,7 +3712,8 @@ function extractBHDTransferTransactions(text) {
       amount: matches[i].amount,
       currency: matches[i].currency,
       context: text.substring(Math.max(0, matches[i].index - 100), Math.min(text.length, matches[i].end + 100)).replace(/\s+/g, ' ').trim(),
-      ref: confM ? confM[1] : ''
+      ref: confM ? confM[1] : '',
+      own: own
     });
   }
   return results;
@@ -3721,10 +3754,14 @@ function extractPOPULARTransactions(text) {
   const matchAll = re => { const out = []; let m; re.lastIndex = 0; while ((m = re.exec(text)) !== null) out.push(m); return out; };
   let rows = matchAll(POPULAR_ROW_BY_STATUS_RE);
   if (!rows.length) rows = matchAll(POPULAR_ROW_ONE_LINE_RE);
-  return rows.map(m => ({
-    declined: /RECHAZ|DECLIN|DENEG/i.test(m[3]), // v1.1.19: flagged, not dropped (M1)
-    merchant: m[2].replace(/\s+/g, ' ').trim().substring(0, 50), amount: parseFloat(m[1].replace(/,/g, '')),
-    currency: detectCurrencyFromMatch(m[0]), context: m[0].replace(/\s+/g, ' ').trim() }));
+  return rows.map(m => {
+    const shop = m[2].replace(/\s+/g, ' ').trim();
+    const status = STATUS_WORD_MERCHANT.test(shop) ? shop : m[3];   // v1.1.186: a Código Cash has no shop, its status comes there
+    if (UNSETTLED_STATUS_RE.test(status)) return unsettledPurchase('POPULAR', status);
+    return { declined: DECLINED_STATUS_RE.test(status), // v1.1.19: flagged, not dropped (M1)
+      merchant: shop.substring(0, 50), amount: parseFloat(m[1].replace(/,/g, '')),
+      currency: detectCurrencyFromMatch(m[0]), context: m[0].replace(/\s+/g, ' ').trim() };
+  });
 }
 
 /**
@@ -4781,9 +4818,9 @@ function bankStatementFor(bankPattern, subject, message) {
  * BDI's transfers received went to Unrecognized. An asterisk that touches a space or the edge of the text is a marker
  * and goes; one inside a word stays (UBER*EATS, PedidosYa*Market, a masked 53****1234).
  */
-function flatText(text) {
-  return String(text || '').replace(/\s+/g, ' ').replace(/(^|\s)\*+/g, '$1').replace(/\*+(?=\s|$)/g, '').replace(/\s+/g, ' ').trim();
-}
+function flatText(text) { return withoutBold(text).replace(/\s+/g, ' ').trim(); }
+/** v1.1.186: the text without those marks, its lines kept. */
+function withoutBold(text) { return String(text || '').replace(/(^|\s)\*+/g, '$1').replace(/\*+(?=\s|$)/g, ''); }
 function moneyNumber(s) { return parseFloat(String(s).replace(/,/g, '')); }
 
 function moneyCurrency(token, fallback) {
@@ -6319,6 +6356,8 @@ function computeRecategorization(row, rawCustomRules, investmentKeywords) {
     const auto = autoTransferCategory(description, investmentKeywords);
     if (auto === INVESTMENT_CATEGORY || (auto && !category)) category = auto;
   }
+  // v1.1.186: BHD's transfers between your own products saved before they were recognized (no "(own account)" in them)
+  if (type === 'Transfer' && !category && BHD_OWN_TRANSFER_RE.test(subject)) category = EXCLUDE_CATEGORY;
   // v1.1.23: paying the card is never spending — explicit "Exclude"
   if (type === 'Card Payment') category = EXCLUDE_CATEGORY;
   // v1.1.51: your own money. v1.1.66: sent, too — a transfer to your own account was Exclude when read (v1.1.63) and
@@ -7422,8 +7461,10 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
   sheet.getRange('D3').setFormula('=DATE($E$3,$C$3,1)');
   // v1.1.116: spending so far — what the TOTAL counts: no payment, cashback, Exclude, investment or split row; money
   // received only when it has a category (it lowers that category)
-  const soFar = (from, to) => `(${fxSum(`${spend},Transactions!$L:$L,"<>Incoming",${notCats},Transactions!$A:$A,">="&${from},Transactions!$A:$A,"<"&${to}`)})+` +
-    `(${fxSum(`Transactions!$L:$L,"Incoming",Transactions!$F:$F,"<>",${notCats},Transactions!$A:$A,">="&${from},Transactions!$A:$A,"<"&${to}`)})`;
+  // v1.1.186: "By bank" too — it took off every transfer received, so its banks didn't add up to the TOTAL
+  const spentWhere = crit => `(${fxSum(`${spend},Transactions!$L:$L,"<>Incoming",${notCats},${crit}`)})+` +
+    `(${fxSum(`Transactions!$L:$L,"Incoming",Transactions!$F:$F,"<>",${notCats},${crit}`)})`;
+  const soFar = (from, to) => spentWhere(`Transactions!$A:$A,">="&${from},Transactions!$A:$A,"<"&${to}`);
   sheet.getRange('F3').setFormula('=' + soFar(PERIOD, `(${PERIOD}+DAY(TODAY()))`));
   // the same days of the month before — never past its end (on Oct 31, September's 30 days, not into October)
   sheet.getRange('G3').setFormula('=' + soFar(`EDATE(${PERIOD},-1)`, `(EDATE(${PERIOD},-1)+MIN(DAY(TODAY()),DAY(EOMONTH(EDATE(${PERIOD},-1),0))))`));
@@ -7643,7 +7684,7 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
     banks.forEach((bank, i) => {
       const r = R.bankFirst + i;
       sheet.getRange(r, 17).setValue(bank);
-      sheet.getRange(r, 18).setFormula('=' + fxSum(`Transactions!$B:$B,"${bank}",${spend},${notCats},${periodCrit}`));   // v1.1.70; v1.1.80
+      sheet.getRange(r, 18).setFormula('=' + spentWhere(`Transactions!$B:$B,"${bank}",${periodCrit}`));   // v1.1.70; v1.1.80; v1.1.186
       sheet.getRange(r, 8).setFormula(`=INDEX(SORT(${q},2,FALSE),${i + 1},1)`).setFontWeight('bold');
       sheet.getRange(r, 11).setFormula(`=INDEX(SORT(${q},2,FALSE),${i + 1},2)`).setNumberFormat(moneyFmt).setHorizontalAlignment('right');
       sheet.getRange(r, 9).setFormula(bar(`K${r}`, `MAX(MAX($R$${R.bankFirst}:$R$${R.bankLast}),1)`, T.blue));
@@ -8523,6 +8564,8 @@ function summaryMoney(n) {
   return (n < 0 ? '−' : '') + 'RD$' + v;
 }
 function summaryPct(x) { return Math.round(Math.abs(x) * 100) + '%'; }
+/** v1.1.186: a share that can be negative (what is left of the income): "−45%"; summaryPct() gives "45%". */
+function summaryShare(x) { return (Math.round(x * 100) < 0 ? '−' : '') + summaryPct(x); }
 function summaryEscape(t) {
   return String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
@@ -8724,7 +8767,7 @@ function computeDailySummary(values, opts) {
   // v1.1.145: the month's cashback so far (as the monthly email's tile), to act on while the month runs
   s.hasCards = (opts.cards || []).length > 0;
   if (s.hasCards) {
-    const back = missedCashback(rewardRows.filter(r => r.day.slice(0, 7) === dayKey.slice(0, 7)), opts.cards, opts.promotions || []);
+    const back = missedCashback(rewardRows.filter(r => r.day.slice(0, 7) === dayKey.slice(0, 7)), opts.cards, opts.promotions || [], dayKey < rewardsMonth(dayKey).end);
     s.cashbackEarned = back.earned;
     s.cashbackMissed = back.total;
   }
@@ -9773,7 +9816,7 @@ function monthlyRecommendations(m) {
   if (m.missed.total >= 50) {
     const top = m.missedList[0];
     out.push({ tone: 'info', text: 'About ' + summaryMoney(m.missed.total) + ' more cashback with the best of your cards in each purchase — ' +
-      'the biggest: ' + top.label + ' (' + summaryMoney(top.spent) + ' on ' + top.paidWith + '), ' + summaryMoney(top.cashback) + ' more with your ' + top.best + '.' });
+      'the biggest: ' + top.label + ' (' + summaryMoney(top.spent) + ' on ' + top.paidWith + '), ' + summaryMoney(top.cashback) + ' more ' + missedHow(top) + '.' });
   }
   // v1.1.104: a repeating charge that is new or changed price
   const changed = (m.recurring || []).filter(x => x.change || x.isNew);
@@ -9849,7 +9892,7 @@ function buildMonthlySummaryEmail(m, opts) {
   // KPIs + income used
   const tiles = [
     { label: 'Left over', value: m.leftOver !== null ? summaryMoneyShort(m.leftOver) : '—',
-      sub: m.savingsRate !== null ? summaryPct(m.savingsRate) + ' of net income' : 'set income in the wizard',
+      sub: m.savingsRate !== null ? summaryShare(m.savingsRate) + ' of net income' : 'set income in the wizard',
       tone: m.savingsRate === null ? null : m.savingsRate < 0 ? 'bad' : m.savingsRate < 0.1 ? 'warn' : 'good' },
     // v1.1.141: the cashback the cards used earned (was "vs. <month>", already in the chip above)
     { label: 'Cashback', value: m.hasCards ? summaryMoneyShort(m.cashbackEarned) : '—',
@@ -9873,7 +9916,7 @@ function buildMonthlySummaryEmail(m, opts) {
     summaryEscape(summaryMoney(m.fixed)) + ' (' + summaryPct(fixedShare) + ') &nbsp; <span style="color:#7FA6E8">■</span> Variable ' +
     summaryEscape(summaryMoney(m.variable)) + '</div>';
   rows.push(ekSection('The month in numbers', inner));
-  if (m.leftOver !== null) T.push('Left over: ' + summaryMoney(m.leftOver) + ' (' + summaryPct(m.savingsRate) + ' of net income)');
+  if (m.leftOver !== null) T.push('Left over: ' + summaryMoney(m.leftOver) + ' (' + summaryShare(m.savingsRate) + ' of net income)');
   if (m.vsPrev !== null) T.push('vs. ' + prevName + ': ' + summarySignedPct(m.vsPrev));
   if (m.hasCards) T.push('Cashback: ' + summaryMoney(m.cashbackEarned) + (m.missed.total >= 50 ? ' (≈ ' + summaryMoney(m.missed.total) + ' missed)' : ''));
 
@@ -9949,7 +9992,7 @@ function buildMonthlySummaryEmail(m, opts) {
     if (m.missedList.length) {
       bankHtml += '<div style="height:6px;font-size:0">&nbsp;</div>' + ekNotes(m.missedList.slice(0, 3).map(e => ({ tone: 'info',
         text: e.label + ' paid with ' + e.paidWith + ' (' + summaryMoney(e.spent) + '): about ' + summaryMoney(e.cashback) +
-          ' more with your ' + e.best + '.' })));
+          ' more ' + missedHow(e) + '.' })));
     }
     rows.push(ekSection('By bank', bankHtml));
   }
@@ -9961,7 +10004,7 @@ function buildMonthlySummaryEmail(m, opts) {
   rows.push(ekSection(m.month.getFullYear() + ' so far', ekKpis([
     { label: 'Spent', value: summaryMoneyShort(m.ytdTotal), sub: summaryCount(m.ytdMonths, 'month') },
     { label: 'Per month', value: summaryMoneyShort(m.ytdAverage), sub: 'average' },
-    { label: 'Kept', value: m.ytdSavingsRate !== null ? summaryPct(m.ytdSavingsRate) : '—', sub: 'of net income',
+    { label: 'Kept', value: m.ytdSavingsRate !== null ? summaryShare(m.ytdSavingsRate) : '—', sub: 'of net income',
       tone: m.ytdSavingsRate === null ? null : m.ytdSavingsRate < 0 ? 'bad' : m.ytdSavingsRate < 0.1 ? 'warn' : 'good' }
   ])));
   T.push('', m.month.getFullYear() + ' so far: ' + summaryMoney(m.ytdTotal) + ' in ' + summaryCount(m.ytdMonths, 'month'));
@@ -13421,6 +13464,7 @@ function pdfParseValue(t, pos) {
   }
   if (c === '<') {
     const e = t.indexOf('>', pos);
+    if (e < 0) throw new Error('PDF: a string without its end');   // v1.1.186: it began again from the top, forever
     let h = t.slice(pos + 1, e).replace(/\s+/g, ''); if (h.length % 2) h += '0';
     let s = ''; for (let i = 0; i < h.length; i += 2) s += String.fromCharCode(parseInt(h.substr(i, 2), 16));
     return { v: { s: s, hex: true }, pos: e + 1 };
@@ -13481,7 +13525,13 @@ function pdfObjects(bytes, password) {
       let len = parsed.v.Length;
       if (len && len.ref !== undefined) len = null;   // indirect: found after all objects are read
       o.streamStart = start; o.streamLen = typeof len === 'number' ? len : null;
-      re.lastIndex = typeof len === 'number' ? start + len : text.indexOf('endstream', start);
+      // v1.1.186: a file cut in the middle of a stream. With the length in another object, the search went back to the top
+      // and never ended: every run died at the 6 minutes, with nothing saved, until that email was removed
+      const end = typeof len === 'number' ? start + len : text.indexOf('endstream', start);
+      if (end < start || end > text.length) {
+        throw new Error('the PDF is cut short (' + bytes.length + ' bytes) — once the bank sends it whole, set this row\'s Status to Ignore');
+      }
+      re.lastIndex = end;
     }
     objs[m[1]] = o;
   }
@@ -15373,6 +15423,19 @@ function bestCardRule(card, item) {
   return rules.sort((a, b) => (b.merchants ? 1 : 0) - (a.merchants ? 1 : 0) || b.rate - a.rate)[0] || null;
 }
 
+/**
+ * v1.1.186: what the purchases under a rule add up to on one bank's card, refunds taken off — what its minimum and its cap
+ * count. One definition for the month's progress, the daily tips and the cashback (each had its own, and the last one
+ * summed every bank's). Without `bank`: on any card. Pure.
+ */
+function ruleSpending(rows, rule, bank) {
+  return rows.filter(r => r.type === 'Transaction' && (!bank || r.bank === bank) && ruleCovers(rule, r)).reduce((s, r) => s + r.amount, 0);
+}
+/** A rule's kind of spending in the middle of a sentence: "restaurants". */
+function ruleKindText(rule) {
+  return rule.label === 'Everything else' ? 'purchases like this' : rule.label.charAt(0).toLowerCase() + rule.label.slice(1);
+}
+
 const rewardsDayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const rewardsDaysIn = (y, m) => new Date(y, m + 1, 0).getDate();   // m: 0-11
 
@@ -15396,9 +15459,9 @@ function cycleProgress(rows, cards, dayKey) {
   (cards || []).forEach(c => { perBank[c.bank] = (perBank[c.bank] || 0) + 1; });
   (cards || []).filter(c => perBank[c.bank] === 1).forEach(card => {
     const cycle = rewardsMonth(dayKey);
-    const mine = rows.filter(r => r.type === 'Transaction' && r.amount > 0 && r.bank === card.bank && r.day >= cycle.start && r.day <= dayKey);
+    const month = rows.filter(r => r.day >= cycle.start && r.day <= dayKey);
     cardRules(card).filter(r => r.min || r.cap).forEach(rule => {
-      const spent = mine.filter(r => ruleCovers(rule, r)).reduce((s, r) => s + r.amount, 0);
+      const spent = ruleSpending(month, rule, card.bank);
       if (!(spent > 0)) return;
       const name = card.bank + (card.name ? ' ' + card.name : '') + ' · ' + rule.label;
       const until = promoShortDay(cycle.end);
@@ -15428,13 +15491,10 @@ function cycleProgress(rows, cards, dayKey) {
  */
 const DAILY_TIP_MIN_BACK = 10;   // RD$: less than this back is not worth a tip
 function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
-  const bought = monthRows.filter(r => r.type === 'Transaction' && r.amount > 0);
-  // v1.1.136: a minimum counts that card's purchases (as "Card rewards this month" does) — it summed every bank's
-  const spentUnder = (rule, bank) => bought.filter(r => r.bank === bank && ruleCovers(rule, r)).reduce((s, r) => s + r.amount, 0);
   const ruleOf = (card, item) => {
     const rule = bestCardRule(card, item);
     if (!rule) return null;
-    const spent = rule.min ? spentUnder(rule, card.bank) : 0;
+    const spent = rule.min ? ruleSpending(monthRows, rule, card.bank) : 0;   // v1.1.136: that card's purchases, not every bank's
     return { rule: rule, card: card, reached: !rule.min || spent >= rule.min, spent: spent };
   };
   const promos = dayKey ? activePromotions(promotions, dayKey, cards) : [];
@@ -15460,8 +15520,7 @@ function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
     if (!best || it.amount * best.rule.rate < DAILY_TIP_MIN_BACK) return;
     seen[it.merchant] = true;
     const name = best.card.bank + (best.card.name ? ' ' + best.card.name : '');
-    const kind = best.rule.label === 'Everything else' ? 'purchases like this' : best.rule.label.charAt(0).toLowerCase() + best.rule.label.slice(1);
-    const head = it.merchant + ' (' + summaryMoney(it.amount) + ' on ' + it.bank + '): ' + kind + ' earn ' + summaryPct(best.rule.rate) +
+    const head = it.merchant + ' (' + summaryMoney(it.amount) + ' on ' + it.bank + '): ' + ruleKindText(best.rule) + ' earn ' + summaryPct(best.rule.rate) +
       ' with your ' + name + ' card';
     tips.push({ text: best.reached ? head + ' — about ' + summaryMoney(it.amount * best.rule.rate) + ' back.'
       : head + ' once the month reaches ' + (best.rule.minText || summaryMoney(best.rule.min)) + ' there (' + summaryMoney(best.spent) + ' so far).' });
@@ -15519,47 +15578,61 @@ function dueNotices(cards, dues, payments, todayKey) {
 }
 
 /**
- * Monthly: the cashback a month left on the table → { total, list: [{label, paidWith, best, spent, cashback}] }, the
+ * Monthly: the cashback a month left on the table → { total, list: [{label, paidWith, best, short, spent, cashback}] }, the
  * biggest first. For each purchase, the best of your cards that day — its program, or a promotion of the day for it
  * (a minimum per purchase must be reached) — against what the card used pays. A program's minimum per month counts as
  * reached when the month's spending under that rule (on any card) reaches it; caps are left out. Pure.
  * v1.1.141: also `earned`, what the cards used earned by the same rules (each program rule's and promotion's cap applied).
+ * v1.1.186: what was EARNED needs the minimum reached on that card alone: RD$3,000 in restaurants on LAFISE and 3,000 on BHD
+ * said 450, and it was BHD's 150. Then the best can be the card used itself, short of its minimum (`short`: what it had to
+ * reach). With `running` (the daily, before the month ends) that can still be earned: not missed yet. A refund takes off
+ * what its purchase earned.
  */
-function missedCashback(rows, cards, promotions) {
-  const spentUnder = {};
-  rows.forEach(r => (cards || []).forEach(c => cardRules(c).forEach(rule => {
-    if (rule.min && ruleCovers(rule, r)) spentUnder[c.bank + '|' + rule.label] = (spentUnder[c.bank + '|' + rule.label] || 0) + r.amount;
-  })));
-  const pays = (card, item) => {
-    const rule = bestCardRule(card, item);
-    return rule && (!rule.min || (spentUnder[card.bank + '|' + rule.label] || 0) >= rule.min) ? rule.rate : 0;
+function missedCashback(rows, cards, promotions, running) {
+  const sums = {};
+  const reached = (card, rule, onAnyCard) => {
+    if (!rule.min) return true;
+    const key = [onAnyCard ? '*' : card.bank, card.bank, card.product || card.name, rule.label].join('|');
+    if (!(key in sums)) sums[key] = ruleSpending(rows, rule, onAnyCard ? '' : card.bank);
+    return sums[key] >= rule.min;
   };
   const out = { total: 0, list: [], earned: 0 };
   const earnedBy = {}, capOf = {};   // v1.1.141: what the cards used earned, per program rule or promotion (its cap applies)
-  rows.filter(r => r.type === 'Transaction' && r.amount > 0).forEach(r => {
-    const promos = activePromotions(promotions || [], r.day, cards).filter(p => promoCovers(p, r) && !(p.minPer === 'purchase' && r.amount < p.min));
+  rows.filter(r => r.type === 'Transaction').forEach(r => {
+    const promos = activePromotions(promotions || [], r.day, cards).filter(p => promoCovers(p, r) && !(p.minPer === 'purchase' && Math.abs(r.amount) < p.min));
     const own = promos.filter(p => p.bank === r.bank).sort((a, b) => b.rate - a.rate)[0];
-    const program = (cards || []).filter(c => c.bank === r.bank).map(c => ({ c: c, rate: pays(c, r) })).sort((a, b) => b.rate - a.rate)[0];
-    const used = Math.max(0, own ? own.rate : 0, program ? program.rate : 0);
+    const mine = (cards || []).filter(c => c.bank === r.bank).map(c => ({ c: c, rule: bestCardRule(c, r) })).filter(x => x.rule)
+      .sort((a, b) => b.rule.rate - a.rule.rate);
+    const program = mine.find(x => reached(x.c, x.rule));
+    const used = Math.max(0, own ? own.rate : 0, program ? program.rule.rate : 0);
     if (used > 0) {
       const promoWins = own && own.rate >= used;
-      const rule = promoWins ? null : bestCardRule(program.c, r);
+      const rule = promoWins ? null : program.rule;
       const key = promoWins ? 'P|' + (own.id || own.row) + '|' + own.bank : 'R|' + r.bank + '|' + rule.label;
       earnedBy[key] = (earnedBy[key] || 0) + r.amount * used;
       capOf[key] = promoWins ? own.cap : rule.cap;
     }
+    if (!(r.amount > 0)) return;
+    const floor = running && mine.length ? Math.max(used, mine[0].rule.rate) : used;
     let best = null;
-    (cards || []).forEach(c => { const rate = pays(c, r); if (rate > used && (!best || rate > best.rate)) best = { rate: rate, name: c.bank + (c.name ? ' ' + c.name : '') }; });
-    promos.forEach(p => { if (p.rate > used && (!best || p.rate > best.rate)) best = { rate: p.rate, name: p.bank + (p.cardOf && p.cardOf.name ? ' ' + p.cardOf.name : '') + ' (promotion)' }; });
+    const offer = (rate, name, short) => { if (rate > floor && (!best || rate > best.rate)) best = { rate: rate, name: name, short: short || '' }; };
+    (cards || []).forEach(c => {
+      const rule = bestCardRule(c, r);
+      if (rule && reached(c, rule, true)) offer(rule.rate, c.bank + (c.name ? ' ' + c.name : ''),
+        c.bank === r.bank && rule.min ? (rule.minText || summaryMoney(rule.min)) + ' in ' + ruleKindText(rule) : '');
+    });
+    promos.forEach(p => offer(p.rate, p.bank + (p.cardOf && p.cardOf.name ? ' ' + p.cardOf.name : '') + ' (promotion)'));
     if (!best) return;
-    const lost = r.amount * (best.rate - used);
+    const lost = r.amount * (best.rate - floor);
     out.total += lost;
-    out.list.push({ label: r.merchant, paidWith: r.bank, best: best.name, spent: r.amount, cashback: lost });
+    out.list.push({ label: r.merchant, paidWith: r.bank, best: best.name, short: best.short, spent: r.amount, cashback: lost });
   });
   out.list.sort((a, b) => b.cashback - a.cashback);
-  out.earned = Object.keys(earnedBy).reduce((a, k) => a + (capOf[k] > 0 ? Math.min(earnedBy[k], capOf[k]) : earnedBy[k]), 0);
+  out.earned = Object.keys(earnedBy).reduce((a, k) => a + Math.max(0, capOf[k] > 0 ? Math.min(earnedBy[k], capOf[k]) : earnedBy[k]), 0);
   return out;
 }
+/** v1.1.186: what would have earned it: "with your BHD Visa Mi País", or the card used, had it reached its minimum. */
+function missedHow(e) { return e.short ? 'had your ' + e.best + ' reached ' + e.short : 'with your ' + e.best; }
 
 /**
  * Monthly: charges that repeat every month — one a month from the same merchant, at a similar amount (±15%), in this
@@ -15897,7 +15970,7 @@ function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey,
 function cardMonthEarned(card, cards, rows, promotions, todayKey, usdRate) {
   if ((cards || []).filter(c => c.bank === card.bank).length > 1) return '';   // which card was used isn't saved
   const month = todayKey.slice(0, 7);
-  const mine = (rows || []).filter(r => r.bank === card.bank && r.type === 'Transaction' && r.amount > 0 && !isCashWithdrawal(r) && r.day.slice(0, 7) === month && r.day <= todayKey);
+  const mine = (rows || []).filter(r => r.bank === card.bank && r.type === 'Transaction' && !isCashWithdrawal(r) && r.day.slice(0, 7) === month && r.day <= todayKey);
   if (!mine.length) return '';
   const program = card.product ? CARD_PROGRAMS[card.product] : null;
   if (program && program.milesPerUsd) {

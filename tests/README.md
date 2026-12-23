@@ -4,11 +4,12 @@
 node --test tests/*.test.js          # Node 18+; no dependencies
 npm test                             # same thing, via package.json
 GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of the .gs files
+GS_NOW=2027-01-02 node --test tests/*.test.js     # as if today were another day (v1.1.186)
 ```
 
 | File | Covers |
 |---|---|
-| `harness.js` | Loads the four `.gs` files into ONE shared scope (like Apps Script) with small stubs for `Logger`, `Session`, `Utilities`. |
+| `harness.js` | Loads the `.gs` files into ONE shared scope (like Apps Script) with small stubs for `Logger`, `Session`, `Utilities`. |
 | `dashboard_eval.js` | A small evaluator for the formulas the Dashboard writes (SUMIFS, DATE, INDEX, IF, IFERROR with real errors, TODAY with a date given by the test…), run over Transactions: checks the arithmetic, not only the text (v1.1.62; shared since v1.1.95). |
 | `sheets_mock.js` | Strict mock of `SpreadsheetApp`, `GmailApp`, `LockService`: unknown API methods throw, writes outside the sheet's size throw, `getUi()` throws (as in a trigger). |
 | `categorizer.test.js` | Keyword engine, categories, Custom Rules sanitizing, custom-only categories. |
@@ -101,6 +102,7 @@ GS_ROOT=/other/copy node --test tests/*.test.js   # run against another copy of 
 | `v282.test.js` | v1.1.182: a bank statement not read (no PDF, a PDF not read or that does not add up) is named in the log with its reason; one read cleanly logs nothing. |
 | `v283.test.js` | v1.1.183: Couriers & shipping — public courier names, bank charges ("CARGO POR…") left out, LAFISE Clásica's 10% (also by hand), the BDI promotion, not a recurring charge. |
 | `v284.test.js` | v1.1.184: BDI refunds (DEVOLUCION) — a negative purchase at its merchant, never a cashback; an unknown status goes to Unrecognized; a refunded ride is left out of the Uber receipts. |
+| `v286.test.js` | v1.1.186, from a full regression: BHD between own products, By bank = TOTAL, cashback by each card's own minimum and refunds, negative shares in the monthly email, PDFs cut short, shops with advertising names, reversed / voided / pending purchases, the tests' clock. |
 | `v285.test.js` | v1.1.185: a crypto's Day is against its last daily close (00:00 UTC), as TradingView — not 12:00 AM here, today's candle or an older one; from the daily candles, with no hourly request |
 | `v280.test.js` | v1.1.180: BDI account statements sent by hand: ASCII85, two PDFs in one email, the last day as the cut, replies without PDFs, no row twice. |
 | `v279.test.js` | v1.1.179: the menu's Dashboard puts the year on "Current year" (and the month, coming from another year); other rebuilds keep both. |

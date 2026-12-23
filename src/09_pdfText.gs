@@ -145,6 +145,7 @@ function pdfParseValue(t, pos) {
   }
   if (c === '<') {
     const e = t.indexOf('>', pos);
+    if (e < 0) throw new Error('PDF: a string without its end');   // v1.1.186: it began again from the top, forever
     let h = t.slice(pos + 1, e).replace(/\s+/g, ''); if (h.length % 2) h += '0';
     let s = ''; for (let i = 0; i < h.length; i += 2) s += String.fromCharCode(parseInt(h.substr(i, 2), 16));
     return { v: { s: s, hex: true }, pos: e + 1 };
@@ -205,7 +206,13 @@ function pdfObjects(bytes, password) {
       let len = parsed.v.Length;
       if (len && len.ref !== undefined) len = null;   // indirect: found after all objects are read
       o.streamStart = start; o.streamLen = typeof len === 'number' ? len : null;
-      re.lastIndex = typeof len === 'number' ? start + len : text.indexOf('endstream', start);
+      // v1.1.186: a file cut in the middle of a stream. With the length in another object, the search went back to the top
+      // and never ended: every run died at the 6 minutes, with nothing saved, until that email was removed
+      const end = typeof len === 'number' ? start + len : text.indexOf('endstream', start);
+      if (end < start || end > text.length) {
+        throw new Error('the PDF is cut short (' + bytes.length + ' bytes) — once the bank sends it whole, set this row\'s Status to Ignore');
+      }
+      re.lastIndex = end;
     }
     objs[m[1]] = o;
   }

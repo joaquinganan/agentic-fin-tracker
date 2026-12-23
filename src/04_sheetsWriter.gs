@@ -988,6 +988,8 @@ function computeRecategorization(row, rawCustomRules, investmentKeywords) {
     const auto = autoTransferCategory(description, investmentKeywords);
     if (auto === INVESTMENT_CATEGORY || (auto && !category)) category = auto;
   }
+  // v1.1.186: BHD's transfers between your own products saved before they were recognized (no "(own account)" in them)
+  if (type === 'Transfer' && !category && BHD_OWN_TRANSFER_RE.test(subject)) category = EXCLUDE_CATEGORY;
   // v1.1.23: paying the card is never spending — explicit "Exclude"
   if (type === 'Card Payment') category = EXCLUDE_CATEGORY;
   // v1.1.51: your own money. v1.1.66: sent, too — a transfer to your own account was Exclude when read (v1.1.63) and
@@ -2091,8 +2093,10 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
   sheet.getRange('D3').setFormula('=DATE($E$3,$C$3,1)');
   // v1.1.116: spending so far — what the TOTAL counts: no payment, cashback, Exclude, investment or split row; money
   // received only when it has a category (it lowers that category)
-  const soFar = (from, to) => `(${fxSum(`${spend},Transactions!$L:$L,"<>Incoming",${notCats},Transactions!$A:$A,">="&${from},Transactions!$A:$A,"<"&${to}`)})+` +
-    `(${fxSum(`Transactions!$L:$L,"Incoming",Transactions!$F:$F,"<>",${notCats},Transactions!$A:$A,">="&${from},Transactions!$A:$A,"<"&${to}`)})`;
+  // v1.1.186: "By bank" too — it took off every transfer received, so its banks didn't add up to the TOTAL
+  const spentWhere = crit => `(${fxSum(`${spend},Transactions!$L:$L,"<>Incoming",${notCats},${crit}`)})+` +
+    `(${fxSum(`Transactions!$L:$L,"Incoming",Transactions!$F:$F,"<>",${notCats},${crit}`)})`;
+  const soFar = (from, to) => spentWhere(`Transactions!$A:$A,">="&${from},Transactions!$A:$A,"<"&${to}`);
   sheet.getRange('F3').setFormula('=' + soFar(PERIOD, `(${PERIOD}+DAY(TODAY()))`));
   // the same days of the month before — never past its end (on Oct 31, September's 30 days, not into October)
   sheet.getRange('G3').setFormula('=' + soFar(`EDATE(${PERIOD},-1)`, `(EDATE(${PERIOD},-1)+MIN(DAY(TODAY()),DAY(EOMONTH(EDATE(${PERIOD},-1),0))))`));
@@ -2312,7 +2316,7 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
     banks.forEach((bank, i) => {
       const r = R.bankFirst + i;
       sheet.getRange(r, 17).setValue(bank);
-      sheet.getRange(r, 18).setFormula('=' + fxSum(`Transactions!$B:$B,"${bank}",${spend},${notCats},${periodCrit}`));   // v1.1.70; v1.1.80
+      sheet.getRange(r, 18).setFormula('=' + spentWhere(`Transactions!$B:$B,"${bank}",${periodCrit}`));   // v1.1.70; v1.1.80; v1.1.186
       sheet.getRange(r, 8).setFormula(`=INDEX(SORT(${q},2,FALSE),${i + 1},1)`).setFontWeight('bold');
       sheet.getRange(r, 11).setFormula(`=INDEX(SORT(${q},2,FALSE),${i + 1},2)`).setNumberFormat(moneyFmt).setHorizontalAlignment('right');
       sheet.getRange(r, 9).setFormula(bar(`K${r}`, `MAX(MAX($R$${R.bankFirst}:$R$${R.bankLast}),1)`, T.blue));

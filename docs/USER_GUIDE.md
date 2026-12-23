@@ -331,7 +331,8 @@ HAPI emails a notice for every completed deposit, without the amount: the tracke
 Money you receive lands in **Incoming Transfers**, without a category (highlighted). Give it the category it pays back
 — a roommate's share of the rent → *Rent & housing* — and it is taken off what you spent there, on the Dashboard and in the
 summaries; *Exclude* for money that pays nothing back. When the transfer names its sender (LAFISE does), a Custom Rule
-on that name categorizes it by itself. Transfers from your own account are recognized and excluded.
+on that name categorizes it by itself. Transfers from your own account are recognized and excluded,
+BHD's "entre mis productos" too (v1.1.186).
 
 Banesco doesn't notify most incoming transfers, but its monthly savings statement (a PDF) lists them. Every credit on it
 is taken, with its description as written ("Ach Ibanking" has no sender; "Lbtr <name>", deposits, interest…):
@@ -378,7 +379,7 @@ Dashboard shows them to the end of the month, or of the next one once published.
 
 **Your cards in the summaries** (v1.1.104): the daily email lists **card payments** due within 3 days (the amount from
 BDI's, BANESCO's and BHD's statements; for others, the day in the Setup Wizard), how far each category is from its
-**minimum** of the calendar month (v1.1.128) (LAFISE pays nothing below it) or which **cap** is reached, the **card tips** — a purchase another of your cards pays more for, by its program (v1.1.129) — and on Mondays the week's promotions. When a statement brings cashback, the next daily email says so in **Cashback credited** (v1.1.149); the "Cashback (est.)" tile is an estimate from your purchases, not what the bank paid. The monthly
+**minimum** of the calendar month (v1.1.128) (LAFISE pays nothing below it) or which **cap** is reached, the **card tips** — a purchase another of your cards pays more for, by its program (v1.1.129) — and on Mondays the week's promotions. When a statement brings cashback, the next daily email says so in **Cashback credited** (v1.1.149); the "Cashback (est.)" tile is an estimate from your purchases, not what the bank paid: each card's minimum counts only what was paid with it (v1.1.186). The monthly
 email works out the **cashback left on the table** purchase by purchase and lists **recurring charges**, new ones and
 price rises marked. The Dashboard shows the week's promotions under "Which card for what".
 

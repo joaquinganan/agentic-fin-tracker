@@ -2,6 +2,27 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.186 (Dec 23, 2026) — what a full regression found
+Eight problems the 899 tests didn't cover, found by running the tracker on real emails, cut files, other days and a separate formula engine.
+- **BHD "Transacciones entre mis productos" counted as spending.** Gmail writes the email's bold values as "*…*", so the
+  beneficiary was taken for garbled text, the bank's reference was never read and the row had no category (the test's
+  example had no bold marks). It is your own money: *Exclude*, named by the account it went to. Rows already saved are fixed by the
+  next run; a category set by hand or by a Custom Rule stays.
+- **"By bank" didn't add up to the TOTAL.** It took off every transfer received; only those with a category lower what was spent.
+- **Cashback earned was too high.** A card's monthly minimum was taken as reached with purchases made on other cards: RD$3,000 in
+  restaurants on LAFISE and 3,000 on BHD said RD$450, and it was BHD's 150. The minimum, the progress and the tips now
+  share one sum, with refunds taken off. The monthly email says when a card missed its cashback for not reaching its own minimum;
+  the daily doesn't call missed what the month can still earn.
+- **"Kept 45%" in a year that spent 45% more than it earned.** The sign was lost there and in "Left over": now −45%.
+- **A PDF cut short never ended being read** (BANESCO, BDI): every run would have died at the 6 minutes, saving nothing. It now
+  goes to Unrecognized with the reason and the run goes on.
+- **A purchase at "SUPER OFERTAS" was filtered as an advertisement.** A bank's alert is read whatever the shop is called.
+- **BANESCO and POPULAR purchases reversed, voided or pending were saved as normal ones**, and BANESCO's denied ones too. Denied is
+  now a decline; the others go to Unrecognized until a real email shows what they do to the original purchase.
+- **Five tests were about to fail by themselves**, one from Dec 26. They now have a set day (`load({ now })`), and `GS_NOW=2027-01-02
+  npm test` runs the whole suite as if on another day.
+- Tests: `tests/v286.test.js`; `integration` and `parsing` follow the BHD change on purpose.
+
 ### v1.1.185 (Dec 23, 2026) — crypto's Day as in TradingView
 - **Reported:** Holdings said ETHUSD was up 0.24% where TradingView had it down 2.84%. The price was right; the starting point was
   not the same. Since v1.1.134 a crypto's Day counted from 12:00 AM in Santo Domingo, and the crypto market's day turns at 00:00 UTC,

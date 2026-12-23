@@ -169,7 +169,8 @@ el tracker puede **restarla de lo que gastaste** en esa categoría.
   renta muestra 15,000 en el Dashboard y en los resúmenes. Usa **Exclude** para dinero que no devuelve ningún gasto.
 - Si la transferencia trae el nombre de quien envía (LAFISE lo trae), una regla en **Custom Rules** con ese nombre y la
   categoría lo hace sola desde entonces.
-- Lo que te transfieres **desde tu propia cuenta** se reconoce y queda en *Exclude*.
+- Lo que te transfieres **desde tu propia cuenta** se reconoce y queda en *Exclude*. Las transferencias de BHD «entre mis productos»
+  también (v1.1.186).
 - La categoría que escribes en Incoming Transfers (o en Bank Transfers) se aplica **al instante**: el Dashboard cambia
   sin esperar a la siguiente actualización. Recuerda que cada transferencia cuenta en el mes de su fecha: lo que llegó
   en agosto se resta de agosto.
@@ -231,7 +232,7 @@ muestra hasta fin de mes, o hasta el mes siguiente si ya está publicado.
 el monto del estado de cuenta de BDI, Banesco y BHD; de los demás, el día del Setup Wizard), cuánto te falta para el
 **mínimo** de cada categoría en el mes calendario (LAFISE no paga nada por debajo) o qué **tope** ya alcanzaste, los **consejos de tarjeta** (una compra que otra de tus tarjetas paga mejor según su programa, v1.1.129) y los lunes las
 promociones de la semana. Las **tasas de cambio** del Dashboard siguen a Google mientras no edites una; si la editas,
-quedan tuyas (borra la fecha de "rates edited" para que vuelvan a seguir a Google). Cuando un estado de cuenta trae cashback abonado, el diario siguiente lo dice en **Cashback credited** (desde v1.1.149); el cuadro "Cashback (est.)" es una estimación según tus compras, no lo que pagó el banco. El mensual calcula el **cashback que dejaste de ganar** compra por compra y lista los **cobros
+quedan tuyas (borra la fecha de "rates edited" para que vuelvan a seguir a Google). Cuando un estado de cuenta trae cashback abonado, el diario siguiente lo dice en **Cashback credited** (desde v1.1.149); el cuadro "Cashback (est.)" es una estimación según tus compras, no lo que pagó el banco: el mínimo de cada tarjeta cuenta solo lo pagado con ella (v1.1.186). El mensual calcula el **cashback que dejaste de ganar** compra por compra y lista los **cobros
 recurrentes**, con los nuevos y los que subieron de precio. El Dashboard muestra las promociones de la semana debajo de
 "Which card for what".
 
@@ -375,7 +376,7 @@ Tus datos, configuración y corridas programadas no se tocan.
 | **Una fila en rojo en el Investment Ledger** | Le falta la fecha y no se está contando. Escríbela en la columna A. |
 | **Un saldo o una cifra no cuadra** | Abre **📘 Start here** y revisa sus advertencias. |
 | **Una línea o un color raro en la hoja** | Recarga la pestaña del navegador primero. Si desaparece, era solo el dibujo de la pantalla: tus datos están bien. |
-| **"Statement not read" en Unrecognized** | El PDF necesita tu cédula (Setup Wizard › PDF Statements), o no cuadró con sus propios totales: en ese caso no se guardó nada de él. |
+| **"Statement not read" en Unrecognized** | El PDF necesita tu cédula (Setup Wizard › PDF Statements), llegó cortado (v1.1.186) o no cuadró con sus propios totales: en ese caso no se guardó nada de él. |
 
 El menú está en grupos (v1.1.161): correos y movimientos; hojas; inversiones; resúmenes; configuración; y, aparte, Reset
 System. Otras opciones:

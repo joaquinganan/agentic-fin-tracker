@@ -126,6 +126,19 @@ function bestCardRule(card, item) {
   return rules.sort((a, b) => (b.merchants ? 1 : 0) - (a.merchants ? 1 : 0) || b.rate - a.rate)[0] || null;
 }
 
+/**
+ * v1.1.186: what the purchases under a rule add up to on one bank's card, refunds taken off — what its minimum and its cap
+ * count. One definition for the month's progress, the daily tips and the cashback (each had its own, and the last one
+ * summed every bank's). Without `bank`: on any card. Pure.
+ */
+function ruleSpending(rows, rule, bank) {
+  return rows.filter(r => r.type === 'Transaction' && (!bank || r.bank === bank) && ruleCovers(rule, r)).reduce((s, r) => s + r.amount, 0);
+}
+/** A rule's kind of spending in the middle of a sentence: "restaurants". */
+function ruleKindText(rule) {
+  return rule.label === 'Everything else' ? 'purchases like this' : rule.label.charAt(0).toLowerCase() + rule.label.slice(1);
+}
+
 const rewardsDayKey = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const rewardsDaysIn = (y, m) => new Date(y, m + 1, 0).getDate();   // m: 0-11
 
@@ -149,9 +162,9 @@ function cycleProgress(rows, cards, dayKey) {
   (cards || []).forEach(c => { perBank[c.bank] = (perBank[c.bank] || 0) + 1; });
   (cards || []).filter(c => perBank[c.bank] === 1).forEach(card => {
     const cycle = rewardsMonth(dayKey);
-    const mine = rows.filter(r => r.type === 'Transaction' && r.amount > 0 && r.bank === card.bank && r.day >= cycle.start && r.day <= dayKey);
+    const month = rows.filter(r => r.day >= cycle.start && r.day <= dayKey);
     cardRules(card).filter(r => r.min || r.cap).forEach(rule => {
-      const spent = mine.filter(r => ruleCovers(rule, r)).reduce((s, r) => s + r.amount, 0);
+      const spent = ruleSpending(month, rule, card.bank);
       if (!(spent > 0)) return;
       const name = card.bank + (card.name ? ' ' + card.name : '') + ' · ' + rule.label;
       const until = promoShortDay(cycle.end);
@@ -181,13 +194,10 @@ function cycleProgress(rows, cards, dayKey) {
  */
 const DAILY_TIP_MIN_BACK = 10;   // RD$: less than this back is not worth a tip
 function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
-  const bought = monthRows.filter(r => r.type === 'Transaction' && r.amount > 0);
-  // v1.1.136: a minimum counts that card's purchases (as "Card rewards this month" does) — it summed every bank's
-  const spentUnder = (rule, bank) => bought.filter(r => r.bank === bank && ruleCovers(rule, r)).reduce((s, r) => s + r.amount, 0);
   const ruleOf = (card, item) => {
     const rule = bestCardRule(card, item);
     if (!rule) return null;
-    const spent = rule.min ? spentUnder(rule, card.bank) : 0;
+    const spent = rule.min ? ruleSpending(monthRows, rule, card.bank) : 0;   // v1.1.136: that card's purchases, not every bank's
     return { rule: rule, card: card, reached: !rule.min || spent >= rule.min, spent: spent };
   };
   const promos = dayKey ? activePromotions(promotions, dayKey, cards) : [];
@@ -213,8 +223,7 @@ function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
     if (!best || it.amount * best.rule.rate < DAILY_TIP_MIN_BACK) return;
     seen[it.merchant] = true;
     const name = best.card.bank + (best.card.name ? ' ' + best.card.name : '');
-    const kind = best.rule.label === 'Everything else' ? 'purchases like this' : best.rule.label.charAt(0).toLowerCase() + best.rule.label.slice(1);
-    const head = it.merchant + ' (' + summaryMoney(it.amount) + ' on ' + it.bank + '): ' + kind + ' earn ' + summaryPct(best.rule.rate) +
+    const head = it.merchant + ' (' + summaryMoney(it.amount) + ' on ' + it.bank + '): ' + ruleKindText(best.rule) + ' earn ' + summaryPct(best.rule.rate) +
       ' with your ' + name + ' card';
     tips.push({ text: best.reached ? head + ' — about ' + summaryMoney(it.amount * best.rule.rate) + ' back.'
       : head + ' once the month reaches ' + (best.rule.minText || summaryMoney(best.rule.min)) + ' there (' + summaryMoney(best.spent) + ' so far).' });
@@ -272,47 +281,61 @@ function dueNotices(cards, dues, payments, todayKey) {
 }
 
 /**
- * Monthly: the cashback a month left on the table → { total, list: [{label, paidWith, best, spent, cashback}] }, the
+ * Monthly: the cashback a month left on the table → { total, list: [{label, paidWith, best, short, spent, cashback}] }, the
  * biggest first. For each purchase, the best of your cards that day — its program, or a promotion of the day for it
  * (a minimum per purchase must be reached) — against what the card used pays. A program's minimum per month counts as
  * reached when the month's spending under that rule (on any card) reaches it; caps are left out. Pure.
  * v1.1.141: also `earned`, what the cards used earned by the same rules (each program rule's and promotion's cap applied).
+ * v1.1.186: what was EARNED needs the minimum reached on that card alone: RD$3,000 in restaurants on LAFISE and 3,000 on BHD
+ * said 450, and it was BHD's 150. Then the best can be the card used itself, short of its minimum (`short`: what it had to
+ * reach). With `running` (the daily, before the month ends) that can still be earned: not missed yet. A refund takes off
+ * what its purchase earned.
  */
-function missedCashback(rows, cards, promotions) {
-  const spentUnder = {};
-  rows.forEach(r => (cards || []).forEach(c => cardRules(c).forEach(rule => {
-    if (rule.min && ruleCovers(rule, r)) spentUnder[c.bank + '|' + rule.label] = (spentUnder[c.bank + '|' + rule.label] || 0) + r.amount;
-  })));
-  const pays = (card, item) => {
-    const rule = bestCardRule(card, item);
-    return rule && (!rule.min || (spentUnder[card.bank + '|' + rule.label] || 0) >= rule.min) ? rule.rate : 0;
+function missedCashback(rows, cards, promotions, running) {
+  const sums = {};
+  const reached = (card, rule, onAnyCard) => {
+    if (!rule.min) return true;
+    const key = [onAnyCard ? '*' : card.bank, card.bank, card.product || card.name, rule.label].join('|');
+    if (!(key in sums)) sums[key] = ruleSpending(rows, rule, onAnyCard ? '' : card.bank);
+    return sums[key] >= rule.min;
   };
   const out = { total: 0, list: [], earned: 0 };
   const earnedBy = {}, capOf = {};   // v1.1.141: what the cards used earned, per program rule or promotion (its cap applies)
-  rows.filter(r => r.type === 'Transaction' && r.amount > 0).forEach(r => {
-    const promos = activePromotions(promotions || [], r.day, cards).filter(p => promoCovers(p, r) && !(p.minPer === 'purchase' && r.amount < p.min));
+  rows.filter(r => r.type === 'Transaction').forEach(r => {
+    const promos = activePromotions(promotions || [], r.day, cards).filter(p => promoCovers(p, r) && !(p.minPer === 'purchase' && Math.abs(r.amount) < p.min));
     const own = promos.filter(p => p.bank === r.bank).sort((a, b) => b.rate - a.rate)[0];
-    const program = (cards || []).filter(c => c.bank === r.bank).map(c => ({ c: c, rate: pays(c, r) })).sort((a, b) => b.rate - a.rate)[0];
-    const used = Math.max(0, own ? own.rate : 0, program ? program.rate : 0);
+    const mine = (cards || []).filter(c => c.bank === r.bank).map(c => ({ c: c, rule: bestCardRule(c, r) })).filter(x => x.rule)
+      .sort((a, b) => b.rule.rate - a.rule.rate);
+    const program = mine.find(x => reached(x.c, x.rule));
+    const used = Math.max(0, own ? own.rate : 0, program ? program.rule.rate : 0);
     if (used > 0) {
       const promoWins = own && own.rate >= used;
-      const rule = promoWins ? null : bestCardRule(program.c, r);
+      const rule = promoWins ? null : program.rule;
       const key = promoWins ? 'P|' + (own.id || own.row) + '|' + own.bank : 'R|' + r.bank + '|' + rule.label;
       earnedBy[key] = (earnedBy[key] || 0) + r.amount * used;
       capOf[key] = promoWins ? own.cap : rule.cap;
     }
+    if (!(r.amount > 0)) return;
+    const floor = running && mine.length ? Math.max(used, mine[0].rule.rate) : used;
     let best = null;
-    (cards || []).forEach(c => { const rate = pays(c, r); if (rate > used && (!best || rate > best.rate)) best = { rate: rate, name: c.bank + (c.name ? ' ' + c.name : '') }; });
-    promos.forEach(p => { if (p.rate > used && (!best || p.rate > best.rate)) best = { rate: p.rate, name: p.bank + (p.cardOf && p.cardOf.name ? ' ' + p.cardOf.name : '') + ' (promotion)' }; });
+    const offer = (rate, name, short) => { if (rate > floor && (!best || rate > best.rate)) best = { rate: rate, name: name, short: short || '' }; };
+    (cards || []).forEach(c => {
+      const rule = bestCardRule(c, r);
+      if (rule && reached(c, rule, true)) offer(rule.rate, c.bank + (c.name ? ' ' + c.name : ''),
+        c.bank === r.bank && rule.min ? (rule.minText || summaryMoney(rule.min)) + ' in ' + ruleKindText(rule) : '');
+    });
+    promos.forEach(p => offer(p.rate, p.bank + (p.cardOf && p.cardOf.name ? ' ' + p.cardOf.name : '') + ' (promotion)'));
     if (!best) return;
-    const lost = r.amount * (best.rate - used);
+    const lost = r.amount * (best.rate - floor);
     out.total += lost;
-    out.list.push({ label: r.merchant, paidWith: r.bank, best: best.name, spent: r.amount, cashback: lost });
+    out.list.push({ label: r.merchant, paidWith: r.bank, best: best.name, short: best.short, spent: r.amount, cashback: lost });
   });
   out.list.sort((a, b) => b.cashback - a.cashback);
-  out.earned = Object.keys(earnedBy).reduce((a, k) => a + (capOf[k] > 0 ? Math.min(earnedBy[k], capOf[k]) : earnedBy[k]), 0);
+  out.earned = Object.keys(earnedBy).reduce((a, k) => a + Math.max(0, capOf[k] > 0 ? Math.min(earnedBy[k], capOf[k]) : earnedBy[k]), 0);
   return out;
 }
+/** v1.1.186: what would have earned it: "with your BHD Visa Mi País", or the card used, had it reached its minimum. */
+function missedHow(e) { return e.short ? 'had your ' + e.best + ' reached ' + e.short : 'with your ' + e.best; }
 
 /**
  * Monthly: charges that repeat every month — one a month from the same merchant, at a similar amount (±15%), in this
@@ -650,7 +673,7 @@ function dashboardCardSummary(cards, rows, dues, payments, promotions, todayKey,
 function cardMonthEarned(card, cards, rows, promotions, todayKey, usdRate) {
   if ((cards || []).filter(c => c.bank === card.bank).length > 1) return '';   // which card was used isn't saved
   const month = todayKey.slice(0, 7);
-  const mine = (rows || []).filter(r => r.bank === card.bank && r.type === 'Transaction' && r.amount > 0 && !isCashWithdrawal(r) && r.day.slice(0, 7) === month && r.day <= todayKey);
+  const mine = (rows || []).filter(r => r.bank === card.bank && r.type === 'Transaction' && !isCashWithdrawal(r) && r.day.slice(0, 7) === month && r.day <= todayKey);
   if (!mine.length) return '';
   const program = card.product ? CARD_PROGRAMS[card.product] : null;
   if (program && program.milesPerUsd) {

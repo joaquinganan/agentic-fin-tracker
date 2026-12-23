@@ -100,11 +100,12 @@
     ],
     "expected": [
       {
-        "merchant": "JUAN PEREZ",
+        "merchant": "BHD Transfer (to account ...1111)",
         "amount": 91.37,
         "currency": "DOP",
         "type": "Transfer",
-        "category": ""
+        "category": "Exclude",
+        "description": "BHD Transfer (to account ...1111) (own account)"
       }
     ]
   },
