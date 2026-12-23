@@ -126,8 +126,9 @@ function saveSplit(id, parts) {
       messageId: SPLIT_ID_PREFIX + ctx.id + ':' + (n + 1) }));
     tx.getRange(i + 2, TX_COL.CATEGORY + 1).setValue(SPLIT_CATEGORY);
     tx.getRange(tx.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+    const notImported = importTypedTransfers();   // v1.1.187: before their sheets are rebuilt
     sortSheetByDateDesc(tx, TX_COL.DATE + 1);   // each part where its date goes, not at the end (reported)
-    try { rebuildDerivedSheets(); } catch (error) { Logger.log('Split saved; the transfer sheets update at the next run: ' + error); }
+    try { rebuildDerivedSheets(notImported); } catch (error) { Logger.log('Split saved; the transfer sheets update at the next run: ' + error); }
     Logger.log('✂️ Split ' + ctx.id + ' into ' + rows.length + ' parts');
     safeToast(rows.length + ' parts saved — the row stays as "' + SPLIT_CATEGORY + '".', '✂️ Split', 6);
     return { ok: true, message: '✂️ Split into ' + rows.length + ' parts: ' + checked.parts.map(p => p.category + ' ' +
@@ -153,7 +154,9 @@ function removeSplit(id) {
     const category = computeRecategorization(row, rules, keywords).category || '';
     tx.getRange(i + 2, TX_COL.CATEGORY + 1).setValue(category);
     tx.getRange(i + 2, TX_COL.AUTO_CATEGORY + 1).setValue(category || AUTO_NONE);
-    try { rebuildDerivedSheets(); } catch (error) { Logger.log('Split undone; the transfer sheets update at the next run: ' + error); }
+    const notImported = importTypedTransfers();   // v1.1.187
+    sortSheetByDateDesc(tx, TX_COL.DATE + 1);
+    try { rebuildDerivedSheets(notImported); } catch (error) { Logger.log('Split undone; the transfer sheets update at the next run: ' + error); }
     safeToast(n + ' part(s) deleted.', '✂️ Split undone', 6);
     return { ok: true, message: '✂️ Split undone: ' + n + ' part(s) deleted' + (category ? '; the row is "' + category + '" again.' : '.') };
   });

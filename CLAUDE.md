@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.186** (23 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.187** (23 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.186)
+## 2. Estado actual (v1.1.187)
 
-- **915 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **935 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -187,6 +187,12 @@ git push
   de filas plegados. Las tarjetas, "Which card for what" y las promociones van en la hoja **Cards**. Un bloque de la
   columna derecha comparte filas con las categorías: no se puede plegar (un grupo pliega filas enteras) ni ajustar texto
   (una celda con *wrap* estira la fila, y la categoría de al lado con ella; v1.1.111–112).
+- **Reescribir una hoja (v1.1.187):** con `replaceRows`, una sola escritura, nunca borrar y luego escribir: un corte en medio pierde lo que solo esa hoja
+  tiene. Antes de `rebuildDerivedSheets`, siempre `importTypedTransfers`. `cutAt` (`tests/v287.test.js`) corta la corrida antes de cada escritura.
+  Lo editado en el Dashboard se guarda en `DASHBOARD_EDITS` mientras se reconstruye (`keepDashboardEdits`).
+- **Un texto que viene de fuera** (correo, reporte, lista) pasa por `cellText` antes de ir a una celda: si empieza con "=" o "+", Sheets lo toma por
+  una fórmula (v1.1.187). Un texto propio tampoco empieza así.
+- **El Investment Ledger se lee con `readLedger`** (v1.1.187), que da un solo nombre a cada cuenta; Portfolio History, con `readHistory(names)`.
 - **Las hojas derivadas** (Bank Transfers, Incoming Transfers, Raw_<BANCO>) **se reconstruyen desde Transactions** en
   cada actualización. Cualquier lista de hojas en el código debe incluir a todas (un olvido dejó Incoming Transfers
   sin formato). Mejor aún: derivar las listas de una sola fuente, como `BANK_ORDER`.
@@ -314,7 +320,7 @@ git push
 1. Pedir al usuario el **correo original**: en Gmail, ⋮ › *Show original* › *Download original* (`.eml`). Uno por
    cada tipo de alerta (consumo, transferencia enviada, recibida…).
 2. Verlo con el lector completo, en memoria, sin guardar el contenido en el repo.
-3. En `03_gmailMonitor.gs`: una entrada en `BANK_PATTERNS` (`name`, `fromDomain` —se compara con *contiene*—,
+3. En `03_gmailMonitor.gs`: una entrada en `BANK_PATTERNS` (`name`, `fromDomain` —el dominio completo de la dirección, o una lista: `senderIs`, v1.1.187—,
    `searchQuery`, `extractors`, `keywords`), el banco en `BANK_ORDER`, y si hace falta, el asunto en
    `TYPE_SUBJECT_KEYWORDS` (el asunto decide el tipo antes que el cuerpo).
 4. Fixture en `tests/fixtures/` con la estructura real y datos inventados; pruebas con mutaciones; dominio del remitente
@@ -334,11 +340,9 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   (tarjetas y topes; usan *object streams*, que `09_pdfText.gs` no lee) y usarlas en "Which card for what".
 - **Red de la tarea de promociones:** el 14 y el 21 dic. no pudo abrir banesco.com.do, lafise.com ni bdi.com.do (la red del entorno en la nube los
   bloquea; se permiten en claude.ai/code). La lista de diciembre vence el 31 y nada avisa que está vieja.
-- **Regresión del 23 dic. (sin corregir; v1.1.186 corrigió el resto):**
-  - Correos: una respuesta del banco que cita una alerta se guarda otra vez (el rescate de `isNonTransactionalEmail`); `sameHolder` compara solo dos palabras.
-  - Inversiones: un depósito al bróker dividido con Split, o una cuenta escrita con otras mayúsculas, cuenta dos veces.
-  - Un corte entre borrar y escribir pierde datos (Portfolio History, filas a mano de transferencias y Unrecognized, Paste, Setup Wizard): escribir primero.
-    Setup Wizard, Add Balance y Paste se cierran aunque otra corrida tenga el candado, y pierden lo escrito.
+- **Regresión del 23 dic. (sin corregir; v1.1.186–187 corrigieron el resto):**
+  - `sameHolder` compara solo dos palabras.
+  - Setup Wizard, Add Balance y Paste se cierran aunque otra corrida tenga el candado, y pierden lo escrito.
   - Reset System deja Year, Cards, Categories, Promotions y el token de IBKR. Desmarcar un banco en el Wizard borra sus tarjetas; Add Balance ignora *Kind* si la cuenta existe.
   - Resumen diario: "Nov 1–31"; el día 1 aconseja gastar "by" el último día del mes anterior; el último día, el ritmo suma fijos por pagar. Un Split cuenta como dos pagos en el mensual.
   - Mejoras: Holdings se redibuja entero cada mañana (~60 % de las llamadas); README y el menú de USER_GUIDE, atrasados.

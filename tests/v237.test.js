@@ -44,7 +44,7 @@ test('more promotions than the block holds: the last row says how many more and 
   const promos = Array.from({ length: rows + 4 }, (_, i) => P('p' + i, 0.15, 'Store ' + i, ALL, '2026-12-01', '2026-12-31'));
   const out = plain(ctx.dashboardPromotionRows(promos, '2026-12-14', [{ bank: 'BDI', name: 'Visa Clásica', rate: 0 }], {}));
   assert.equal(out.length, rows);
-  assert.equal(out[rows - 1][1], '+5 more — every one in 🏷️ Promotions');
+  assert.equal(out[rows - 1][1], '… 5 more — every one in 🏷️ Promotions');   // v1.1.187, on purpose: a cell starting with "+" is a formula to Sheets
 });
 
 test('within a rate, the first date it runs comes first (then the weekday)', () => {

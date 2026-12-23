@@ -233,7 +233,7 @@ function startHereStatus(now) {
       { label: 'Connect IBKR', fn: 'openIbkrDialog' });
   };
   const ledger = ss.getSheetByName(INVESTMENT_LEDGER_SHEET);
-  const values = ledger ? ledger.getDataRange().getValues() : [];
+  const values = ledger ? readLedger(ledger) : [];
   if (!ledger || values.length < 2) {
     add('Investments (optional)', 'investments', 'Track your investments', 'optional',
       'HAPI: orders and dividends are read from its emails; start by pasting your positions from its screen. AFP Popular and BHD Fondos: their ' +

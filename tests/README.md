@@ -102,6 +102,7 @@ GS_NOW=2027-01-02 node --test tests/*.test.js     # as if today were another day
 | `v282.test.js` | v1.1.182: a bank statement not read (no PDF, a PDF not read or that does not add up) is named in the log with its reason; one read cleanly logs nothing. |
 | `v283.test.js` | v1.1.183: Couriers & shipping — public courier names, bank charges ("CARGO POR…") left out, LAFISE Clásica's 10% (also by hand), the BDI promotion, not a recurring charge. |
 | `v284.test.js` | v1.1.184: BDI refunds (DEVOLUCION) — a negative purchase at its merchant, never a cashback; an unknown status goes to Unrecognized; a refunded ride is left out of the Uber receipts. |
+| `v287.test.js` | v1.1.187: a bank only by its address's domain, no text of an email as a formula, replies never read, a split broker deposit and an account with other capitals count once, and nothing is lost when a run is cut before any of its writes. |
 | `v286.test.js` | v1.1.186, from a full regression: BHD between own products, By bank = TOTAL, cashback by each card's own minimum and refunds, negative shares in the monthly email, PDFs cut short, shops with advertising names, reversed / voided / pending purchases, the tests' clock. |
 | `v285.test.js` | v1.1.185: a crypto's Day is against its last daily close (00:00 UTC), as TradingView — not 12:00 AM here, today's candle or an older one; from the daily candles, with no hourly request |
 | `v280.test.js` | v1.1.180: BDI account statements sent by hand: ASCII85, two PDFs in one email, the last day as the cut, replies without PDFs, no row twice. |

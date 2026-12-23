@@ -349,7 +349,7 @@ function captureBrokerEmails(range, skipIds) {
     out.queries.push(query);   // v1.1.173: to mark only the threads not marked yet
     gmailSearchAll(query, MAX_THREADS_PER_RUN).threads.forEach(thread => {
       thread.getMessages().forEach(message => {
-        if (String(message.getFrom()).toLowerCase().indexOf(p.sender) === -1) return;
+        if (!senderIs(message.getFrom(), p.sender)) return;
         const when = message.getDate();
         if (when < range.start || when >= range.endExclusive) return;
         if (skipIds.has('gmail:' + message.getId())) return;
@@ -394,9 +394,8 @@ function readInvestmentAccounts() {
 }
 
 /** v1.1.165: the accounts of kind Savings (read without creating the sheet) → [{account, minimum}]. */
-function savingsAccounts() {
-  if (!SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET)) return [];
-  return readInvestmentAccounts().filter(a => a.kind.toLowerCase() === SAVINGS_KIND.toLowerCase());
+function savingsAccounts(listed) {
+  return (listed || listedAccounts()).filter(a => a.kind.toLowerCase() === SAVINGS_KIND.toLowerCase());
 }
 
 /**
@@ -439,7 +438,7 @@ function brokerDepositsFromTransactions(values, accounts) {
   const out = [];
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
-    if ((r[TX_COL.TYPE] || '') !== 'Transfer' || !r[TX_COL.DATE]) continue;
+    if ((r[TX_COL.TYPE] || '') !== 'Transfer' || !r[TX_COL.DATE] || isSplitPart(r[TX_COL.MESSAGE_ID])) continue;   // v1.1.187: a part is money its row already counts
     const merchant = String(r[TX_COL.MERCHANT] || '').toUpperCase();
     const account = withKeyword.find(a => merchant.indexOf(a.keyword.toUpperCase()) !== -1);
     if (!account) continue;
@@ -453,10 +452,52 @@ function brokerDepositsFromTransactions(values, accounts) {
   return out;
 }
 
+/** v1.1.187: the deposits a version before saved for the parts of a split transfer, on top of the transfer's own → deleted. Returns the rows left. */
+function removeSplitPartDeposits(sheet, values) {
+  const isPart = r => String(r[LG.ID] || '').indexOf('bank:' + SPLIT_ID_PREFIX) === 0;
+  const left = values.filter(r => !isPart(r)), n = values.length - left.length;
+  for (let i = values.length - 1; n && i > 0; i--) if (isPart(values[i])) sheet.deleteRow(i + 1);
+  if (n) Logger.log('Investment Ledger: ' + n + ' deposit row(s) of the parts of a split removed — the transfer itself already counts them');
+  return left;
+}
+
+/**
+ * v1.1.187: "Hapi", "HAPI " and "HAPI" are one account: written in two ways it was two, with its balance counted twice and its orders
+ * apart from its Snapshot. The rows are not touched: whoever computes reads them through readLedger. The name used is the
+ * tracker's own (HAPI, IBKR), else the one in Investment Accounts, else the oldest row's (the last: newest first).
+ */
+function accountKey(name) { return String(name === null || name === undefined ? '' : name).replace(/\s+/g, ' ').trim().toLowerCase(); }
+/** → { key: name } of the ledger's accounts and of the `listed` ones ([{account}]). Pure. */
+function accountNames(ledgerValues, listed) {
+  const names = {};
+  Object.keys(BROKER_PATTERNS).concat([IBKR_ACCOUNT], (listed || []).map(a => a.account), ledgerValues.slice(1).map(r => r[LG.ACCOUNT]).reverse())
+    .forEach(name => { const k = accountKey(name); if (k && !names[k]) names[k] = String(name).trim(); });
+  return names;
+}
+/** The rows with each account by its one name (`col`, from 0); the history's TOTAL rows stay. Pure. */
+function sameAccountNames(values, col, names) {
+  return values.map((r, i) => {
+    const name = i && r[col] !== HISTORY_TOTAL ? names[accountKey(r[col])] : '';
+    if (!name || name === r[col]) return r;
+    const row = r.slice();
+    row[col] = name;
+    return row;
+  });
+}
+/** The Investment Ledger's values, one name per account. `listed`: Investment Accounts, `values`: the ledger, when already read. */
+function readLedger(sheet, listed, values) {
+  values = values || sheet.getDataRange().getValues();
+  return sameAccountNames(values, LG.ACCOUNT, accountNames(values, listed || listedAccounts()));
+}
+/** Investment Accounts, without creating it. */
+function listedAccounts() {
+  return SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET) ? readInvestmentAccounts() : [];
+}
+
 function ledgerRow(e) {
   return [e.date, e.account, e.type, e.ticker || '', e.qty === '' || e.qty === undefined ? '' : e.qty,
     e.price === '' || e.price === undefined ? '' : e.price, e.amount, e.fee || '', e.currency || 'USD',
-    e.source || 'manual', e.notes || '', e.id || ''];
+    e.source || 'manual', cellText(e.notes || ''), e.id || ''];
 }
 
 function getOrCreateLedgerSheet() {
@@ -1271,12 +1312,12 @@ function runInvestmentsStep(range, opts) {
   opts = opts || {};
   const timeLap = lapTimer('investments');
   const ledgerSheet = getOrCreateLedgerSheet();
-  const ledgerValues = ledgerSheet.getDataRange().getValues();
+  const accounts = readInvestmentAccounts();
+  const ledgerValues = readLedger(ledgerSheet, accounts, removeSplitPartDeposits(ledgerSheet, ledgerSheet.getDataRange().getValues()));
   const ledgerIds = new Set(ledgerValues.slice(1).map(r => String(r[LG.ID] || '')).filter(Boolean));
   const capture = range ? captureBrokerEmails(range, ledgerIds)
     : { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
   timeLap('broker emails');
-  const accounts = readInvestmentAccounts();
   // v1.1.108: AFP Popular and BHD Fondos statements (locked PDFs) → Valuation, Deposit and Withdrawal rows
   const funds = range ? captureFundStatements(range, ledgerIds, accounts)
     : { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
@@ -1309,7 +1350,7 @@ function runInvestmentsStep(range, opts) {
     if (ibkr.ok) {
       ensureInvestmentAccount(IBKR_ACCOUNT, 'Broker', "Read from IBKR's Flex report (🔗 Connect IBKR) — deposits come in the report, " +
         'so leave the deposit keyword empty');
-      ibkrWarnings = checkIbkrLedger(ledgerSheet.getDataRange().getValues(), ibkr.report);
+      ibkrWarnings = checkIbkrLedger(readLedger(ledgerSheet, accounts), ibkr.report);
       const period = ibkrPeriodWarning(ibkr.report);   // v1.1.80
       if (period) { ibkrWarnings.push(period); Logger.log('⚠️ ' + period); }
     } else if (!ibkr.pending) ibkrWarnings = [ibkr.error];
@@ -1340,12 +1381,13 @@ function ensureInvestmentAccount(name, kind, notes) {
 /** Rebuilds Holdings from the ledger. */
 function refreshHoldings(timeLap) {
   timeLap = timeLap || (() => {});   // v1.1.87: the run's timings
-  const ledger = getOrCreateLedgerSheet();
-  applyDepositNoticeTypes(ledger);   // v1.1.93: HAPI "deposit arrived" rows → Deposit, unless a bank transfer counts them
+  const ledger = getOrCreateLedgerSheet(), listed = listedAccounts();
+  applyDepositNoticeTypes(ledger, listed);   // v1.1.93: HAPI "deposit arrived" rows → Deposit, unless a bank transfer counts them
+  const ledgerValues = readLedger(ledger, listed), names = accountNames(ledgerValues, listed);   // v1.1.187: read once — nothing below writes in it
   let usdRate = 0;
   try { usdRate = readDashboardRates(SpreadsheetApp.getActiveSpreadsheet()).USD; } catch (error) { usdRate = 0; }
-  const savings = savingsAccounts();   // v1.1.165
-  const h = computeHoldings(ledger.getDataRange().getValues(), { usdRate: usdRate, year: new Date().getFullYear(), savings: savings.map(a => a.account) });
+  const savings = savingsAccounts(listed);   // v1.1.165
+  const h = computeHoldings(ledgerValues, { usdRate: usdRate, year: new Date().getFullYear(), savings: savings.map(a => a.account) });
   h.savings.forEach(v => { const a = savings.filter(x => x.account.toLowerCase() === v.account.toLowerCase())[0]; v.minimum = a ? a.minimum : 0; });
   const now = new Date(), todayKey = normalizeDateForCompare(now);
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
@@ -1353,7 +1395,7 @@ function refreshHoldings(timeLap) {
     // v1.1.134: crypto's day and its 30 days, from Coinbase; v1.1.185: both from the daily candles
     cryptoDaily: fetchCryptoDaily(h.positions.map(p => p.ticker), now.getTime()) };
   timeLap('holdings and crypto prices');
-  const seenWithDay = latestHistoryPrices(readHistory(), todayKey, true), prevPrices = splitAdjustedPrices(seenWithDay, h.positions);
+  const seenWithDay = latestHistoryPrices(readHistory(names), todayKey, true), prevPrices = splitAdjustedPrices(seenWithDay, h.positions);
   priceOpts.seen = {};
   Object.keys(seenWithDay).forEach(k => { priceOpts.seen[k] = { day: seenWithDay[k].day, price: prevPrices[k] }; });
   h.usdRate = usdRate;   // v1.1.115: the fallback of RATE_USD in its formulas
@@ -1391,12 +1433,12 @@ function refreshHoldings(timeLap) {
   timeLap('portfolio history');
   const current = {};
   valueRows.forEach(r => { current[r.account] = (current[r.account] || 0) + (Number(r.value) || 0); });
-  h.returns = computeReturns(ledger.getDataRange().getValues(), current, { usdRate: usdRate, today: todayKey });
+  h.returns = computeReturns(ledgerValues, current, { usdRate: usdRate, today: todayKey });
   const byAccount = {};
   valueRows.forEach(r => { byAccount[r.account] = (byAccount[r.account] || 0) + (Number(r.value) || 0); });
   // v1.1.117: Performance and the value over time at the right of Other accounts, "Where it is" under them; then the notes
-  const history = readHistory();
-  h.years = investmentYears(ledger.getDataRange().getValues(), history, current,   // v1.1.178
+  const history = readHistory(names);
+  h.years = investmentYears(ledgerValues, history, current,   // v1.1.178
     { usdRate: usdRate, today: todayKey, savings: savings.map(a => a.account) });
   const end = writePerformanceBlock(built.sheet, built.rows.lower, h.returns, history,
     Object.keys(byAccount).map(a => ({ account: a, value: byAccount[a] })),
@@ -1407,7 +1449,7 @@ function refreshHoldings(timeLap) {
   writeHoldingsNotes(built.sheet, h.warnings, Math.max(below, yearsEnd) + 2);
   timeLap('performance');
   // v1.1.42: every deposit notice without a recorded deposit goes to Unrecognized; recorded ones drop off it
-  const notices = checkDepositNotices(ledger.getDataRange().getValues());
+  const notices = checkDepositNotices(ledgerValues);
   if (notices.missing.length || notices.matchedIds.length) {
     recordUnrecognized(notices.missing, notices.matchedIds, new Date());
     h.unmatchedDeposits = notices.missing.length;
@@ -1489,8 +1531,8 @@ function settleDepositNotices(ledgerValues) {
 
 /** v1.1.93: writes the Type changes settleDepositNotices asks for (a few cells, found by Id).
  *  v1.1.94: also rewrites the long v1.1.93 note of those rows with the short one. */
-function applyDepositNoticeTypes(ledger) {
-  const values = ledger.getDataRange().getValues();
+function applyDepositNoticeTypes(ledger, listed) {
+  const values = readLedger(ledger, listed);
   const change = settleDepositNotices(values);
   const type = {};
   change.toDeposit.forEach(id => { type[id] = 'Deposit'; });
@@ -1626,17 +1668,14 @@ function recordPortfolioHistory(valueRows, todayKey) {
   const today = rowsToday.map(r => [day, r.account, r.ticker, r.qty, r.price === '' ? '' : +Number(r.price).toPrecision(10), +Number(r.value).toFixed(2),
     r.dayChange === '' || r.dayChange === undefined ? '' : +Number(r.dayChange).toPrecision(6)])
     .concat([[day, HISTORY_TOTAL, '', '', '', +total.toFixed(2), '']]);
-  const all = today.concat(kept);
-  if (last > 1) sheet.getRange(2, 1, last - 1, HISTORY_HEADERS.length).clearContent();
-  ensureRowCapacity(sheet, all.length + 1);
-  sheet.getRange(2, 1, all.length, HISTORY_HEADERS.length).setValues(all);
+  replaceRows(sheet, today.concat(kept), HISTORY_HEADERS.length);   // v1.1.187
   sortSheetByDateDesc(sheet, 1);
   return { rows: today.length, total: total };
 }
 
-function readHistory() {
+function readHistory(names) {   // v1.1.187: names (accountNames), each account by its one name
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HISTORY_SHEET);
-  return sheet ? sheet.getDataRange().getValues() : [HISTORY_HEADERS];
+  return sheet ? sameAccountNames(sheet.getDataRange().getValues(), 1, names || {}) : [HISTORY_HEADERS];
 }
 
 /**
@@ -2263,9 +2302,10 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
 function investmentsReportData(kind, opts) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const ledgerSheet = ss.getSheetByName(INVESTMENT_LEDGER_SHEET);
-  let history = readHistory();
-  if (!ledgerSheet || history.length < 2) return null;
-  const ledger = ledgerSheet.getDataRange().getValues();
+  if (!ledgerSheet) return null;
+  const listed = listedAccounts(), ledger = readLedger(ledgerSheet, listed);
+  let history = readHistory(accountNames(ledger, listed));
+  if (history.length < 2) return null;
   const usdRate = opts.rates && opts.rates.USD || 0;
   let cryptoAt = null;
   if (kind === 'daily') {   // v1.1.73: crypto at 12:00 AM of the last two snapshots (the ends of the days compared)
@@ -2345,7 +2385,7 @@ function openValuationDialog() {
   const ledger = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_LEDGER_SHEET);
   const known = [];
   if (ledger && ledger.getLastRow() > 1) {
-    ledger.getRange(2, 1, ledger.getLastRow() - 1, LEDGER_HEADERS.length).getValues().forEach(r => {
+    readLedger(ledger).slice(1).forEach(r => {
       const a = String(r[LG.ACCOUNT] || '').trim();
       if (r[LG.TYPE] === 'Valuation' && a && known.indexOf(a) === -1) known.push(a);
     });
@@ -2591,10 +2631,7 @@ function savePortfolioPaste(entry) {
         String(r[LG.ACCOUNT]).trim().toLowerCase() === account.toLowerCase();
       const kept = existing.filter(r => !same(r));
       const replaced = existing.length - kept.length;
-      const all = kept.concat(snapshotRows(parsed, account, entry.date));
-      if (last > 1) sheet.getRange(2, 1, last - 1, width).clearContent();
-      ensureRowCapacity(sheet, all.length + 1);
-      sheet.getRange(2, 1, all.length, width).setValues(all);
+      replaceRows(sheet, kept.concat(snapshotRows(parsed, account, entry.date)), width);   // v1.1.187
       sortSheetByDateDesc(sheet, LG.DATE + 1);
       readInvestmentAccounts();
       refreshHoldings();
@@ -2618,7 +2655,7 @@ function openPortfolioPasteDialog() {
   const ledger = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_LEDGER_SHEET);
   const known = ['HAPI'];
   if (ledger && ledger.getLastRow() > 1) {
-    ledger.getRange(2, 1, ledger.getLastRow() - 1, LEDGER_HEADERS.length).getValues().forEach(r => {
+    readLedger(ledger).slice(1).forEach(r => {
       const a = String(r[LG.ACCOUNT] || '').trim();
       if (a && ['Snapshot', 'Buy', 'Sell'].indexOf(r[LG.TYPE]) !== -1 && known.indexOf(a) === -1) known.push(a);
     });

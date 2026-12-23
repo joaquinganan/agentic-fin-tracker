@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.186 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.187 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.186"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.187"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -938,7 +938,6 @@ function saveSetupConfig(config) {
       getOrCreateSheet(CONFIG_SHEET);
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       const sheet = ss.getSheetByName(CONFIG_SHEET);
-      sheet.clear();
       forgetSheetStyle(CONFIG_SHEET);   // v1.1.174
 
       if (!Array.isArray(config.otherIncomes) && Number(config.otherIncome) > 0) {   // v1.1.59: the older single field
@@ -974,7 +973,10 @@ function saveSetupConfig(config) {
         ["notifyHour", Number(n.hour) || 8],
         ["notifySections", JSON.stringify(Object.assign({}, SUMMARY_SECTIONS_DEFAULT, n.sections || {}))]
       ]);
-      sheet.getRange(1, 1, rows.length, 2).setValues(rows);
+      // v1.1.187: written over the one before — it was cleared first, and a cut in between left no configuration at all
+      const width = Math.max(2, sheet.getLastColumn());
+      sheet.clearFormats();
+      replaceRows(sheet, rows.map(r => r.concat(new Array(width - 2).fill(''))), width, 1);
       ensureConfigNamedRanges();
       savePdfPassword(config.pdfPassword);   // v1.1.97: to the user properties — it is not one of the rows above
       Logger.log("✅ Config saved successfully");
@@ -1612,6 +1614,7 @@ function resetSystem() {
         if (ss.getSheets().length > 1) ss.deleteSheet(s);
       });
       deleteSystemTriggers(); // v1.1.19 (M12) / v1.1.24: only this system's triggers
+      keepDashboardEdits(null);   // v1.1.187
       PropertiesService.getScriptProperties().deleteProperty(LAST_RUN_PROPERTY);   // v1.1.49: no "last update" from before the reset
       savePdfPassword({ remove: true });   // v1.1.97
       ui.alert("✅ System reset (" + toDelete.length + " sheet(s) deleted). Run Setup Wizard to start again.");
@@ -2472,12 +2475,10 @@ const BANK_PATTERNS = {
     // v1.1.5: LAFISE actually sends from TWO different domains — consumption
     // alerts from bancolafise.com, but transfers ("<Name>, ¡Transferencia
     // exitosa!") from a separate digital@notificaciones.lafise.com address,
-    // confirmed directly by the user. Neither domain is a substring of the
-    // other, so fromDomain is broadened to the shared suffix 'lafise.com'
-    // (matches both) and searchQuery now ORs both exact addresses. This is
+    // confirmed directly by the user. searchQuery ORs the exact addresses. This is
     // why LAFISE transfers were invisible before — the old search only ever
     // looked for the consumption-alert sender.
-    fromDomain: 'lafise.com',
+    fromDomain: ['lafise.com', 'lafise.com.do', 'bancolafise.com'],   // v1.1.187: each domain, whole (senderIs)
     // v1.1.51: incoming "Pagos al Instante" transfers come from a third address
     // v1.1.61: two more, from real samples: card payments (bancanet@notificaciones.lafise.com) and a second card-alert
     // template (notificacioneslafisedo@lafise.com.do). Neither was searched, so neither ever reached the sheet.
@@ -2558,7 +2559,7 @@ const BANK_PATTERNS = {
   // v1.1.60: two more banks, from real samples
   SCOTIABANK: {
     name: 'SCOTIABANK',
-    fromDomain: 'scotiabank.com',                        // alertas@scotiabank.com, and *.scotiabank.com.do
+    fromDomain: ['scotiabank.com', 'scotiabank.com.do'],   // alertas@scotiabank.com, and *.scotiabank.com.do
     searchQuery: 'from:alertas@scotiabank.com OR from:scotiabank.com.do',
     extractors: { consumo: extractSCOTIABANKConsumoTransactions, incoming: extractSCOTIABANKIncomingTransactions,   // v1.1.61: incoming
       transfer: extractSCOTIABANKTransferTransactions, cardPayment: extractSCOTIABANKTransferTransactions },          // v1.1.69
@@ -2573,7 +2574,7 @@ const BANK_PATTERNS = {
   },
   QIK: {
     name: 'QIK',
-    fromDomain: '@qik.',                                 // notificaciones@qik.do, …@qik.com.do
+    fromDomain: ['qik.do', 'qik.com.do'],                  // notificaciones@qik.do, …@qik.com.do
     searchQuery: 'from:qik.do OR from:qik.com.do',
     extractors: { consumo: extractQIKConsumoTransactions },   // v1.1.61: also Código CASH withdrawals
     // v1.1.62: a Código CASH CREATED is not money out yet; the withdrawal comes in its own email ("… utilizado")
@@ -2807,6 +2808,19 @@ function isNonTransactionalEmail(subject, bodyText) {
   }
   return false;
 }
+
+/**
+ * v1.1.187: did this address send it? `allowed`: a domain (its subdomains too), a whole address, or a list of them. Only the
+ * address counts: it was looked for in the whole "From", where anyone can write a bank's address as their name. Pure.
+ */
+function senderIs(from, allowed) {
+  const text = String(from || '').trim().toLowerCase();
+  const address = (text.match(/<([^<>]*)>$/) || [null, text])[1].trim(), domain = address.slice(address.lastIndexOf('@') + 1);
+  if (address.indexOf('@') < 1 || /\s/.test(address)) return false;
+  return [].concat(allowed || []).some(a => a.indexOf('@') !== -1 ? address === a.toLowerCase() : domain === a.toLowerCase() || domain.endsWith('.' + a.toLowerCase()));
+}
+/** The bank whose address sent an email, or null. */
+function bankOfSender(from) { return Object.keys(BANK_PATTERNS).find(b => senderIs(from, BANK_PATTERNS[b].fromDomain)) || null; }
 
 /** Does the bank's own reader find a movement in this email? (an amount; or its template, with something not known yet) */
 function readsAMovement(bank, bankPattern, subject, plainText) {
@@ -3153,16 +3167,8 @@ function parseEmailMessage(message, rawCustomRules, stats) {
 
     // v1.0.5: bank by the sender's DOMAIN, not by the bank name appearing in
     // the text (Uber receipts mention "LAFISE" as the payment method).
-    let bank = null;
-    let bankPattern = null;
-    for (let bankName in BANK_PATTERNS) {
-      const pattern = BANK_PATTERNS[bankName];
-      if (pattern.fromDomain && fromAddress.toLowerCase().includes(pattern.fromDomain.toLowerCase())) {
-        bank = bankName;
-        bankPattern = pattern;
-        break;
-      }
-    }
+    const bank = bankOfSender(fromAddress);   // v1.1.187: of its address, not of the name it shows
+    const bankPattern = BANK_PATTERNS[bank];
     if (!bank) {
       stats.notOwnBank++;
       Logger.log("Bank not detected (sender domain not recognized): " + fromAddress + " | " + subject);
@@ -3192,7 +3198,8 @@ function parseEmailMessage(message, rawCustomRules, stats) {
     if (isNonTransactionalEmail(subject, plainText)) {
       // v1.1.60: a footer like "we'll never ask for your card's security code" isn't a security-code email. When the
       // bank's own extractor finds a real transaction (an amount), the email is read; otherwise it's filtered.
-      if (!readsAMovement(bank, bankPattern, subject, plainText)) {
+      // v1.1.187: never a reply or a forward: the alert it quotes was saved when it came, and was saved again here
+      if (REPLY_SUBJECT_RE.test(subject) || !readsAMovement(bank, bankPattern, subject, plainText)) {
         stats.nonTransactional++;
         Logger.log("Skipped non-transactional email: " + subject);
         return { items: [], status: 'filtered' };
@@ -4793,9 +4800,8 @@ function parseStatementPdf(message, pdf, bank, statement, rawCustomRules, stats)
 /** v1.1.55: a bank statement email (one this tracker reads: its bank has a statement reader and the subject matches). */
 function isStatementEmail(message) {
   const subject = message.getSubject() || '';
-  const from = String(message.getFrom ? message.getFrom() : '').toLowerCase();
-  return Object.keys(BANK_PATTERNS).some(b => !!bankStatementFor(BANK_PATTERNS[b], subject,
-    from.indexOf(BANK_PATTERNS[b].fromDomain) !== -1 ? message : null));   // v1.1.180: by hand, only the bank's own
+  const bank = bankOfSender(message.getFrom ? message.getFrom() : '');
+  return Object.keys(BANK_PATTERNS).some(b => !!bankStatementFor(BANK_PATTERNS[b], subject, b === bank ? message : null));   // v1.1.180: by hand, only the bank's own
 }
 
 /** v1.1.85: the statement reader a bank's email subject calls for — its `statement` or its `cardStatement` — or null. */
@@ -5842,6 +5848,29 @@ function ensureRowCapacity(sheet, rows) {
   if (rows > max) sheet.insertRowsAfter(max, rows - max);
 }
 
+/**
+ * v1.1.187: the rows of a sheet, from `first` (2: under its header), replaced in ONE write; what is left of the ones before is written
+ * empty in it. They were cleared, and written after: a run stopped in between (the 6-minute limit, Stop) lost what only that
+ * sheet has — the days of Portfolio History, rows typed by hand, notes, your "Ignore".
+ */
+function replaceRows(sheet, rows, width, first) {
+  first = first || 2;
+  const n = Math.max(rows.length, sheet.getLastRow() - first + 1);
+  if (n < 1) return;
+  ensureRowCapacity(sheet, first + n - 1);
+  const empty = new Array(width).fill('');
+  sheet.getRange(first, 1, n, width).setValues(rows.concat(Array.from({ length: n - rows.length }, () => empty)));
+}
+
+/**
+ * v1.1.187: a text that comes from outside (an email, a report), for a cell. Sheets takes one that starts with "=" or "+" for a
+ * formula, and a formula can send what the sheet has to a web page. Those signs go (an apostrophe too: Sheets keeps it out
+ * of the value, and the next rewrite of the cell would make it a formula); the rest stays as it came. Pure.
+ */
+function cellText(text) {
+  return typeof text === 'string' ? text.replace(/^\s*['=+\-][\s'=+\-]*/, '') : text;
+}
+
 /** v1.1.124: the same for columns (the wide Holdings goes to AD; a new sheet has 26). */
 function ensureColumnCapacity(sheet, cols) {
   const max = sheet.getMaxColumns();
@@ -6172,8 +6201,8 @@ function selectNewTransactions(transactions, index) {
 
 function transactionToRow(t) {
   return [
-    t.date, t.bank, t.merchant, t.amount, t.currency || 'DOP', t.category || '',
-    t.description, t.subject, t.timestamp, t.isCredit ? 'YES' : 'NO',
+    t.date, t.bank, cellText(t.merchant), t.amount, t.currency || 'DOP', t.category || '',
+    cellText(t.description), cellText(t.subject), t.timestamp, t.isCredit ? 'YES' : 'NO',
     t.isCashback ? 'YES' : 'NO', t.type || 'Transaction', t.messageId || '', t.txRef || '',
     t.autoCategory !== undefined ? t.autoCategory : (t.category || AUTO_NONE)   // v1.1.54: rows typed by hand: none
   ];
@@ -6409,9 +6438,7 @@ function recategorizeAllTransactions(userEmail, opts) {   // v1.1.173: opts.rest
   let investmentKeywords = [];
   try { investmentKeywords = investmentDepositKeywords(); } catch (error) { Logger.log('Could not read Investment Accounts: ' + error); }
   let totalChanged = 0, renamed = 0;
-  // v1.1.54: rows typed by hand in Incoming Transfers are saved before that sheet is rebuilt below
-  try { importTypedIncomingRows(); } catch (error) { Logger.log('Could not save the rows typed in Incoming Transfers: ' + error); }
-  try { importTypedTransferRows('Bank Transfers', 'Transfer'); } catch (error) { Logger.log('Could not save the rows typed in Bank Transfers: ' + error); }   // v1.1.57
+  const notImported = importTypedTransfers();   // v1.1.54, v1.1.57: the rows typed by hand, before their sheets are rebuilt below
 
   const txSheet = ss.getSheetByName(TRANSACTIONS_SHEET);
   // v1.1.80: newest first again — the rows typed by hand (and a split's parts) were added at the end, and only the
@@ -6480,7 +6507,7 @@ function recategorizeAllTransactions(userEmail, opts) {   // v1.1.173: opts.rest
   }
 
   timeLap('categories');
-  const rebuildCounts = rebuildDerivedSheets();
+  const rebuildCounts = rebuildDerivedSheets(notImported);
   timeLap('derived sheets');
   // v1.1.24; v1.1.28: styles too (formatDataSheets, in its two parts to time each)
   styleTrackerSheets(opts && opts.restyle);
@@ -6541,7 +6568,8 @@ function migrateTransfersLayout(sheet) {
   return true;
 }
 
-function rebuildDerivedSheets() {
+/** `notImported` (importTypedTransfers): the transfer sheets with rows typed by hand that could not be saved: left as they are. */
+function rebuildDerivedSheets(notImported) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const txSheet = ss.getSheetByName(TRANSACTIONS_SHEET);
   if (!txSheet) return "no Transactions sheet";
@@ -6591,44 +6619,37 @@ function rebuildDerivedSheets() {
       existing.forEach(r => {
         if (r[6] !== '' && r[6] !== null) notes[rawNoteKey(r[0], r[2], r[4], r[7])] = r[6];
       });
-      sheet.getRange(2, 1, lastRow - 1, 8).clearContent();
     }
     const rows = (byBank[bank] || []).map(r => {
       const note = notes[rawNoteKey(r[0], r[2], r[4], r[7])];
       if (note !== undefined) r[6] = note;
       return r;
     });
+    replaceRows(sheet, rows, 8);   // v1.1.187
     if (rows.length > 0) {
-      ensureRowCapacity(sheet, rows.length + 1);
-      sheet.getRange(2, 1, rows.length, 8).setValues(rows);
       sheet.getRange(2, 1, rows.length, 1).setNumberFormat('yyyy-MM-dd');
       sheet.getRange(2, 5, rows.length, 1).setNumberFormat('#,##0.00');
     }
   });
 
-  const transfersSheet = getOrCreateTransfersSheet();
-  migrateTransfersLayout(transfersSheet);
-  const trLastRow = transfersSheet.getLastRow();
-  if (trLastRow > 1) transfersSheet.getRange(2, 1, trLastRow - 1, TRANSFERS_HEADERS.length).clearContent();
-  if (transfers.length > 0) {
-    ensureRowCapacity(transfersSheet, transfers.length + 1);
-    transfersSheet.getRange(2, 1, transfers.length, TRANSFERS_HEADERS.length).setValues(transfers);
-    transfersSheet.getRange(2, 1, transfers.length, 1).setNumberFormat('yyyy-MM-dd');
-    transfersSheet.getRange(2, 5, transfers.length, 1).setNumberFormat('#,##0.00');
+  const fill = (sheet, rows) => {
+    replaceRows(sheet, rows, TRANSFERS_HEADERS.length);   // v1.1.187
+    if (!rows.length) return;
+    sheet.getRange(2, 1, rows.length, 1).setNumberFormat('yyyy-MM-dd');
+    sheet.getRange(2, 5, rows.length, 1).setNumberFormat('#,##0.00');
+  };
+  const kept = notImported || [];
+  if (kept.indexOf('Bank Transfers') === -1) {
+    const transfersSheet = getOrCreateTransfersSheet();
+    migrateTransfersLayout(transfersSheet);
+    fill(transfersSheet, transfers);
   }
 
   // v1.1.51: Incoming Transfers — created the first time there's money received
   let inSheet = ss.getSheetByName(INCOMING_SHEET);
   if (incoming.length && !inSheet) inSheet = getOrCreateTransfersSheet(INCOMING_SHEET);
-  if (inSheet) {
-    const inLast = inSheet.getLastRow();
-    if (inLast > 1) inSheet.getRange(2, 1, inLast - 1, TRANSFERS_HEADERS.length).clearContent();
-    if (incoming.length) {
-      ensureRowCapacity(inSheet, incoming.length + 1);
-      inSheet.getRange(2, 1, incoming.length, TRANSFERS_HEADERS.length).setValues(incoming);
-      inSheet.getRange(2, 1, incoming.length, 1).setNumberFormat('yyyy-MM-dd');
-      inSheet.getRange(2, 5, incoming.length, 1).setNumberFormat('#,##0.00');
-    }
+  if (inSheet && kept.indexOf(INCOMING_SHEET) === -1) {
+    fill(inSheet, incoming);
     inSheet.getRange(1, 3).setValue('From');
   }
 
@@ -6924,12 +6945,32 @@ const DASH_THEME = {
 };
 
 /**
+ * v1.1.187: what you typed on the Dashboard and Cards (rates, month, cards' notes), kept while both are cleared and built
+ * again: a build cut half way lost it, and the next one started from the default rates. `null`: built, nothing to keep.
+ */
+const DASH_EDITS_PROPERTY = 'DASHBOARD_EDITS';
+function keepDashboardEdits(inputs) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (inputs) props.setProperty(DASH_EDITS_PROPERTY, JSON.stringify(inputs));
+    else props.deleteProperty(DASH_EDITS_PROPERTY);
+  } catch (error) { Logger.log('Could not keep what you edited on the Dashboard while it is rebuilt: ' + error); }
+}
+function keptDashboardEdits() {
+  try {
+    return JSON.parse(PropertiesService.getScriptProperties().getProperty(DASH_EDITS_PROPERTY) || '{}',
+      (key, v) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v) ? new Date(v) : v)) || {};
+  } catch (error) { return {}; }
+}
+
+/**
  * Reads what the user typed on the current Dashboard: from the named
  * ranges when they exist, otherwise from the v1.1.19/20 addresses (first
  * build of this layout). Pure apart from reading cells.
  */
 function readDashboardInputs(ss, sheet) {
-  const inputs = { month: DASH_CURRENT_MONTH, year: DASH_CURRENT_YEAR, usd: null, eur: null, cop: null, ratesUpdated: null, cards: null };
+  const inputs = Object.assign({ month: DASH_CURRENT_MONTH, year: DASH_CURRENT_YEAR, usd: null, eur: null, cop: null, ratesUpdated: null, cards: null },
+    keptDashboardEdits());   // v1.1.187: of a build cut half way; a cell with a value comes first
   if (!sheet) return inputs;
   const filled = v => v !== '' && v !== null && v !== undefined;
   const named = key => {
@@ -7341,6 +7382,7 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
   let sheet = ss.getSheetByName(DASH_SHEET);
   let inputs = readDashboardInputs(ss, sheet);
   if (opts && opts.currentYear) inputs = dashboardOnCurrentYear(inputs, new Date().getFullYear());
+  keepDashboardEdits(inputs);   // v1.1.187
   if (!sheet) sheet = ss.insertSheet(DASH_SHEET);
   else resetDashboardSheet(sheet);
   // v1.1.125: 🖥️ Display size — wide: a third panel in S:X (the month chart and its table, open), two more cards. No
@@ -7823,6 +7865,7 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
 
   timeLap('month table, chart and colors');
   buildCardsSheet(ss, config, inputs);   // v1.1.109
+  keepDashboardEdits(null);
   timeLap('Cards tab');
   buildOrRefreshCategoriesSheet(userEmail);
   timeLap('Categories tab');
@@ -8159,24 +8202,22 @@ function recordUnrecognized(entries, readIds, now) {
   rows = rows.filter(r => !read.has(String(r[idCol])));                       // read cleanly now → resolved
   const byId = {};
   rows.forEach(r => { byId[String(r[idCol])] = r; });
+  // v1.1.187: written on every row each time — Sheets reads a link back as its text, so a row not seen in a run lost it
+  const linkOf = id => !/^(typed|notice|ibkr):/.test(String(id)) ? '=HYPERLINK("https://mail.google.com/mail/u/0/#all/' + id + '","Open")' : '';   // v1.1.54: not an email → no link (v1.1.80: nor an IBKR row)
   (entries || []).forEach(e => {
-    const link = !/^(typed|notice|ibkr):/.test(String(e.id)) ? '=HYPERLINK("https://mail.google.com/mail/u/0/#all/' + e.id + '","Open")' : '';   // v1.1.54: not an email → no link (v1.1.80: nor an IBKR row)
     const snippet = String(e.snippet || '').replace(/<https?:[^>]*>/g, ' ').replace(/https?:\/\/\S+/g, ' ')   // v1.1.37: no link noise
       .replace(/\s+/g, ' ').trim().substring(0, 300);
     const known = byId[e.id];
     if (known) {                                                               // seen before: refresh, keep the Status
-      known[3] = e.reason; known[4] = snippet; known[5] = link; known[8] = now;
+      known[3] = e.reason; known[4] = snippet; known[8] = now;
     } else {
-      const row = [e.date, e.bank, e.subject, e.reason, snippet, link, 'New', now, now, e.id];
+      const row = [e.date, e.bank, e.subject, e.reason, snippet, '', 'New', now, now, e.id];
       rows.push(row); byId[e.id] = row;
     }
   });
   rows.sort((a, b) => (b[0] instanceof Date ? b[0].getTime() : 0) - (a[0] instanceof Date ? a[0].getTime() : 0));
-  if (last > 1) sheet.getRange(2, 1, last - 1, width).clearContent();
-  if (rows.length) {
-    ensureRowCapacity(sheet, rows.length + 1);
-    sheet.getRange(2, 1, rows.length, width).setValues(rows);
-  }
+  rows.forEach(r => { [2, 3, 4].forEach(c => { r[c] = cellText(r[c]); }); r[5] = linkOf(r[idCol]); });
+  replaceRows(sheet, rows, width);   // v1.1.187
   return rows.filter(r => r[6] !== 'Ignore').length;
 }
 
@@ -8305,6 +8346,19 @@ function onEditTransferCategory(e) {
 }
 
 /** Rows typed by hand in Incoming Transfers → Transactions (Type Incoming, negative, your category kept). */
+/**
+ * v1.1.187: the rows typed by hand in both transfer sheets → Transactions; always before rebuildDerivedSheets, which rewrites those
+ * sheets (✂️ Split did it without this, and the rows typed since the last run were gone). → the sheets that could not be saved.
+ */
+function importTypedTransfers() {
+  return [[INCOMING_SHEET, 'Incoming'], ['Bank Transfers', 'Transfer']].filter(([name, type]) => {
+    try { importTypedTransferRows(name, type); return false; } catch (error) {
+      Logger.log('Could not save the rows typed in ' + name + ' (they stay there): ' + error);
+      return true;
+    }
+  }).map(x => x[0]);
+}
+
 function importTypedIncomingRows(now) {
   return importTypedTransferRows(INCOMING_SHEET, 'Incoming', now);
 }
@@ -8352,12 +8406,13 @@ function importTypedTransferRows(sheetName, type, now) {
       }
     });
   }
-  const add = [], bad = [];
+  const add = [], bad = [], ids = [];
+  const nameOf = r => cellText(String(r[2] || '').trim()) || 'Added by hand';
   let repaired = 0;
   values.forEach((r, i) => {
     if (String(r[W - 1] || '').trim()) return;                                    // has an Id: it comes from Transactions
     if (r.slice(0, W - 1).every(x => x === '' || x === null)) return;             // empty row
-    if (r[0] && saved.has(keyOf(r[0], r[2], typedAmount(r[4]) || 0))) return;   // an older sheet's row
+    if (r[0] && saved.has(keyOf(r[0], nameOf(r), typedAmount(r[4]) || 0))) return;   // an older sheet's row; v1.1.187: or saved by a run cut right after
     // v1.1.58: the day as yyyy-mm-dd text first, then a NEW date at noon. v1.1.57 passed the cell's own Date on, and
     // rows pasted from Excel (real dates) were saved with none, while rows pasted as text kept theirs (reported)
     const dayKey = r[0] === '' || r[0] === null ? '' : String(normalizeDateForCompare(r[0]) || '').trim();
@@ -8365,7 +8420,7 @@ function importTypedTransferRows(sheetName, type, now) {
     const d = dm ? new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), 12, 0, 0) : null;
     const amount = typedAmount(r[4]);   // v1.1.66: NaN for a format it can't read safely
     if (!d || isNaN(d.getTime()) || !(amount > 0)) { bad.push(r); return; }
-    const uk = (String(r[2] || '').trim() || 'Added by hand') + '|' + amount.toFixed(2);
+    const uk = nameOf(r) + '|' + amount.toFixed(2);
     if (undated[uk] && undated[uk].length) {        // the same row, saved without its date: date it, don't add it again
       const found = undated[uk].shift();
       tx.getRange(found.row, TX_COL.DATE + 1).setValue(d).setNumberFormat('yyyy-MM-dd');
@@ -8374,16 +8429,19 @@ function importTypedTransferRows(sheetName, type, now) {
       return;
     }
     const cur = String(r[5] || '').trim().toUpperCase();
-    const merchant = String(r[2] || '').trim() || 'Added by hand';
+    const merchant = nameOf(r);
     const id = 'manual:' + now.getTime() + ':' + (incoming ? 'in' : 'out') + ':' + (i + 2);
     add.push({ date: d, bank: String(r[1] || '').trim().toUpperCase() || 'MANUAL', merchant: merchant,
       amount: incoming ? -amount : amount, currency: VALID_CURRENCIES.has(cur) ? cur : 'DOP', category: String(r[3] || '').trim(),
       autoCategory: AUTO_NONE, type: type, description: merchant, reversal: false, timeKey: '', txRef: '',
       subject: 'Added by hand in ' + sheetName, timestamp: now.toISOString(), messageId: id, isCredit: incoming, isCashback: false });
-    sheet.getRange(i + 2, W).setValue(id);             // never imported twice, even if the rebuild doesn't follow
+    ids.push([i + 2, id]);
   });
   if (add.length) {
-    saveTransactions(add);
+    if (saveTransactions(add).failed) throw new Error('Transactions could not be written');
+    // never imported twice, even if the rebuild doesn't follow. v1.1.187: after saving — a run cut in between left rows
+    // that looked saved and were not, and the next one erased them
+    ids.forEach(([row, id]) => sheet.getRange(row, W).setValue(id));
     // v1.1.58: read back what was saved — a row without its date is dated now, and the log says so
     const want = {};
     add.forEach(t => { want[t.messageId] = t.date; });
@@ -8453,7 +8511,7 @@ function reconcileRideReceipts(now, since, daily) {
   const after = Utilities.formatDate(new Date(Math.max(from.getTime() - 86400000,   // v1.1.174: from a few days before the oldest one open
     now.getTime() - (dayNumber(now) - Math.min.apply(null, open.map(x => x.day)) + 3) * 86400000)), Session.getScriptTimeZone(), 'yyyy/MM/dd');
   GmailApp.search(RIDE_RECEIPT_QUERY + ' after:' + after, 0, 200).forEach(thread => thread.getMessages().forEach(m => {
-    if (!/uber\.com/i.test(String(m.getFrom() || '')) || !RIDE_RECEIPT_SUBJECT.test(String(m.getSubject() || ''))) return;
+    if (!senderIs(m.getFrom(), 'uber.com') || !RIDE_RECEIPT_SUBJECT.test(String(m.getSubject() || ''))) return;
     let text = '';
     try { text = typeof m.getBody === 'function' ? htmlToPlainText(m.getBody()) : ''; } catch (e) { text = ''; }
     const parsed = parseUberTripReceipt(text || emailPlainText(m));
@@ -10471,7 +10529,7 @@ function captureBrokerEmails(range, skipIds) {
     out.queries.push(query);   // v1.1.173: to mark only the threads not marked yet
     gmailSearchAll(query, MAX_THREADS_PER_RUN).threads.forEach(thread => {
       thread.getMessages().forEach(message => {
-        if (String(message.getFrom()).toLowerCase().indexOf(p.sender) === -1) return;
+        if (!senderIs(message.getFrom(), p.sender)) return;
         const when = message.getDate();
         if (when < range.start || when >= range.endExclusive) return;
         if (skipIds.has('gmail:' + message.getId())) return;
@@ -10516,9 +10574,8 @@ function readInvestmentAccounts() {
 }
 
 /** v1.1.165: the accounts of kind Savings (read without creating the sheet) → [{account, minimum}]. */
-function savingsAccounts() {
-  if (!SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET)) return [];
-  return readInvestmentAccounts().filter(a => a.kind.toLowerCase() === SAVINGS_KIND.toLowerCase());
+function savingsAccounts(listed) {
+  return (listed || listedAccounts()).filter(a => a.kind.toLowerCase() === SAVINGS_KIND.toLowerCase());
 }
 
 /**
@@ -10561,7 +10618,7 @@ function brokerDepositsFromTransactions(values, accounts) {
   const out = [];
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
-    if ((r[TX_COL.TYPE] || '') !== 'Transfer' || !r[TX_COL.DATE]) continue;
+    if ((r[TX_COL.TYPE] || '') !== 'Transfer' || !r[TX_COL.DATE] || isSplitPart(r[TX_COL.MESSAGE_ID])) continue;   // v1.1.187: a part is money its row already counts
     const merchant = String(r[TX_COL.MERCHANT] || '').toUpperCase();
     const account = withKeyword.find(a => merchant.indexOf(a.keyword.toUpperCase()) !== -1);
     if (!account) continue;
@@ -10575,10 +10632,52 @@ function brokerDepositsFromTransactions(values, accounts) {
   return out;
 }
 
+/** v1.1.187: the deposits a version before saved for the parts of a split transfer, on top of the transfer's own → deleted. Returns the rows left. */
+function removeSplitPartDeposits(sheet, values) {
+  const isPart = r => String(r[LG.ID] || '').indexOf('bank:' + SPLIT_ID_PREFIX) === 0;
+  const left = values.filter(r => !isPart(r)), n = values.length - left.length;
+  for (let i = values.length - 1; n && i > 0; i--) if (isPart(values[i])) sheet.deleteRow(i + 1);
+  if (n) Logger.log('Investment Ledger: ' + n + ' deposit row(s) of the parts of a split removed — the transfer itself already counts them');
+  return left;
+}
+
+/**
+ * v1.1.187: "Hapi", "HAPI " and "HAPI" are one account: written in two ways it was two, with its balance counted twice and its orders
+ * apart from its Snapshot. The rows are not touched: whoever computes reads them through readLedger. The name used is the
+ * tracker's own (HAPI, IBKR), else the one in Investment Accounts, else the oldest row's (the last: newest first).
+ */
+function accountKey(name) { return String(name === null || name === undefined ? '' : name).replace(/\s+/g, ' ').trim().toLowerCase(); }
+/** → { key: name } of the ledger's accounts and of the `listed` ones ([{account}]). Pure. */
+function accountNames(ledgerValues, listed) {
+  const names = {};
+  Object.keys(BROKER_PATTERNS).concat([IBKR_ACCOUNT], (listed || []).map(a => a.account), ledgerValues.slice(1).map(r => r[LG.ACCOUNT]).reverse())
+    .forEach(name => { const k = accountKey(name); if (k && !names[k]) names[k] = String(name).trim(); });
+  return names;
+}
+/** The rows with each account by its one name (`col`, from 0); the history's TOTAL rows stay. Pure. */
+function sameAccountNames(values, col, names) {
+  return values.map((r, i) => {
+    const name = i && r[col] !== HISTORY_TOTAL ? names[accountKey(r[col])] : '';
+    if (!name || name === r[col]) return r;
+    const row = r.slice();
+    row[col] = name;
+    return row;
+  });
+}
+/** The Investment Ledger's values, one name per account. `listed`: Investment Accounts, `values`: the ledger, when already read. */
+function readLedger(sheet, listed, values) {
+  values = values || sheet.getDataRange().getValues();
+  return sameAccountNames(values, LG.ACCOUNT, accountNames(values, listed || listedAccounts()));
+}
+/** Investment Accounts, without creating it. */
+function listedAccounts() {
+  return SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_ACCOUNTS_SHEET) ? readInvestmentAccounts() : [];
+}
+
 function ledgerRow(e) {
   return [e.date, e.account, e.type, e.ticker || '', e.qty === '' || e.qty === undefined ? '' : e.qty,
     e.price === '' || e.price === undefined ? '' : e.price, e.amount, e.fee || '', e.currency || 'USD',
-    e.source || 'manual', e.notes || '', e.id || ''];
+    e.source || 'manual', cellText(e.notes || ''), e.id || ''];
 }
 
 function getOrCreateLedgerSheet() {
@@ -11393,12 +11492,12 @@ function runInvestmentsStep(range, opts) {
   opts = opts || {};
   const timeLap = lapTimer('investments');
   const ledgerSheet = getOrCreateLedgerSheet();
-  const ledgerValues = ledgerSheet.getDataRange().getValues();
+  const accounts = readInvestmentAccounts();
+  const ledgerValues = readLedger(ledgerSheet, accounts, removeSplitPartDeposits(ledgerSheet, ledgerSheet.getDataRange().getValues()));
   const ledgerIds = new Set(ledgerValues.slice(1).map(r => String(r[LG.ID] || '')).filter(Boolean));
   const capture = range ? captureBrokerEmails(range, ledgerIds)
     : { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
   timeLap('broker emails');
-  const accounts = readInvestmentAccounts();
   // v1.1.108: AFP Popular and BHD Fondos statements (locked PDFs) → Valuation, Deposit and Withdrawal rows
   const funds = range ? captureFundStatements(range, ledgerIds, accounts)
     : { events: [], parsed: 0, skipped: 0, unparsed: 0, threads: [], failedThreadIds: new Set(), unrecognized: [], readIds: [] };
@@ -11431,7 +11530,7 @@ function runInvestmentsStep(range, opts) {
     if (ibkr.ok) {
       ensureInvestmentAccount(IBKR_ACCOUNT, 'Broker', "Read from IBKR's Flex report (🔗 Connect IBKR) — deposits come in the report, " +
         'so leave the deposit keyword empty');
-      ibkrWarnings = checkIbkrLedger(ledgerSheet.getDataRange().getValues(), ibkr.report);
+      ibkrWarnings = checkIbkrLedger(readLedger(ledgerSheet, accounts), ibkr.report);
       const period = ibkrPeriodWarning(ibkr.report);   // v1.1.80
       if (period) { ibkrWarnings.push(period); Logger.log('⚠️ ' + period); }
     } else if (!ibkr.pending) ibkrWarnings = [ibkr.error];
@@ -11462,12 +11561,13 @@ function ensureInvestmentAccount(name, kind, notes) {
 /** Rebuilds Holdings from the ledger. */
 function refreshHoldings(timeLap) {
   timeLap = timeLap || (() => {});   // v1.1.87: the run's timings
-  const ledger = getOrCreateLedgerSheet();
-  applyDepositNoticeTypes(ledger);   // v1.1.93: HAPI "deposit arrived" rows → Deposit, unless a bank transfer counts them
+  const ledger = getOrCreateLedgerSheet(), listed = listedAccounts();
+  applyDepositNoticeTypes(ledger, listed);   // v1.1.93: HAPI "deposit arrived" rows → Deposit, unless a bank transfer counts them
+  const ledgerValues = readLedger(ledger, listed), names = accountNames(ledgerValues, listed);   // v1.1.187: read once — nothing below writes in it
   let usdRate = 0;
   try { usdRate = readDashboardRates(SpreadsheetApp.getActiveSpreadsheet()).USD; } catch (error) { usdRate = 0; }
-  const savings = savingsAccounts();   // v1.1.165
-  const h = computeHoldings(ledger.getDataRange().getValues(), { usdRate: usdRate, year: new Date().getFullYear(), savings: savings.map(a => a.account) });
+  const savings = savingsAccounts(listed);   // v1.1.165
+  const h = computeHoldings(ledgerValues, { usdRate: usdRate, year: new Date().getFullYear(), savings: savings.map(a => a.account) });
   h.savings.forEach(v => { const a = savings.filter(x => x.account.toLowerCase() === v.account.toLowerCase())[0]; v.minimum = a ? a.minimum : 0; });
   const now = new Date(), todayKey = normalizeDateForCompare(now);
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
@@ -11475,7 +11575,7 @@ function refreshHoldings(timeLap) {
     // v1.1.134: crypto's day and its 30 days, from Coinbase; v1.1.185: both from the daily candles
     cryptoDaily: fetchCryptoDaily(h.positions.map(p => p.ticker), now.getTime()) };
   timeLap('holdings and crypto prices');
-  const seenWithDay = latestHistoryPrices(readHistory(), todayKey, true), prevPrices = splitAdjustedPrices(seenWithDay, h.positions);
+  const seenWithDay = latestHistoryPrices(readHistory(names), todayKey, true), prevPrices = splitAdjustedPrices(seenWithDay, h.positions);
   priceOpts.seen = {};
   Object.keys(seenWithDay).forEach(k => { priceOpts.seen[k] = { day: seenWithDay[k].day, price: prevPrices[k] }; });
   h.usdRate = usdRate;   // v1.1.115: the fallback of RATE_USD in its formulas
@@ -11513,12 +11613,12 @@ function refreshHoldings(timeLap) {
   timeLap('portfolio history');
   const current = {};
   valueRows.forEach(r => { current[r.account] = (current[r.account] || 0) + (Number(r.value) || 0); });
-  h.returns = computeReturns(ledger.getDataRange().getValues(), current, { usdRate: usdRate, today: todayKey });
+  h.returns = computeReturns(ledgerValues, current, { usdRate: usdRate, today: todayKey });
   const byAccount = {};
   valueRows.forEach(r => { byAccount[r.account] = (byAccount[r.account] || 0) + (Number(r.value) || 0); });
   // v1.1.117: Performance and the value over time at the right of Other accounts, "Where it is" under them; then the notes
-  const history = readHistory();
-  h.years = investmentYears(ledger.getDataRange().getValues(), history, current,   // v1.1.178
+  const history = readHistory(names);
+  h.years = investmentYears(ledgerValues, history, current,   // v1.1.178
     { usdRate: usdRate, today: todayKey, savings: savings.map(a => a.account) });
   const end = writePerformanceBlock(built.sheet, built.rows.lower, h.returns, history,
     Object.keys(byAccount).map(a => ({ account: a, value: byAccount[a] })),
@@ -11529,7 +11629,7 @@ function refreshHoldings(timeLap) {
   writeHoldingsNotes(built.sheet, h.warnings, Math.max(below, yearsEnd) + 2);
   timeLap('performance');
   // v1.1.42: every deposit notice without a recorded deposit goes to Unrecognized; recorded ones drop off it
-  const notices = checkDepositNotices(ledger.getDataRange().getValues());
+  const notices = checkDepositNotices(ledgerValues);
   if (notices.missing.length || notices.matchedIds.length) {
     recordUnrecognized(notices.missing, notices.matchedIds, new Date());
     h.unmatchedDeposits = notices.missing.length;
@@ -11611,8 +11711,8 @@ function settleDepositNotices(ledgerValues) {
 
 /** v1.1.93: writes the Type changes settleDepositNotices asks for (a few cells, found by Id).
  *  v1.1.94: also rewrites the long v1.1.93 note of those rows with the short one. */
-function applyDepositNoticeTypes(ledger) {
-  const values = ledger.getDataRange().getValues();
+function applyDepositNoticeTypes(ledger, listed) {
+  const values = readLedger(ledger, listed);
   const change = settleDepositNotices(values);
   const type = {};
   change.toDeposit.forEach(id => { type[id] = 'Deposit'; });
@@ -11748,17 +11848,14 @@ function recordPortfolioHistory(valueRows, todayKey) {
   const today = rowsToday.map(r => [day, r.account, r.ticker, r.qty, r.price === '' ? '' : +Number(r.price).toPrecision(10), +Number(r.value).toFixed(2),
     r.dayChange === '' || r.dayChange === undefined ? '' : +Number(r.dayChange).toPrecision(6)])
     .concat([[day, HISTORY_TOTAL, '', '', '', +total.toFixed(2), '']]);
-  const all = today.concat(kept);
-  if (last > 1) sheet.getRange(2, 1, last - 1, HISTORY_HEADERS.length).clearContent();
-  ensureRowCapacity(sheet, all.length + 1);
-  sheet.getRange(2, 1, all.length, HISTORY_HEADERS.length).setValues(all);
+  replaceRows(sheet, today.concat(kept), HISTORY_HEADERS.length);   // v1.1.187
   sortSheetByDateDesc(sheet, 1);
   return { rows: today.length, total: total };
 }
 
-function readHistory() {
+function readHistory(names) {   // v1.1.187: names (accountNames), each account by its one name
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HISTORY_SHEET);
-  return sheet ? sheet.getDataRange().getValues() : [HISTORY_HEADERS];
+  return sheet ? sameAccountNames(sheet.getDataRange().getValues(), 1, names || {}) : [HISTORY_HEADERS];
 }
 
 /**
@@ -12385,9 +12482,10 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
 function investmentsReportData(kind, opts) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const ledgerSheet = ss.getSheetByName(INVESTMENT_LEDGER_SHEET);
-  let history = readHistory();
-  if (!ledgerSheet || history.length < 2) return null;
-  const ledger = ledgerSheet.getDataRange().getValues();
+  if (!ledgerSheet) return null;
+  const listed = listedAccounts(), ledger = readLedger(ledgerSheet, listed);
+  let history = readHistory(accountNames(ledger, listed));
+  if (history.length < 2) return null;
   const usdRate = opts.rates && opts.rates.USD || 0;
   let cryptoAt = null;
   if (kind === 'daily') {   // v1.1.73: crypto at 12:00 AM of the last two snapshots (the ends of the days compared)
@@ -12467,7 +12565,7 @@ function openValuationDialog() {
   const ledger = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_LEDGER_SHEET);
   const known = [];
   if (ledger && ledger.getLastRow() > 1) {
-    ledger.getRange(2, 1, ledger.getLastRow() - 1, LEDGER_HEADERS.length).getValues().forEach(r => {
+    readLedger(ledger).slice(1).forEach(r => {
       const a = String(r[LG.ACCOUNT] || '').trim();
       if (r[LG.TYPE] === 'Valuation' && a && known.indexOf(a) === -1) known.push(a);
     });
@@ -12713,10 +12811,7 @@ function savePortfolioPaste(entry) {
         String(r[LG.ACCOUNT]).trim().toLowerCase() === account.toLowerCase();
       const kept = existing.filter(r => !same(r));
       const replaced = existing.length - kept.length;
-      const all = kept.concat(snapshotRows(parsed, account, entry.date));
-      if (last > 1) sheet.getRange(2, 1, last - 1, width).clearContent();
-      ensureRowCapacity(sheet, all.length + 1);
-      sheet.getRange(2, 1, all.length, width).setValues(all);
+      replaceRows(sheet, kept.concat(snapshotRows(parsed, account, entry.date)), width);   // v1.1.187
       sortSheetByDateDesc(sheet, LG.DATE + 1);
       readInvestmentAccounts();
       refreshHoldings();
@@ -12740,7 +12835,7 @@ function openPortfolioPasteDialog() {
   const ledger = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(INVESTMENT_LEDGER_SHEET);
   const known = ['HAPI'];
   if (ledger && ledger.getLastRow() > 1) {
-    ledger.getRange(2, 1, ledger.getLastRow() - 1, LEDGER_HEADERS.length).getValues().forEach(r => {
+    readLedger(ledger).slice(1).forEach(r => {
       const a = String(r[LG.ACCOUNT] || '').trim();
       if (a && ['Snapshot', 'Buy', 'Sell'].indexOf(r[LG.TYPE]) !== -1 && known.indexOf(a) === -1) known.push(a);
     });
@@ -13128,7 +13223,7 @@ function startHereStatus(now) {
       { label: 'Connect IBKR', fn: 'openIbkrDialog' });
   };
   const ledger = ss.getSheetByName(INVESTMENT_LEDGER_SHEET);
-  const values = ledger ? ledger.getDataRange().getValues() : [];
+  const values = ledger ? readLedger(ledger) : [];
   if (!ledger || values.length < 2) {
     add('Investments (optional)', 'investments', 'Track your investments', 'optional',
       'HAPI: orders and dividends are read from its emails; start by pasting your positions from its screen. AFP Popular and BHD Fondos: their ' +
@@ -14574,8 +14669,9 @@ function saveSplit(id, parts) {
       messageId: SPLIT_ID_PREFIX + ctx.id + ':' + (n + 1) }));
     tx.getRange(i + 2, TX_COL.CATEGORY + 1).setValue(SPLIT_CATEGORY);
     tx.getRange(tx.getLastRow() + 1, 1, rows.length, rows[0].length).setValues(rows);
+    const notImported = importTypedTransfers();   // v1.1.187: before their sheets are rebuilt
     sortSheetByDateDesc(tx, TX_COL.DATE + 1);   // each part where its date goes, not at the end (reported)
-    try { rebuildDerivedSheets(); } catch (error) { Logger.log('Split saved; the transfer sheets update at the next run: ' + error); }
+    try { rebuildDerivedSheets(notImported); } catch (error) { Logger.log('Split saved; the transfer sheets update at the next run: ' + error); }
     Logger.log('✂️ Split ' + ctx.id + ' into ' + rows.length + ' parts');
     safeToast(rows.length + ' parts saved — the row stays as "' + SPLIT_CATEGORY + '".', '✂️ Split', 6);
     return { ok: true, message: '✂️ Split into ' + rows.length + ' parts: ' + checked.parts.map(p => p.category + ' ' +
@@ -14601,7 +14697,9 @@ function removeSplit(id) {
     const category = computeRecategorization(row, rules, keywords).category || '';
     tx.getRange(i + 2, TX_COL.CATEGORY + 1).setValue(category);
     tx.getRange(i + 2, TX_COL.AUTO_CATEGORY + 1).setValue(category || AUTO_NONE);
-    try { rebuildDerivedSheets(); } catch (error) { Logger.log('Split undone; the transfer sheets update at the next run: ' + error); }
+    const notImported = importTypedTransfers();   // v1.1.187
+    sortSheetByDateDesc(tx, TX_COL.DATE + 1);
+    try { rebuildDerivedSheets(notImported); } catch (error) { Logger.log('Split undone; the transfer sheets update at the next run: ' + error); }
     safeToast(n + ' part(s) deleted.', '✂️ Split undone', 6);
     return { ok: true, message: '✂️ Split undone: ' + n + ' part(s) deleted' + (category ? '; the row is "' + category + '" again.' : '.') };
   });
@@ -15847,7 +15945,7 @@ function dashboardPromotionRows(promotions, todayKey, cards, banks) {
     promoWhen(w.promo, w.first.slice(0, 7) === todayKey.slice(0, 7) ? todayKey : w.first.slice(0, 7) + '-01', promoMonthEnd(w.first)),
     [w.promo.min ? 'min ' + summaryMoney(w.promo.min) + (w.promo.minPer === 'purchase' ? ' a purchase' : '') : '',
       w.promo.cap ? 'cap ' + summaryMoney(w.promo.cap) : ''].filter(Boolean).join(' · ')])
-    .concat(more ? [['', '+' + more + ' more — every one in 🏷️ Promotions', '', '', '']] : []);
+    .concat(more ? [['', '… ' + more + ' more — every one in 🏷️ Promotions', '', '', '']] : []);   // v1.1.187: not "+3 more", which Sheets takes for a formula
 }
 
 /** Writes the block's rows (the daily run and the Dashboard build). Nothing when the Dashboard has no block yet. */
@@ -15866,7 +15964,7 @@ function refreshDashboardPromotions(promotions, banks) {
   const cols = wide ? [c0, c0 + 1, c0 + 2, c0 + 3, c0 + 4] : [2, 3, 7, 8, 11];
   cols.forEach((col, i) => {
     sheet.getRange(first, col, DASH_PROMOS_ROWS, 1).clearContent();
-    sheet.getRange(first, col, rows.length, 1).setValues(rows.map(r => [r[i]]));
+    sheet.getRange(first, col, rows.length, 1).setValues(rows.map(r => [cellText(r[i])]));
   });
   sheet.getRange(first, cols[2], DASH_PROMOS_ROWS, 1).setNumberFormat('0%');
   if (wide) {
@@ -16177,7 +16275,7 @@ function captureFundStatements(range, skipIds, accounts) {
     out.queries.push(query);   // v1.1.173: to mark only the threads not marked yet
     gmailSearchAll(query, MAX_THREADS_PER_RUN).threads.forEach(thread => {
       thread.getMessages().forEach(message => {
-        if (String(message.getFrom()).toLowerCase().indexOf(p.sender) === -1) return;
+        if (!senderIs(message.getFrom(), p.sender)) return;
         const when = message.getDate();
         if (when < range.start || when >= range.endExclusive) return;
         let result;

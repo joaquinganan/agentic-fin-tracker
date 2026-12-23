@@ -151,7 +151,7 @@ function captureFundStatements(range, skipIds, accounts) {
     out.queries.push(query);   // v1.1.173: to mark only the threads not marked yet
     gmailSearchAll(query, MAX_THREADS_PER_RUN).threads.forEach(thread => {
       thread.getMessages().forEach(message => {
-        if (String(message.getFrom()).toLowerCase().indexOf(p.sender) === -1) return;
+        if (!senderIs(message.getFrom(), p.sender)) return;
         const when = message.getDate();
         if (when < range.start || when >= range.endExclusive) return;
         let result;

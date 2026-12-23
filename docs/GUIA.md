@@ -148,7 +148,7 @@ Para ver otro año, elígelo en su celda; al correr **📊 Dashboard** vuelve a 
 - **Un movimiento que es de varias categorías** (desde v1.1.80): selecciona su fila en **Transactions**, **Bank
   Transfers** o **Incoming Transfers** y usa **📊 Tracker › ✂️ Split Transaction**. Pones una categoría y un monto por
   parte (por ejemplo, lo que te devolvió tu roommate: renta, luz y compra); solo se guarda cuando las partes suman el
-  total. La fila original se queda con la categoría **Split** —no cuenta ni como gasto ni como ingreso— y sigue
+  total. La fila original se queda con la categoría **Split** —no cuenta ni como gasto ni como ingreso; si es un depósito a tu bróker, en inversiones cuenta entero (v1.1.187)— y sigue
   reconociéndose en el estado de cuenta o en su correo, así que nada se duplica. Las partes aparecen debajo, con "↳" delante del
   nombre, y son las que cuentan en el Dashboard y en los resúmenes, cada una en su categoría. Para cambiarla, vuelve a
   abrir la ventana sobre la fila (o una de sus partes); para deshacerla, **Undo the split**. Escribir "Split" a mano no

@@ -63,12 +63,10 @@ const BANK_PATTERNS = {
     // v1.1.5: LAFISE actually sends from TWO different domains — consumption
     // alerts from bancolafise.com, but transfers ("<Name>, ¡Transferencia
     // exitosa!") from a separate digital@notificaciones.lafise.com address,
-    // confirmed directly by the user. Neither domain is a substring of the
-    // other, so fromDomain is broadened to the shared suffix 'lafise.com'
-    // (matches both) and searchQuery now ORs both exact addresses. This is
+    // confirmed directly by the user. searchQuery ORs the exact addresses. This is
     // why LAFISE transfers were invisible before — the old search only ever
     // looked for the consumption-alert sender.
-    fromDomain: 'lafise.com',
+    fromDomain: ['lafise.com', 'lafise.com.do', 'bancolafise.com'],   // v1.1.187: each domain, whole (senderIs)
     // v1.1.51: incoming "Pagos al Instante" transfers come from a third address
     // v1.1.61: two more, from real samples: card payments (bancanet@notificaciones.lafise.com) and a second card-alert
     // template (notificacioneslafisedo@lafise.com.do). Neither was searched, so neither ever reached the sheet.
@@ -149,7 +147,7 @@ const BANK_PATTERNS = {
   // v1.1.60: two more banks, from real samples
   SCOTIABANK: {
     name: 'SCOTIABANK',
-    fromDomain: 'scotiabank.com',                        // alertas@scotiabank.com, and *.scotiabank.com.do
+    fromDomain: ['scotiabank.com', 'scotiabank.com.do'],   // alertas@scotiabank.com, and *.scotiabank.com.do
     searchQuery: 'from:alertas@scotiabank.com OR from:scotiabank.com.do',
     extractors: { consumo: extractSCOTIABANKConsumoTransactions, incoming: extractSCOTIABANKIncomingTransactions,   // v1.1.61: incoming
       transfer: extractSCOTIABANKTransferTransactions, cardPayment: extractSCOTIABANKTransferTransactions },          // v1.1.69
@@ -164,7 +162,7 @@ const BANK_PATTERNS = {
   },
   QIK: {
     name: 'QIK',
-    fromDomain: '@qik.',                                 // notificaciones@qik.do, …@qik.com.do
+    fromDomain: ['qik.do', 'qik.com.do'],                  // notificaciones@qik.do, …@qik.com.do
     searchQuery: 'from:qik.do OR from:qik.com.do',
     extractors: { consumo: extractQIKConsumoTransactions },   // v1.1.61: also Código CASH withdrawals
     // v1.1.62: a Código CASH CREATED is not money out yet; the withdrawal comes in its own email ("… utilizado")
@@ -398,6 +396,19 @@ function isNonTransactionalEmail(subject, bodyText) {
   }
   return false;
 }
+
+/**
+ * v1.1.187: did this address send it? `allowed`: a domain (its subdomains too), a whole address, or a list of them. Only the
+ * address counts: it was looked for in the whole "From", where anyone can write a bank's address as their name. Pure.
+ */
+function senderIs(from, allowed) {
+  const text = String(from || '').trim().toLowerCase();
+  const address = (text.match(/<([^<>]*)>$/) || [null, text])[1].trim(), domain = address.slice(address.lastIndexOf('@') + 1);
+  if (address.indexOf('@') < 1 || /\s/.test(address)) return false;
+  return [].concat(allowed || []).some(a => a.indexOf('@') !== -1 ? address === a.toLowerCase() : domain === a.toLowerCase() || domain.endsWith('.' + a.toLowerCase()));
+}
+/** The bank whose address sent an email, or null. */
+function bankOfSender(from) { return Object.keys(BANK_PATTERNS).find(b => senderIs(from, BANK_PATTERNS[b].fromDomain)) || null; }
 
 /** Does the bank's own reader find a movement in this email? (an amount; or its template, with something not known yet) */
 function readsAMovement(bank, bankPattern, subject, plainText) {
@@ -744,16 +755,8 @@ function parseEmailMessage(message, rawCustomRules, stats) {
 
     // v1.0.5: bank by the sender's DOMAIN, not by the bank name appearing in
     // the text (Uber receipts mention "LAFISE" as the payment method).
-    let bank = null;
-    let bankPattern = null;
-    for (let bankName in BANK_PATTERNS) {
-      const pattern = BANK_PATTERNS[bankName];
-      if (pattern.fromDomain && fromAddress.toLowerCase().includes(pattern.fromDomain.toLowerCase())) {
-        bank = bankName;
-        bankPattern = pattern;
-        break;
-      }
-    }
+    const bank = bankOfSender(fromAddress);   // v1.1.187: of its address, not of the name it shows
+    const bankPattern = BANK_PATTERNS[bank];
     if (!bank) {
       stats.notOwnBank++;
       Logger.log("Bank not detected (sender domain not recognized): " + fromAddress + " | " + subject);
@@ -783,7 +786,8 @@ function parseEmailMessage(message, rawCustomRules, stats) {
     if (isNonTransactionalEmail(subject, plainText)) {
       // v1.1.60: a footer like "we'll never ask for your card's security code" isn't a security-code email. When the
       // bank's own extractor finds a real transaction (an amount), the email is read; otherwise it's filtered.
-      if (!readsAMovement(bank, bankPattern, subject, plainText)) {
+      // v1.1.187: never a reply or a forward: the alert it quotes was saved when it came, and was saved again here
+      if (REPLY_SUBJECT_RE.test(subject) || !readsAMovement(bank, bankPattern, subject, plainText)) {
         stats.nonTransactional++;
         Logger.log("Skipped non-transactional email: " + subject);
         return { items: [], status: 'filtered' };
@@ -2384,9 +2388,8 @@ function parseStatementPdf(message, pdf, bank, statement, rawCustomRules, stats)
 /** v1.1.55: a bank statement email (one this tracker reads: its bank has a statement reader and the subject matches). */
 function isStatementEmail(message) {
   const subject = message.getSubject() || '';
-  const from = String(message.getFrom ? message.getFrom() : '').toLowerCase();
-  return Object.keys(BANK_PATTERNS).some(b => !!bankStatementFor(BANK_PATTERNS[b], subject,
-    from.indexOf(BANK_PATTERNS[b].fromDomain) !== -1 ? message : null));   // v1.1.180: by hand, only the bank's own
+  const bank = bankOfSender(message.getFrom ? message.getFrom() : '');
+  return Object.keys(BANK_PATTERNS).some(b => !!bankStatementFor(BANK_PATTERNS[b], subject, b === bank ? message : null));   // v1.1.180: by hand, only the bank's own
 }
 
 /** v1.1.85: the statement reader a bank's email subject calls for — its `statement` or its `cardStatement` — or null. */

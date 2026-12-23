@@ -2,6 +2,26 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.187 (Dec 23, 2026) — what could damage data
+The points of the same regression that could lose, repeat or alter rows.
+- **Who sent an email.** The bank's address was looked for in the whole "From", where anyone can write it as their name. Only the
+  address counts now, by its whole domain (banks, HAPI, AFP Popular, BHD Fondos, Uber).
+- **A text from an email could become a formula.** Sheets takes a cell that starts with "=" or "+" for one. Those signs are removed
+  from shops, subjects, notes and promotion titles. The tracker's own "+3 more" in the promotions no longer starts with one.
+- **A bank's reply that quotes an alert was saved again** as a new purchase: replies and forwards are never read.
+- **A transfer to the broker shared with ✂️ Split counted twice**, whole and by its parts. It counts whole; the rows already added for
+  the parts are removed from the Investment Ledger by the next update.
+- **"Hapi" and "HAPI" were two accounts**, with the balance counted twice and the orders apart from their Snapshot. Capitals and
+  spaces no longer matter, also in the days Portfolio History already has. The rows are not changed.
+- **A run cut in the middle lost what only the sheet had.** Seven places cleared the rows and then wrote them: Portfolio
+  History, the transfer sheets, the notes of Raw_, Unrecognized, a pasted portfolio and the configuration. Each is now one write.
+  Transfers typed by hand get their id after they are saved, not before, and stay in their sheet if saving fails. The rates, month
+  and cards you typed on the Dashboard are kept while it is built again; a build cut half way went back to the default rates.
+- Found on the way: ✂️ Split erased the transfers typed by hand since the last run; and in Unrecognized, a row not seen in
+  a run lost its Gmail link.
+- Tests: `tests/v287.test.js` stops the run before each of its writes and checks what is left. The simulator refuses a text that Sheets
+  would take for a formula.
+
 ### v1.1.186 (Dec 23, 2026) — what a full regression found
 Eight problems the 899 tests didn't cover, found by running the tracker on real emails, cut files, other days and a separate formula engine.
 - **BHD "Transacciones entre mis productos" counted as spending.** Gmail writes the email's bold values as "*…*", so the

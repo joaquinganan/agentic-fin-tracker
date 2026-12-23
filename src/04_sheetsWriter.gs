@@ -474,6 +474,29 @@ function ensureRowCapacity(sheet, rows) {
   if (rows > max) sheet.insertRowsAfter(max, rows - max);
 }
 
+/**
+ * v1.1.187: the rows of a sheet, from `first` (2: under its header), replaced in ONE write; what is left of the ones before is written
+ * empty in it. They were cleared, and written after: a run stopped in between (the 6-minute limit, Stop) lost what only that
+ * sheet has — the days of Portfolio History, rows typed by hand, notes, your "Ignore".
+ */
+function replaceRows(sheet, rows, width, first) {
+  first = first || 2;
+  const n = Math.max(rows.length, sheet.getLastRow() - first + 1);
+  if (n < 1) return;
+  ensureRowCapacity(sheet, first + n - 1);
+  const empty = new Array(width).fill('');
+  sheet.getRange(first, 1, n, width).setValues(rows.concat(Array.from({ length: n - rows.length }, () => empty)));
+}
+
+/**
+ * v1.1.187: a text that comes from outside (an email, a report), for a cell. Sheets takes one that starts with "=" or "+" for a
+ * formula, and a formula can send what the sheet has to a web page. Those signs go (an apostrophe too: Sheets keeps it out
+ * of the value, and the next rewrite of the cell would make it a formula); the rest stays as it came. Pure.
+ */
+function cellText(text) {
+  return typeof text === 'string' ? text.replace(/^\s*['=+\-][\s'=+\-]*/, '') : text;
+}
+
 /** v1.1.124: the same for columns (the wide Holdings goes to AD; a new sheet has 26). */
 function ensureColumnCapacity(sheet, cols) {
   const max = sheet.getMaxColumns();
@@ -804,8 +827,8 @@ function selectNewTransactions(transactions, index) {
 
 function transactionToRow(t) {
   return [
-    t.date, t.bank, t.merchant, t.amount, t.currency || 'DOP', t.category || '',
-    t.description, t.subject, t.timestamp, t.isCredit ? 'YES' : 'NO',
+    t.date, t.bank, cellText(t.merchant), t.amount, t.currency || 'DOP', t.category || '',
+    cellText(t.description), cellText(t.subject), t.timestamp, t.isCredit ? 'YES' : 'NO',
     t.isCashback ? 'YES' : 'NO', t.type || 'Transaction', t.messageId || '', t.txRef || '',
     t.autoCategory !== undefined ? t.autoCategory : (t.category || AUTO_NONE)   // v1.1.54: rows typed by hand: none
   ];
@@ -1041,9 +1064,7 @@ function recategorizeAllTransactions(userEmail, opts) {   // v1.1.173: opts.rest
   let investmentKeywords = [];
   try { investmentKeywords = investmentDepositKeywords(); } catch (error) { Logger.log('Could not read Investment Accounts: ' + error); }
   let totalChanged = 0, renamed = 0;
-  // v1.1.54: rows typed by hand in Incoming Transfers are saved before that sheet is rebuilt below
-  try { importTypedIncomingRows(); } catch (error) { Logger.log('Could not save the rows typed in Incoming Transfers: ' + error); }
-  try { importTypedTransferRows('Bank Transfers', 'Transfer'); } catch (error) { Logger.log('Could not save the rows typed in Bank Transfers: ' + error); }   // v1.1.57
+  const notImported = importTypedTransfers();   // v1.1.54, v1.1.57: the rows typed by hand, before their sheets are rebuilt below
 
   const txSheet = ss.getSheetByName(TRANSACTIONS_SHEET);
   // v1.1.80: newest first again — the rows typed by hand (and a split's parts) were added at the end, and only the
@@ -1112,7 +1133,7 @@ function recategorizeAllTransactions(userEmail, opts) {   // v1.1.173: opts.rest
   }
 
   timeLap('categories');
-  const rebuildCounts = rebuildDerivedSheets();
+  const rebuildCounts = rebuildDerivedSheets(notImported);
   timeLap('derived sheets');
   // v1.1.24; v1.1.28: styles too (formatDataSheets, in its two parts to time each)
   styleTrackerSheets(opts && opts.restyle);
@@ -1173,7 +1194,8 @@ function migrateTransfersLayout(sheet) {
   return true;
 }
 
-function rebuildDerivedSheets() {
+/** `notImported` (importTypedTransfers): the transfer sheets with rows typed by hand that could not be saved: left as they are. */
+function rebuildDerivedSheets(notImported) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const txSheet = ss.getSheetByName(TRANSACTIONS_SHEET);
   if (!txSheet) return "no Transactions sheet";
@@ -1223,44 +1245,37 @@ function rebuildDerivedSheets() {
       existing.forEach(r => {
         if (r[6] !== '' && r[6] !== null) notes[rawNoteKey(r[0], r[2], r[4], r[7])] = r[6];
       });
-      sheet.getRange(2, 1, lastRow - 1, 8).clearContent();
     }
     const rows = (byBank[bank] || []).map(r => {
       const note = notes[rawNoteKey(r[0], r[2], r[4], r[7])];
       if (note !== undefined) r[6] = note;
       return r;
     });
+    replaceRows(sheet, rows, 8);   // v1.1.187
     if (rows.length > 0) {
-      ensureRowCapacity(sheet, rows.length + 1);
-      sheet.getRange(2, 1, rows.length, 8).setValues(rows);
       sheet.getRange(2, 1, rows.length, 1).setNumberFormat('yyyy-MM-dd');
       sheet.getRange(2, 5, rows.length, 1).setNumberFormat('#,##0.00');
     }
   });
 
-  const transfersSheet = getOrCreateTransfersSheet();
-  migrateTransfersLayout(transfersSheet);
-  const trLastRow = transfersSheet.getLastRow();
-  if (trLastRow > 1) transfersSheet.getRange(2, 1, trLastRow - 1, TRANSFERS_HEADERS.length).clearContent();
-  if (transfers.length > 0) {
-    ensureRowCapacity(transfersSheet, transfers.length + 1);
-    transfersSheet.getRange(2, 1, transfers.length, TRANSFERS_HEADERS.length).setValues(transfers);
-    transfersSheet.getRange(2, 1, transfers.length, 1).setNumberFormat('yyyy-MM-dd');
-    transfersSheet.getRange(2, 5, transfers.length, 1).setNumberFormat('#,##0.00');
+  const fill = (sheet, rows) => {
+    replaceRows(sheet, rows, TRANSFERS_HEADERS.length);   // v1.1.187
+    if (!rows.length) return;
+    sheet.getRange(2, 1, rows.length, 1).setNumberFormat('yyyy-MM-dd');
+    sheet.getRange(2, 5, rows.length, 1).setNumberFormat('#,##0.00');
+  };
+  const kept = notImported || [];
+  if (kept.indexOf('Bank Transfers') === -1) {
+    const transfersSheet = getOrCreateTransfersSheet();
+    migrateTransfersLayout(transfersSheet);
+    fill(transfersSheet, transfers);
   }
 
   // v1.1.51: Incoming Transfers — created the first time there's money received
   let inSheet = ss.getSheetByName(INCOMING_SHEET);
   if (incoming.length && !inSheet) inSheet = getOrCreateTransfersSheet(INCOMING_SHEET);
-  if (inSheet) {
-    const inLast = inSheet.getLastRow();
-    if (inLast > 1) inSheet.getRange(2, 1, inLast - 1, TRANSFERS_HEADERS.length).clearContent();
-    if (incoming.length) {
-      ensureRowCapacity(inSheet, incoming.length + 1);
-      inSheet.getRange(2, 1, incoming.length, TRANSFERS_HEADERS.length).setValues(incoming);
-      inSheet.getRange(2, 1, incoming.length, 1).setNumberFormat('yyyy-MM-dd');
-      inSheet.getRange(2, 5, incoming.length, 1).setNumberFormat('#,##0.00');
-    }
+  if (inSheet && kept.indexOf(INCOMING_SHEET) === -1) {
+    fill(inSheet, incoming);
     inSheet.getRange(1, 3).setValue('From');
   }
 
@@ -1556,12 +1571,32 @@ const DASH_THEME = {
 };
 
 /**
+ * v1.1.187: what you typed on the Dashboard and Cards (rates, month, cards' notes), kept while both are cleared and built
+ * again: a build cut half way lost it, and the next one started from the default rates. `null`: built, nothing to keep.
+ */
+const DASH_EDITS_PROPERTY = 'DASHBOARD_EDITS';
+function keepDashboardEdits(inputs) {
+  try {
+    const props = PropertiesService.getScriptProperties();
+    if (inputs) props.setProperty(DASH_EDITS_PROPERTY, JSON.stringify(inputs));
+    else props.deleteProperty(DASH_EDITS_PROPERTY);
+  } catch (error) { Logger.log('Could not keep what you edited on the Dashboard while it is rebuilt: ' + error); }
+}
+function keptDashboardEdits() {
+  try {
+    return JSON.parse(PropertiesService.getScriptProperties().getProperty(DASH_EDITS_PROPERTY) || '{}',
+      (key, v) => (typeof v === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(v) ? new Date(v) : v)) || {};
+  } catch (error) { return {}; }
+}
+
+/**
  * Reads what the user typed on the current Dashboard: from the named
  * ranges when they exist, otherwise from the v1.1.19/20 addresses (first
  * build of this layout). Pure apart from reading cells.
  */
 function readDashboardInputs(ss, sheet) {
-  const inputs = { month: DASH_CURRENT_MONTH, year: DASH_CURRENT_YEAR, usd: null, eur: null, cop: null, ratesUpdated: null, cards: null };
+  const inputs = Object.assign({ month: DASH_CURRENT_MONTH, year: DASH_CURRENT_YEAR, usd: null, eur: null, cop: null, ratesUpdated: null, cards: null },
+    keptDashboardEdits());   // v1.1.187: of a build cut half way; a cell with a value comes first
   if (!sheet) return inputs;
   const filled = v => v !== '' && v !== null && v !== undefined;
   const named = key => {
@@ -1973,6 +2008,7 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
   let sheet = ss.getSheetByName(DASH_SHEET);
   let inputs = readDashboardInputs(ss, sheet);
   if (opts && opts.currentYear) inputs = dashboardOnCurrentYear(inputs, new Date().getFullYear());
+  keepDashboardEdits(inputs);   // v1.1.187
   if (!sheet) sheet = ss.insertSheet(DASH_SHEET);
   else resetDashboardSheet(sheet);
   // v1.1.125: 🖥️ Display size — wide: a third panel in S:X (the month chart and its table, open), two more cards. No
@@ -2455,6 +2491,7 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
 
   timeLap('month table, chart and colors');
   buildCardsSheet(ss, config, inputs);   // v1.1.109
+  keepDashboardEdits(null);
   timeLap('Cards tab');
   buildOrRefreshCategoriesSheet(userEmail);
   timeLap('Categories tab');
@@ -2791,24 +2828,22 @@ function recordUnrecognized(entries, readIds, now) {
   rows = rows.filter(r => !read.has(String(r[idCol])));                       // read cleanly now → resolved
   const byId = {};
   rows.forEach(r => { byId[String(r[idCol])] = r; });
+  // v1.1.187: written on every row each time — Sheets reads a link back as its text, so a row not seen in a run lost it
+  const linkOf = id => !/^(typed|notice|ibkr):/.test(String(id)) ? '=HYPERLINK("https://mail.google.com/mail/u/0/#all/' + id + '","Open")' : '';   // v1.1.54: not an email → no link (v1.1.80: nor an IBKR row)
   (entries || []).forEach(e => {
-    const link = !/^(typed|notice|ibkr):/.test(String(e.id)) ? '=HYPERLINK("https://mail.google.com/mail/u/0/#all/' + e.id + '","Open")' : '';   // v1.1.54: not an email → no link (v1.1.80: nor an IBKR row)
     const snippet = String(e.snippet || '').replace(/<https?:[^>]*>/g, ' ').replace(/https?:\/\/\S+/g, ' ')   // v1.1.37: no link noise
       .replace(/\s+/g, ' ').trim().substring(0, 300);
     const known = byId[e.id];
     if (known) {                                                               // seen before: refresh, keep the Status
-      known[3] = e.reason; known[4] = snippet; known[5] = link; known[8] = now;
+      known[3] = e.reason; known[4] = snippet; known[8] = now;
     } else {
-      const row = [e.date, e.bank, e.subject, e.reason, snippet, link, 'New', now, now, e.id];
+      const row = [e.date, e.bank, e.subject, e.reason, snippet, '', 'New', now, now, e.id];
       rows.push(row); byId[e.id] = row;
     }
   });
   rows.sort((a, b) => (b[0] instanceof Date ? b[0].getTime() : 0) - (a[0] instanceof Date ? a[0].getTime() : 0));
-  if (last > 1) sheet.getRange(2, 1, last - 1, width).clearContent();
-  if (rows.length) {
-    ensureRowCapacity(sheet, rows.length + 1);
-    sheet.getRange(2, 1, rows.length, width).setValues(rows);
-  }
+  rows.forEach(r => { [2, 3, 4].forEach(c => { r[c] = cellText(r[c]); }); r[5] = linkOf(r[idCol]); });
+  replaceRows(sheet, rows, width);   // v1.1.187
   return rows.filter(r => r[6] !== 'Ignore').length;
 }
 
@@ -2937,6 +2972,19 @@ function onEditTransferCategory(e) {
 }
 
 /** Rows typed by hand in Incoming Transfers → Transactions (Type Incoming, negative, your category kept). */
+/**
+ * v1.1.187: the rows typed by hand in both transfer sheets → Transactions; always before rebuildDerivedSheets, which rewrites those
+ * sheets (✂️ Split did it without this, and the rows typed since the last run were gone). → the sheets that could not be saved.
+ */
+function importTypedTransfers() {
+  return [[INCOMING_SHEET, 'Incoming'], ['Bank Transfers', 'Transfer']].filter(([name, type]) => {
+    try { importTypedTransferRows(name, type); return false; } catch (error) {
+      Logger.log('Could not save the rows typed in ' + name + ' (they stay there): ' + error);
+      return true;
+    }
+  }).map(x => x[0]);
+}
+
 function importTypedIncomingRows(now) {
   return importTypedTransferRows(INCOMING_SHEET, 'Incoming', now);
 }
@@ -2984,12 +3032,13 @@ function importTypedTransferRows(sheetName, type, now) {
       }
     });
   }
-  const add = [], bad = [];
+  const add = [], bad = [], ids = [];
+  const nameOf = r => cellText(String(r[2] || '').trim()) || 'Added by hand';
   let repaired = 0;
   values.forEach((r, i) => {
     if (String(r[W - 1] || '').trim()) return;                                    // has an Id: it comes from Transactions
     if (r.slice(0, W - 1).every(x => x === '' || x === null)) return;             // empty row
-    if (r[0] && saved.has(keyOf(r[0], r[2], typedAmount(r[4]) || 0))) return;   // an older sheet's row
+    if (r[0] && saved.has(keyOf(r[0], nameOf(r), typedAmount(r[4]) || 0))) return;   // an older sheet's row; v1.1.187: or saved by a run cut right after
     // v1.1.58: the day as yyyy-mm-dd text first, then a NEW date at noon. v1.1.57 passed the cell's own Date on, and
     // rows pasted from Excel (real dates) were saved with none, while rows pasted as text kept theirs (reported)
     const dayKey = r[0] === '' || r[0] === null ? '' : String(normalizeDateForCompare(r[0]) || '').trim();
@@ -2997,7 +3046,7 @@ function importTypedTransferRows(sheetName, type, now) {
     const d = dm ? new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), 12, 0, 0) : null;
     const amount = typedAmount(r[4]);   // v1.1.66: NaN for a format it can't read safely
     if (!d || isNaN(d.getTime()) || !(amount > 0)) { bad.push(r); return; }
-    const uk = (String(r[2] || '').trim() || 'Added by hand') + '|' + amount.toFixed(2);
+    const uk = nameOf(r) + '|' + amount.toFixed(2);
     if (undated[uk] && undated[uk].length) {        // the same row, saved without its date: date it, don't add it again
       const found = undated[uk].shift();
       tx.getRange(found.row, TX_COL.DATE + 1).setValue(d).setNumberFormat('yyyy-MM-dd');
@@ -3006,16 +3055,19 @@ function importTypedTransferRows(sheetName, type, now) {
       return;
     }
     const cur = String(r[5] || '').trim().toUpperCase();
-    const merchant = String(r[2] || '').trim() || 'Added by hand';
+    const merchant = nameOf(r);
     const id = 'manual:' + now.getTime() + ':' + (incoming ? 'in' : 'out') + ':' + (i + 2);
     add.push({ date: d, bank: String(r[1] || '').trim().toUpperCase() || 'MANUAL', merchant: merchant,
       amount: incoming ? -amount : amount, currency: VALID_CURRENCIES.has(cur) ? cur : 'DOP', category: String(r[3] || '').trim(),
       autoCategory: AUTO_NONE, type: type, description: merchant, reversal: false, timeKey: '', txRef: '',
       subject: 'Added by hand in ' + sheetName, timestamp: now.toISOString(), messageId: id, isCredit: incoming, isCashback: false });
-    sheet.getRange(i + 2, W).setValue(id);             // never imported twice, even if the rebuild doesn't follow
+    ids.push([i + 2, id]);
   });
   if (add.length) {
-    saveTransactions(add);
+    if (saveTransactions(add).failed) throw new Error('Transactions could not be written');
+    // never imported twice, even if the rebuild doesn't follow. v1.1.187: after saving — a run cut in between left rows
+    // that looked saved and were not, and the next one erased them
+    ids.forEach(([row, id]) => sheet.getRange(row, W).setValue(id));
     // v1.1.58: read back what was saved — a row without its date is dated now, and the log says so
     const want = {};
     add.forEach(t => { want[t.messageId] = t.date; });
@@ -3085,7 +3137,7 @@ function reconcileRideReceipts(now, since, daily) {
   const after = Utilities.formatDate(new Date(Math.max(from.getTime() - 86400000,   // v1.1.174: from a few days before the oldest one open
     now.getTime() - (dayNumber(now) - Math.min.apply(null, open.map(x => x.day)) + 3) * 86400000)), Session.getScriptTimeZone(), 'yyyy/MM/dd');
   GmailApp.search(RIDE_RECEIPT_QUERY + ' after:' + after, 0, 200).forEach(thread => thread.getMessages().forEach(m => {
-    if (!/uber\.com/i.test(String(m.getFrom() || '')) || !RIDE_RECEIPT_SUBJECT.test(String(m.getSubject() || ''))) return;
+    if (!senderIs(m.getFrom(), 'uber.com') || !RIDE_RECEIPT_SUBJECT.test(String(m.getSubject() || ''))) return;
     let text = '';
     try { text = typeof m.getBody === 'function' ? htmlToPlainText(m.getBody()) : ''; } catch (e) { text = ''; }
     const parsed = parseUberTripReceipt(text || emailPlainText(m));

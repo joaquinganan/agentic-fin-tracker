@@ -179,6 +179,8 @@ class FakeSheet {
   }
   /** A write into a cell hidden under a merge would be invisible in Sheets — treat it as a layout bug. */
   _write(r, c, v) {
+    // v1.1.187: a cell typed "+3 more" or "-x" shows #ERROR! or #NAME? — a text of the tracker never starts so (cellText)
+    if (typeof v === 'string' && /^\s*['+-](?!\s*[\d.,]*%?$)/.test(v)) throw new Error('Mock: Sheets takes this text for a formula: ' + v.slice(0, 60));
     if (v !== '' && v !== null && v !== undefined) {
       const covered = this.merges.find(m => r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2 && !(r === m.r1 && c === m.c1));
       if (covered) throw new Error(`Mock: wrote "${String(v).slice(0, 40)}" to R${r}C${c}, hidden under merge R${covered.r1}C${covered.c1}`);

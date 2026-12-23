@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.186"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.187"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -925,7 +925,6 @@ function saveSetupConfig(config) {
       getOrCreateSheet(CONFIG_SHEET);
       const ss = SpreadsheetApp.getActiveSpreadsheet();
       const sheet = ss.getSheetByName(CONFIG_SHEET);
-      sheet.clear();
       forgetSheetStyle(CONFIG_SHEET);   // v1.1.174
 
       if (!Array.isArray(config.otherIncomes) && Number(config.otherIncome) > 0) {   // v1.1.59: the older single field
@@ -961,7 +960,10 @@ function saveSetupConfig(config) {
         ["notifyHour", Number(n.hour) || 8],
         ["notifySections", JSON.stringify(Object.assign({}, SUMMARY_SECTIONS_DEFAULT, n.sections || {}))]
       ]);
-      sheet.getRange(1, 1, rows.length, 2).setValues(rows);
+      // v1.1.187: written over the one before — it was cleared first, and a cut in between left no configuration at all
+      const width = Math.max(2, sheet.getLastColumn());
+      sheet.clearFormats();
+      replaceRows(sheet, rows.map(r => r.concat(new Array(width - 2).fill(''))), width, 1);
       ensureConfigNamedRanges();
       savePdfPassword(config.pdfPassword);   // v1.1.97: to the user properties — it is not one of the rows above
       Logger.log("✅ Config saved successfully");
@@ -1599,6 +1601,7 @@ function resetSystem() {
         if (ss.getSheets().length > 1) ss.deleteSheet(s);
       });
       deleteSystemTriggers(); // v1.1.19 (M12) / v1.1.24: only this system's triggers
+      keepDashboardEdits(null);   // v1.1.187
       PropertiesService.getScriptProperties().deleteProperty(LAST_RUN_PROPERTY);   // v1.1.49: no "last update" from before the reset
       savePdfPassword({ remove: true });   // v1.1.97
       ui.alert("✅ System reset (" + toDelete.length + " sheet(s) deleted). Run Setup Wizard to start again.");

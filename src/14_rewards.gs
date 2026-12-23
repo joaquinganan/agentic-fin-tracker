@@ -550,7 +550,7 @@ function dashboardPromotionRows(promotions, todayKey, cards, banks) {
     promoWhen(w.promo, w.first.slice(0, 7) === todayKey.slice(0, 7) ? todayKey : w.first.slice(0, 7) + '-01', promoMonthEnd(w.first)),
     [w.promo.min ? 'min ' + summaryMoney(w.promo.min) + (w.promo.minPer === 'purchase' ? ' a purchase' : '') : '',
       w.promo.cap ? 'cap ' + summaryMoney(w.promo.cap) : ''].filter(Boolean).join(' · ')])
-    .concat(more ? [['', '+' + more + ' more — every one in 🏷️ Promotions', '', '', '']] : []);
+    .concat(more ? [['', '… ' + more + ' more — every one in 🏷️ Promotions', '', '', '']] : []);   // v1.1.187: not "+3 more", which Sheets takes for a formula
 }
 
 /** Writes the block's rows (the daily run and the Dashboard build). Nothing when the Dashboard has no block yet. */
@@ -569,7 +569,7 @@ function refreshDashboardPromotions(promotions, banks) {
   const cols = wide ? [c0, c0 + 1, c0 + 2, c0 + 3, c0 + 4] : [2, 3, 7, 8, 11];
   cols.forEach((col, i) => {
     sheet.getRange(first, col, DASH_PROMOS_ROWS, 1).clearContent();
-    sheet.getRange(first, col, rows.length, 1).setValues(rows.map(r => [r[i]]));
+    sheet.getRange(first, col, rows.length, 1).setValues(rows.map(r => [cellText(r[i])]));
   });
   sheet.getRange(first, cols[2], DASH_PROMOS_ROWS, 1).setNumberFormat('0%');
   if (wide) {
