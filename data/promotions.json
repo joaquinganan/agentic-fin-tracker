@@ -1,18 +1,18 @@
 {
  "version": 1,
- "updated": "2026-12-11",
+ "updated": "2026-12-23",
  "banks": {
   "BANESCO": {
    "published": "2026-12",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   "BDI": {
    "published": "2026-12",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   "LAFISE": {
    "published": "2026-12",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   }
  },
  "promotions": [
@@ -40,85 +40,7 @@
    "capPer": "period",
    "notes": "",
    "source": "https://www.banesco.com.do/promociones/ferreteria-ochoa/",
-   "checked": "2026-12-11"
-  },
-  {
-   "id": "banesco-mbs-2026-12",
-   "bank": "BANESCO",
-   "title": "MBS Stores",
-   "cards": [
-    "Clásica",
-    "Gold",
-    "Platinum",
-    "Black"
-   ],
-   "categories": [],
-   "merchants": [
-    "MBS"
-   ],
-   "rate": 0.2,
-   "days": [],
-   "from": "2026-12-11",
-   "until": "2026-12-13",
-   "min": 2000,
-   "minPer": "period",
-   "cap": 2000,
-   "capPer": "period",
-   "notes": "",
-   "source": "https://www.banesco.com.do/promociones/promo-mbs-store/",
-   "checked": "2026-12-11"
-  },
-  {
-   "id": "banesco-ikea-2026-12",
-   "bank": "BANESCO",
-   "title": "Ikea",
-   "cards": [
-    "Clásica",
-    "Gold",
-    "Platinum",
-    "Black"
-   ],
-   "categories": [],
-   "merchants": [
-    "IKEA"
-   ],
-   "rate": 0.2,
-   "days": [],
-   "from": "2026-12-11",
-   "until": "2026-12-13",
-   "min": 5000,
-   "minPer": "period",
-   "cap": 4000,
-   "capPer": "period",
-   "notes": "",
-   "source": "https://www.banesco.com.do/promociones/promo-ikea/",
-   "checked": "2026-12-11"
-  },
-  {
-   "id": "banesco-pinturas-2026-12",
-   "bank": "BANESCO",
-   "title": "Pinturas y Colores",
-   "cards": [
-    "Clásica",
-    "Gold",
-    "Platinum",
-    "Black"
-   ],
-   "categories": [],
-   "merchants": [
-    "PINTURAS Y COLORES"
-   ],
-   "rate": 0.15,
-   "days": [],
-   "from": "2026-12-08",
-   "until": "2026-12-10",
-   "min": 2000,
-   "minPer": "period",
-   "cap": 2000,
-   "capPer": "period",
-   "notes": "",
-   "source": "https://www.banesco.com.do/promociones/promo-aliado-pinturas-y-colores/",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   {
    "id": "banesco-amazon-tue-2026-12",
@@ -148,7 +70,7 @@
    "capPer": "period",
    "notes": "US$200 minimum, US$50 cap; courier payments excluded",
    "source": "https://www.banesco.com.do/promociones/promo-martesamazon/",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   {
    "id": "banesco-coffee-mon-2026-12",
@@ -181,7 +103,7 @@
    "capPer": "period",
    "notes": "no delivery",
    "source": "https://www.banesco.com.do/promociones/promo-lunes-coffee-shop/",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   {
    "id": "banesco-licor-wed-2026-12",
@@ -213,7 +135,7 @@
    "capPer": "period",
    "notes": "no delivery",
    "source": "https://www.banesco.com.do/promociones/promociones-diciembre/",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   {
    "id": "banesco-cine-pizza-thu-2026-12",
@@ -247,7 +169,7 @@
    "capPer": "period",
    "notes": "no delivery",
    "source": "https://www.banesco.com.do/promociones/promo-jueves-cine-y-pizzerias-2/",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   {
    "id": "banesco-clubes-fri-sun-2026-12",
@@ -283,7 +205,7 @@
    "capPer": "period",
    "notes": "",
    "source": "https://www.banesco.com.do/promociones/promo-viernes-a-domingos-clubes/",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   {
    "id": "banesco-salones-sat-2026-12",
@@ -313,7 +235,7 @@
    "capPer": "period",
    "notes": "",
    "source": "https://www.banesco.com.do/promociones/promo-sabados-salones-de-belleza-y-barberia/",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   {
    "id": "banesco-gas-fri-2026-12",
@@ -343,7 +265,7 @@
    "capPer": "period",
    "notes": "Clásica: min RD$3,000, cap RD$1,000; Gold 4,000/1,500; Platinum 5,000/2,000; Infinite-Black 6,000/3,000",
    "source": "https://www.banesco.com.do/promociones/promo-viernes-gasolineras/",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   {
    "id": "bdi-zara-mon-2026",
@@ -575,90 +497,6 @@
    "checked": "2026-12-11"
   },
   {
-   "id": "lafise-bmcargo-2026-12",
-   "bank": "LAFISE",
-   "title": "BM Cargo",
-   "cards": [],
-   "categories": [],
-   "merchants": [
-    "BM CARGO"
-   ],
-   "rate": 0.25,
-   "days": [],
-   "from": "2026-12-03",
-   "until": "2026-12-12",
-   "min": null,
-   "minPer": null,
-   "cap": null,
-   "capPer": null,
-   "notes": "eligible cards, minimum and cap: see the rule (PDF)",
-   "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-bm-cargo-diciembre-2026.pdf",
-   "checked": "2026-12-11"
-  },
-  {
-   "id": "lafise-jumbo-2026-12",
-   "bank": "LAFISE",
-   "title": "Jumbo",
-   "cards": [],
-   "categories": [],
-   "merchants": [
-    "JUMBO"
-   ],
-   "rate": 0.15,
-   "days": [],
-   "from": "2026-12-11",
-   "until": "2026-12-13",
-   "min": null,
-   "minPer": null,
-   "cap": null,
-   "capPer": null,
-   "notes": "eligible cards, minimum and cap: see the rule (PDF)",
-   "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-jumbo-multibanco-navidad-diciembre-2026.pdf",
-   "checked": "2026-12-11"
-  },
-  {
-   "id": "lafise-sirena-2026-12",
-   "bank": "LAFISE",
-   "title": "Sirena",
-   "cards": [],
-   "categories": [],
-   "merchants": [
-    "SIRENA"
-   ],
-   "rate": 0.25,
-   "days": [],
-   "from": "2026-12-11",
-   "until": "2026-12-13",
-   "min": null,
-   "minPer": null,
-   "cap": null,
-   "capPer": null,
-   "notes": "eligible cards, minimum and cap: see the rule (PDF)",
-   "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-lasirena-navidad-juguetes-diciembre-2026.pdf",
-   "checked": "2026-12-11"
-  },
-  {
-   "id": "lafise-amazon-2026-12",
-   "bank": "LAFISE",
-   "title": "Amazon",
-   "cards": [],
-   "categories": [],
-   "merchants": [
-    "AMAZON"
-   ],
-   "rate": 0.2,
-   "days": [],
-   "from": "2026-12-14",
-   "until": "2026-12-15",
-   "min": null,
-   "minPer": null,
-   "cap": null,
-   "capPer": null,
-   "notes": "eligible cards, minimum and cap: see the rule (PDF)",
-   "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-amazon-gift-cards-diciembre-2026.pdf",
-   "checked": "2026-12-11"
-  },
-  {
    "id": "lafise-licorerias-2026-12",
    "bank": "LAFISE",
    "title": "Liquor stores",
@@ -679,7 +517,7 @@
    "capPer": null,
    "notes": "eligible cards, minimum and cap: see the rule (PDF)",
    "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-licorerias-diciembre-2026.pdf",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   {
    "id": "lafise-jugueterias-2026-12",
@@ -702,7 +540,7 @@
    "capPer": null,
    "notes": "eligible cards, minimum and cap: see the rule (PDF)",
    "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-jugueterias-diciembre-2026.pdf",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   {
    "id": "lafise-supermercados-2026-12",
@@ -723,7 +561,7 @@
    "capPer": null,
    "notes": "eligible cards, minimum and cap: see the rule (PDF)",
    "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-supermercados-cena-de-navidad-diciembre-2026.pdf",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   {
    "id": "lafise-salones-2026-12-a",
@@ -744,7 +582,7 @@
    "capPer": null,
    "notes": "eligible cards, minimum and cap: see the rule (PDF)",
    "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-salones-barberias-diciembre-2026.pdf",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   {
    "id": "lafise-salones-2026-12-b",
@@ -765,7 +603,7 @@
    "capPer": null,
    "notes": "eligible cards, minimum and cap: see the rule (PDF)",
    "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-salones-barberias-diciembre-2026.pdf",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
   },
   {
    "id": "lafise-merca-jumbo-2026-12",
@@ -786,7 +624,70 @@
    "capPer": null,
    "notes": "eligible cards, minimum and cap: see the rule (PDF)",
    "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-merca-jumbo-fin-de-ano-diciembre-2026.pdf",
-   "checked": "2026-12-11"
+   "checked": "2026-12-23"
+  },
+  {
+   "bank": "BANESCO",
+   "categories": [],
+   "minPer": "period",
+   "capPer": "period",
+   "checked": "2026-12-23",
+   "id": "banesco-aliss-2026-12",
+   "title": "Aliss",
+   "cards": [
+    "Clásica",
+    "Gold",
+    "Platinum",
+    "Black"
+   ],
+   "merchants": [
+    "ALISS"
+   ],
+   "rate": 0.2,
+   "days": [],
+   "from": "2026-12-19",
+   "until": "2026-12-20",
+   "min": 2000,
+   "cap": 2000,
+   "notes": "DOP purchases in physical and online stores",
+   "source": "https://www.banesco.com.do/promociones/promo-aliss-2/"
+  },
+  {
+   "bank": "BANESCO",
+   "categories": [],
+   "minPer": "period",
+   "capPer": "period",
+   "checked": "2026-12-23",
+   "id": "banesco-comida-rapida-sun-2026-12",
+   "title": "Fast food restaurants",
+   "cards": [
+    "Clásica",
+    "Gold",
+    "Platinum",
+    "Black",
+    "Connect Miles",
+    "Air Europa"
+   ],
+   "merchants": [
+    "MCDONALD",
+    "BURGER KING",
+    "WENDY",
+    "KFC",
+    "POPEYES",
+    "PIZZA HUT",
+    "SUBWAY",
+    "DOMINO"
+   ],
+   "rate": 0.15,
+   "days": [
+    0
+   ],
+   "from": "2026-12-06",
+   "until": "2026-12-27",
+   "min": 3000,
+   "cap": 2000,
+   "notes": "Sundays Dec 6, 13, 20, 27; delivery applies; merchant list is a guess of common chains (the bank names none)",
+   "source": "https://www.banesco.com.do/promociones/promo-domingos-comida-rapida-2/"
   }
  ]
 }
