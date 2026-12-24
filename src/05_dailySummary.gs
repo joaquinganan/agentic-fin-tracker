@@ -112,6 +112,32 @@ function computeNetIncomeDop(config, rates) {
   return salary + moneyLinesDop(incomes, rates) - moneyLinesDop(config.otherDeductions || [], rates);
 }
 
+/**
+ * v1.1.191 (the Dashboard and the emails had two usual months): each category's, as the Year tab's *Usual month* computes it: the average
+ * of the year's other months that have ended — with fewer than three, the last ones of the year before complete them —, over those with any
+ * spending; a fixed category with about the same amount in the three months before `monthKey` has that amount.
+ * `byMonth`: { "yyyy-mm": { category: DOP } }; `runningKey`: the month of today → { byCategory, total, months (the ones averaged) }. Pure.
+ */
+function usualMonth(byMonth, monthKey, runningKey) {
+  const year = Number(monthKey.slice(0, 4)), month = Number(monthKey.slice(5, 7));
+  const keyOf = (y, m) => y + '-' + String(m).padStart(2, '0');
+  const of = (key, cat) => (byMonth[key] || {})[cat] || 0;
+  const spent = key => Object.keys(byMonth[key] || {}).reduce((sum, c) => sum + byMonth[key][c], 0) > 0;
+  const own = Object.keys(byMonth).filter(k => Number(k.slice(0, 4)) === year && k !== monthKey && k < runningKey);
+  const others = own.filter(spent).length;
+  const keys = own.concat([12, 11, 10].filter((_, i) => others <= 2 - i).map(m => keyOf(year - 1, m))), months = keys.filter(spent).sort();
+  const three = [1, 2, 3].map(k => (month > k ? keyOf(year, month - k) : keyOf(year - 1, month - k + 12)));
+  const out = { byCategory: {}, total: 0, months: months }, cats = {};
+  keys.concat(three).forEach(k => Object.keys(byMonth[k] || {}).forEach(c => { cats[c] = true; }));
+  Object.keys(cats).forEach(c => {
+    const last = three.map(k => of(k, c)), mean = last.reduce((sum, v) => sum + v, 0) / 3;
+    const same = isFixedCategory(c) && last.every(v => v > 0 && v >= (1 - USUAL_FIXED_MARGIN) * mean && v <= (1 + USUAL_FIXED_MARGIN) * mean);
+    out.byCategory[c] = same ? mean : months.length ? keys.reduce((sum, k) => sum + of(k, c), 0) / months.length : 0;
+    out.total += out.byCategory[c];
+  });
+  return out;
+}
+
 const SUMMARY_PACE_FROM_DAY = 5;   // before it, one purchase decides the month's pace (the Dashboard too, v1.1.174)
 /**
  * Everything the email needs about the day before `opts.today`. Pure (no
@@ -135,7 +161,7 @@ function computeDailySummary(values, opts) {
     dayOfMonth: day.getDate(), daysInMonth: new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate(),
     netIncomeDop: Number(opts.netIncomeDop) || 0
   };
-  const monthsSeen = {};
+  const monthsSeen = {}, byMonth = {};   // byMonth: v1.1.191, for the usual month
   const windowStartKey = shiftKey(-SUMMARY_TYPICAL_WINDOW_DAYS);
   const weekStartKey = shiftKey(-6);          // v1.1.26: last 7 days incl. yesterday
   const dayTotals = {};
@@ -200,6 +226,7 @@ function computeDailySummary(values, opts) {
       s.prevMonthAny = true;
       if (Number(key.slice(8, 10)) <= s.dayOfMonth) s.prevMtd += amt;
     }
+    if (spend) { const sums = byMonth[month] || (byMonth[month] = {}); sums[cat] = (sums[cat] || 0) + amt; }
     if (spend && prevMonths.indexOf(month) !== -1) {
       s.prevByCategory[cat] = (s.prevByCategory[cat] || 0) + amt;
       monthsSeen[month] = true;
@@ -225,19 +252,17 @@ function computeDailySummary(values, opts) {
   s.restDayToDay = s.spentDayToDay - s.sporadic.reduce((sum, it) => sum + it.amount, 0);
   s.vsTypicalRest = comparable ? s.restDayToDay / s.typicalDay - 1 : null;
   s.prevMonthsWithData = Object.keys(monthsSeen).length;
-  s.usualByCategory = {};
-  if (s.prevMonthsWithData) {
-    Object.keys(s.prevByCategory).forEach(c => { s.usualByCategory[c] = s.prevByCategory[c] / s.prevMonthsWithData; });
-  }
+  s.usualByCategory = usualMonth(byMonth, monthKey, normalizeDateForCompare(today).slice(0, 7)).byCategory;   // v1.1.191: the Dashboard's
   // v1.1.65: bills and fixed costs are paid once a month, mostly at its start: they count once, not times the days
   // left (a rent paid on day 1 made day 5 project the month at 6.2 rents). Bills of a usual month not paid yet are
-  // added, so the pace is not low before rent day. Only day-to-day spending is extrapolated.
+  // added, so the pace is not low before rent day. Only day-to-day spending is extrapolated. What a bill still to come costs is
+  // what it cost lately: the average of the three months before, here and in the Dashboard (Year!W), not the usual month.
   s.mtdDayToDay = s.mtd - s.mtdFixed;
   // v1.1.189: the email of the 1st is about the month's last day: it is over, and no bill is still to come
   s.monthOver = s.dayOfMonth === s.daysInMonth;
   s.monthName = SUMMARY_MONTHS_FULL[day.getMonth()];
   s.pendingFixed = s.monthOver ? 0 : fixedCategoryNames()
-    .reduce((sum, c) => sum + Math.max(0, (s.usualByCategory[c] || 0) - (s.mtdByCategory[c] || 0)), 0);
+    .reduce((sum, c) => sum + Math.max(0, (s.prevByCategory[c] || 0) / (s.prevMonthsWithData || 1) - (s.mtdByCategory[c] || 0)), 0);
   s.projected = s.dayOfMonth ? s.mtdFixed + s.pendingFixed + s.mtdDayToDay / s.dayOfMonth * s.daysInMonth : 0;
   s.mtdPct = s.netIncomeDop > 0 ? s.mtd / s.netIncomeDop : null;
   s.projectedPct = s.netIncomeDop > 0 ? s.projected / s.netIncomeDop : null;

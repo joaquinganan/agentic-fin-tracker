@@ -30,7 +30,7 @@ function computeMonthlySummary(values, opts) {
   const monthKey = monthKeyOf(month);
   const prevMonth = new Date(month.getFullYear(), month.getMonth() - 1, 1, 12);
   const prevKey = monthKeyOf(prevMonth);
-  const usualKeys = [1, 2, 3].map(k => monthKeyOf(new Date(month.getFullYear(), month.getMonth() - k, 1, 12)));
+  const lastKeys = [1, 2, 3].map(k => monthKeyOf(new Date(month.getFullYear(), month.getMonth() - k, 1, 12)));
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
 
@@ -39,12 +39,13 @@ function computeMonthlySummary(values, opts) {
     netIncomeDop: Number(opts.netIncomeDop) || 0,
     spent: 0, byCategory: {}, byDay: new Array(daysInMonth + 1).fill(0), byDayToDay: new Array(daysInMonth + 1).fill(0),
     byBank: {}, merchants: {}, subs: {},
-    prevSubs: {}, prevByCategory: {}, usualCatSums: {}, monthTotals: {}, dayToDayTotals: {}, dayMerchants: {},
+    prevSubs: {}, prevByCategory: {}, monthTotals: {}, dayToDayTotals: {}, dayMerchants: {},
     fixed: 0, variable: 0, transfersOut: 0, transfersCount: 0, openCount: 0, openTotal: 0,
     placeholders: 0, unmatchedReversals: 0, purchases: 0, biggest: null,
     missed: { total: 0 }
   };
 
+  const byMonth = {};   // v1.1.191: for the usual month
   const monthRows = [], recentRows = [];   // v1.1.104: for the cashback left on the table and the recurring charges
   // v1.1.189: a split purchase is one: its merchant without the "↳", one payment, one purchase of all its parts
   const splits = splitIndex(values), paid = {}, bought = {};
@@ -62,7 +63,10 @@ function computeMonthlySummary(values, opts) {
     const part = splits.of(r), whole = toDop(part.whole, r[TX_COL.CURRENCY]);
     const bank = String(r[TX_COL.BANK] || '');
     const spend = (type === 'Transaction' || type === 'Transfer' || type === 'Incoming') && isSpendingCategory(cat);   // v1.1.51; v1.1.70: nor Investments & savings
-    if (spend) m.monthTotals[mk] = (m.monthTotals[mk] || 0) + amt;
+    if (spend) {
+      m.monthTotals[mk] = (m.monthTotals[mk] || 0) + amt;
+      const sums = byMonth[mk] || (byMonth[mk] = {}); sums[cat] = (sums[cat] || 0) + amt;
+    }
     if (spend && !isBillCategory(cat)) m.dayToDayTotals[mk] = (m.dayToDayTotals[mk] || 0) + amt;   // v1.1.141
 
     if (mk === monthKey) {
@@ -101,15 +105,14 @@ function computeMonthlySummary(values, opts) {
       m.prevByCategory[cat] = (m.prevByCategory[cat] || 0) + amt;
       if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) m.prevSubs[merchant] = true;
     }
-    if (spend && usualKeys.indexOf(mk) !== -1) m.usualCatSums[cat] = (m.usualCatSums[cat] || 0) + amt;
-    if (spend && !open && (mk === monthKey || usualKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type, purchase: part.purchase });
+    if (spend && !open && (mk === monthKey || lastKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type, purchase: part.purchase });
   }
 
   // comparisons
   m.prevTotal = m.monthTotals[prevKey] || 0;
-  const usualWithData = usualKeys.filter(k => (m.monthTotals[k] || 0) > 0);
-  m.usualTotal = usualWithData.length ? usualWithData.reduce((a, k) => a + m.monthTotals[k], 0) / usualWithData.length : 0;
-  m.usualMonths = usualWithData.length;
+  const usual = usualMonth(byMonth, monthKey, monthKeyOf(ref));   // v1.1.191: the Dashboard's, not the three months before
+  m.usualTotal = usual.total;
+  m.usualMonths = usual.months.length;
   m.vsPrev = m.prevTotal > 0 ? m.spent / m.prevTotal - 1 : null;
   m.vsUsual = m.usualTotal > 0 ? m.spent / m.usualTotal - 1 : null;
   m.leftOver = m.netIncomeDop > 0 ? m.netIncomeDop - m.spent : null;
@@ -117,8 +120,8 @@ function computeMonthlySummary(values, opts) {
   m.incomeUsed = m.netIncomeDop > 0 ? m.spent / m.netIncomeDop : null;
   // v1.1.141: day-to-day spending (no fixed categories) per day, against the usual months' (each over its own days)
   m.perDay = m.byDayToDay.reduce((a, v) => a + v, 0) / daysInMonth;
-  const usualDays = usualWithData.reduce((a, k) => a + new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0).getDate(), 0);
-  m.usualPerDay = usualDays ? usualWithData.reduce((a, k) => a + (m.dayToDayTotals[k] || 0), 0) / usualDays : null;
+  const usualDays = usual.months.reduce((a, k) => a + new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0).getDate(), 0);
+  m.usualPerDay = usualDays ? usual.months.reduce((a, k) => a + (m.dayToDayTotals[k] || 0), 0) / usualDays : null;
   // v1.1.141: the highest days, each with what weighed most that day (an email has no hover to tell)
   m.topDays = m.byDayToDay.map((v, d) => ({ day: d, amount: v })).filter(x => x.day > 0 && x.amount > 0)
     .sort((a, b) => b.amount - a.amount || a.day - b.day).slice(0, MONTHLY_TOP_DAYS).map(x => {
@@ -129,7 +132,7 @@ function computeMonthlySummary(values, opts) {
 
   m.categories = Object.keys(m.byCategory).map(c => ({
     cat: c, amount: m.byCategory[c], share: m.spent > 0 ? m.byCategory[c] / m.spent : 0,
-    prev: m.prevByCategory[c] || 0, usual: m.usualMonths ? (m.usualCatSums[c] || 0) / m.usualMonths : 0,
+    prev: m.prevByCategory[c] || 0, usual: usual.byCategory[c] || 0,
     fixed: isFixedCategory(c)
   })).sort((a, b) => b.amount - a.amount);
   m.topMerchants = Object.keys(m.merchants).map(k => m.merchants[k]).sort((a, b) => b.total - a.total).slice(0, 8);

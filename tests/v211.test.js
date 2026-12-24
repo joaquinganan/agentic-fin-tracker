@@ -49,7 +49,7 @@ test('categories: the amount in D from the Year tab, the share in E, "vs. usual"
   // left when its last three months were not about the same (tests/v281)
   const usual = String(mock.ss.getSheetByName('Year').getRange(Number(g), 16).getValue());
   assert.ok(usual.startsWith('=IF(AND(MIN('), usual);
-  assert.ok(usual.endsWith(`,IFERROR((SUM($C$${g}:$N$${g})-INDEX($C$${g}:$N$${g},1,$C$3)+$U$${g})/$F$3,0))`), usual);
+  assert.ok(usual.endsWith(`,IFERROR((SUMIF($C$4:$N$4,"<"&$J$3,$C$${g}:$N$${g})-$K$3*INDEX($C$${g}:$N$${g},1,$C$3)+$U$${g})/$F$3,0))`), usual);
   assert.ok(dash.hidden.includes(13));
   assert.ok(dash.cfRules.some(x => x.whenNumberGreaterThan === 0.1 && x.setFontColor === '#C00000'));
   assert.ok(dash.cfRules.some(x => x.whenNumberLessThan === -0.1 && x.setFontColor === '#548235'));

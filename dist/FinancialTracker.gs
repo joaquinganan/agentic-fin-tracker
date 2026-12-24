@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.190 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.191 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.190"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.191"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -7350,9 +7350,9 @@ function buildYearSheet(ss, lines, netRef) {
   sheet.getRange(Y.head, 2).setValue('Category');
   sheet.getRange(Y.head, 3, 1, 12).setFormulas([MONTHS12.map(m => `=DATE($D$3,${m + 1},1)`)]).setNumberFormat('mmm');
   sheet.getRange(Y.head, 15, 1, 3).setValues([['Total', 'Usual month', 'Type']]);
-  sheet.getRange(Y.head, 16).setNote('The average of the other months: all those of the year with spending, without the month chosen in the Dashboard. ' +
+  sheet.getRange(Y.head, 16).setNote('The average of the other months: all those of the year that have ended, with spending, without the month chosen in the Dashboard. ' +
     'With fewer than three, the last months of the year before complete them. ' +
-    'A fixed category with about the same amount (within 2%) in the three months before the one chosen: that amount. The bars of the Dashboard compare with this number.');
+    'A fixed category with about the same amount (within 2%) in the three months before the one chosen: that amount. The bars of the Dashboard and the summary emails compare with this number.');
   sheet.getRange(Y.head, 2, 1, 16).setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
     .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
   sheet.getRange(Y.head, 3, 1, 15).setHorizontalAlignment('center');
@@ -7386,8 +7386,8 @@ function buildYearSheet(ss, lines, netRef) {
       : `=SUM(C${Y.fixed + j}:N${Y.fixed + j})`)));
   // v1.1.174 (found simulating January 2027): a usual month is the average of the OTHER months of the year on show, and in
   // January there is none: every bar of the Dashboard red and no "vs. usual" until February, with January alone. While the
-  // year has fewer than three others, the last months of the year before complete them (the emails use the three months
-  // before, whatever the year). Hidden: R:T that year's October, November and December; U:V what they add to each row for the
+  // year has fewer than three others, the last months of the year before complete them (so do the emails since
+  // v1.1.191). Hidden: R:T that year's October, November and December; U:V what they add to each row for the
   // month on show and for the month running; row 3, how many others there are (E, G) and how many months it is over (F, H)
   const beforeCol = 18, rowsN = Y.variable - Y.first + 1;
   sheet.getRange(Y.head, beforeCol, 1, 3).setFormulas([[-2, -1, 0].map(m => `=DATE($D$3,${m},1)`)]);
@@ -7404,8 +7404,12 @@ function buildYearSheet(ss, lines, netRef) {
   }));
   const totals = `$C$${Y.total}:$N$${Y.total}`;
   const withSpending = n => ['T', 'S', 'R'].map((L, k) => `IF(AND(${n}<=${2 - k},$${L}$${Y.total}>0),1,0)`).join('+');
+  // v1.1.191: only months that have ended count. With a past month on show, the one running was one more, a few days old: on December 2
+  // November's usual month was a twelfth lower. J, the first day of the month running; K, whether the month on show has ended
+  const heads = `$C$${Y.head}:$N$${Y.head}`;
+  sheet.getRange(3, 10, 1, 2).setFormulas([['=DATE(YEAR(TODAY()),MONTH(TODAY()),1)', `=IF(INDEX(${heads},1,$C$3)<$J$3,1,0)`]]);
   sheet.getRange(3, 5, 1, 4).setFormulas([[
-    `=COUNTIF(${totals},">0")-IF(INDEX(${totals},1,$C$3)>0,1,0)`, `=$E$3+${withSpending('$E$3')}`,
+    `=COUNTIFS(${totals},">0",${heads},"<"&$J$3)-$K$3*IF(INDEX(${totals},1,$C$3)>0,1,0)`, `=$E$3+${withSpending('$E$3')}`,
     `=COUNTIF(${totals},">0")-IF($D$3=YEAR(TODAY()),IF(INDEX(${totals},1,MONTH(TODAY()))>0,1,0),0)`, `=$G$3+${withSpending('$G$3')}`]]);
   sheet.getRange(Y.first, 21, rowsN, 2).setFormulas(Array.from({ length: rowsN }, (_, i) => ['$E$3', '$G$3'].map(n =>
     '=' + ['T', 'S', 'R'].map((L, k) => `IF(${n}<=${2 - k},$${L}${Y.first + i},0)`).join('+'))));
@@ -7414,7 +7418,8 @@ function buildYearSheet(ss, lines, netRef) {
   // zero (a refund) is subtracted, as both emails do; left out, the categories added up to more than their group
   // v1.1.181 (requested): a fixed category whose three months before the one on show were about the same (a rent raised in
   // September) has that amount, not the average of the whole year — what the emails' three months already gave. Three months
-  // at zero are not "the same": a yearly insurance keeps its average. So groups, subtotals and TOTAL add up their rows
+  // at zero are not "the same": a yearly insurance keeps its average. So groups, subtotals and TOTAL add up their rows.
+  // v1.1.191: the emails compute the same in usualMonth() (05_dailySummary.gs): change both
   const prior = (r, k) => `IF($C$3>${k},INDEX($C$${r}:$N$${r},1,MAX(1,$C$3-${k})),INDEX($R$${r}:$T$${r},1,MIN(3,MAX(1,3+$C$3-${k}))))`;
   sheet.getRange(Y.first, 16, rowsN, 1).setFormulas(Array.from({ length: rowsN }, (_, i) => {
     const r = Y.first + i, months = `$C$${r}:$N$${r}`, x = lines[i];
@@ -7422,7 +7427,7 @@ function buildYearSheet(ss, lines, netRef) {
     if (r === Y.total) return [`=SUM(${groupRows.concat([Y.transfers]).map(g => 'P' + g).join(',')})`];
     if (r > Y.pct) return [`=SUMPRODUCT((${flags}="${r === Y.fixed ? 'Fixed' : 'Variable'}")*(P${Y.first}:P${Y.lastCat}))`];
     if (x && !x.category) return [`=SUM(P${r + 1}:P${r + x.cats})`];
-    const average = `IFERROR((SUM(${months})-INDEX(${months},1,$C$3)+$U$${r})/$F$3,0)`;
+    const average = `IFERROR((SUMIF(${heads},"<"&$J$3,${months})-$K$3*INDEX(${months},1,$C$3)+$U$${r})/$F$3,0)`;
     if (!x || !isFixedCategory(x.category)) return ['=' + average];
     const three = [1, 2, 3].map(k => prior(r, k)), list = three.join(','), mean = `(${three.join('+')})/3`;
     return [`=IF(AND(MIN(${list})>0,MIN(${list})>=${1 - USUAL_FIXED_MARGIN}*${mean},MAX(${list})<=${1 + USUAL_FIXED_MARGIN}*${mean}),${mean},${average})`];
@@ -8775,6 +8780,32 @@ function computeNetIncomeDop(config, rates) {
   return salary + moneyLinesDop(incomes, rates) - moneyLinesDop(config.otherDeductions || [], rates);
 }
 
+/**
+ * v1.1.191 (the Dashboard and the emails had two usual months): each category's, as the Year tab's *Usual month* computes it: the average
+ * of the year's other months that have ended — with fewer than three, the last ones of the year before complete them —, over those with any
+ * spending; a fixed category with about the same amount in the three months before `monthKey` has that amount.
+ * `byMonth`: { "yyyy-mm": { category: DOP } }; `runningKey`: the month of today → { byCategory, total, months (the ones averaged) }. Pure.
+ */
+function usualMonth(byMonth, monthKey, runningKey) {
+  const year = Number(monthKey.slice(0, 4)), month = Number(monthKey.slice(5, 7));
+  const keyOf = (y, m) => y + '-' + String(m).padStart(2, '0');
+  const of = (key, cat) => (byMonth[key] || {})[cat] || 0;
+  const spent = key => Object.keys(byMonth[key] || {}).reduce((sum, c) => sum + byMonth[key][c], 0) > 0;
+  const own = Object.keys(byMonth).filter(k => Number(k.slice(0, 4)) === year && k !== monthKey && k < runningKey);
+  const others = own.filter(spent).length;
+  const keys = own.concat([12, 11, 10].filter((_, i) => others <= 2 - i).map(m => keyOf(year - 1, m))), months = keys.filter(spent).sort();
+  const three = [1, 2, 3].map(k => (month > k ? keyOf(year, month - k) : keyOf(year - 1, month - k + 12)));
+  const out = { byCategory: {}, total: 0, months: months }, cats = {};
+  keys.concat(three).forEach(k => Object.keys(byMonth[k] || {}).forEach(c => { cats[c] = true; }));
+  Object.keys(cats).forEach(c => {
+    const last = three.map(k => of(k, c)), mean = last.reduce((sum, v) => sum + v, 0) / 3;
+    const same = isFixedCategory(c) && last.every(v => v > 0 && v >= (1 - USUAL_FIXED_MARGIN) * mean && v <= (1 + USUAL_FIXED_MARGIN) * mean);
+    out.byCategory[c] = same ? mean : months.length ? keys.reduce((sum, k) => sum + of(k, c), 0) / months.length : 0;
+    out.total += out.byCategory[c];
+  });
+  return out;
+}
+
 const SUMMARY_PACE_FROM_DAY = 5;   // before it, one purchase decides the month's pace (the Dashboard too, v1.1.174)
 /**
  * Everything the email needs about the day before `opts.today`. Pure (no
@@ -8798,7 +8829,7 @@ function computeDailySummary(values, opts) {
     dayOfMonth: day.getDate(), daysInMonth: new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate(),
     netIncomeDop: Number(opts.netIncomeDop) || 0
   };
-  const monthsSeen = {};
+  const monthsSeen = {}, byMonth = {};   // byMonth: v1.1.191, for the usual month
   const windowStartKey = shiftKey(-SUMMARY_TYPICAL_WINDOW_DAYS);
   const weekStartKey = shiftKey(-6);          // v1.1.26: last 7 days incl. yesterday
   const dayTotals = {};
@@ -8863,6 +8894,7 @@ function computeDailySummary(values, opts) {
       s.prevMonthAny = true;
       if (Number(key.slice(8, 10)) <= s.dayOfMonth) s.prevMtd += amt;
     }
+    if (spend) { const sums = byMonth[month] || (byMonth[month] = {}); sums[cat] = (sums[cat] || 0) + amt; }
     if (spend && prevMonths.indexOf(month) !== -1) {
       s.prevByCategory[cat] = (s.prevByCategory[cat] || 0) + amt;
       monthsSeen[month] = true;
@@ -8888,19 +8920,17 @@ function computeDailySummary(values, opts) {
   s.restDayToDay = s.spentDayToDay - s.sporadic.reduce((sum, it) => sum + it.amount, 0);
   s.vsTypicalRest = comparable ? s.restDayToDay / s.typicalDay - 1 : null;
   s.prevMonthsWithData = Object.keys(monthsSeen).length;
-  s.usualByCategory = {};
-  if (s.prevMonthsWithData) {
-    Object.keys(s.prevByCategory).forEach(c => { s.usualByCategory[c] = s.prevByCategory[c] / s.prevMonthsWithData; });
-  }
+  s.usualByCategory = usualMonth(byMonth, monthKey, normalizeDateForCompare(today).slice(0, 7)).byCategory;   // v1.1.191: the Dashboard's
   // v1.1.65: bills and fixed costs are paid once a month, mostly at its start: they count once, not times the days
   // left (a rent paid on day 1 made day 5 project the month at 6.2 rents). Bills of a usual month not paid yet are
-  // added, so the pace is not low before rent day. Only day-to-day spending is extrapolated.
+  // added, so the pace is not low before rent day. Only day-to-day spending is extrapolated. What a bill still to come costs is
+  // what it cost lately: the average of the three months before, here and in the Dashboard (Year!W), not the usual month.
   s.mtdDayToDay = s.mtd - s.mtdFixed;
   // v1.1.189: the email of the 1st is about the month's last day: it is over, and no bill is still to come
   s.monthOver = s.dayOfMonth === s.daysInMonth;
   s.monthName = SUMMARY_MONTHS_FULL[day.getMonth()];
   s.pendingFixed = s.monthOver ? 0 : fixedCategoryNames()
-    .reduce((sum, c) => sum + Math.max(0, (s.usualByCategory[c] || 0) - (s.mtdByCategory[c] || 0)), 0);
+    .reduce((sum, c) => sum + Math.max(0, (s.prevByCategory[c] || 0) / (s.prevMonthsWithData || 1) - (s.mtdByCategory[c] || 0)), 0);
   s.projected = s.dayOfMonth ? s.mtdFixed + s.pendingFixed + s.mtdDayToDay / s.dayOfMonth * s.daysInMonth : 0;
   s.mtdPct = s.netIncomeDop > 0 ? s.mtd / s.netIncomeDop : null;
   s.projectedPct = s.netIncomeDop > 0 ? s.projected / s.netIncomeDop : null;
@@ -9829,7 +9859,7 @@ function computeMonthlySummary(values, opts) {
   const monthKey = monthKeyOf(month);
   const prevMonth = new Date(month.getFullYear(), month.getMonth() - 1, 1, 12);
   const prevKey = monthKeyOf(prevMonth);
-  const usualKeys = [1, 2, 3].map(k => monthKeyOf(new Date(month.getFullYear(), month.getMonth() - k, 1, 12)));
+  const lastKeys = [1, 2, 3].map(k => monthKeyOf(new Date(month.getFullYear(), month.getMonth() - k, 1, 12)));
   const daysInMonth = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
   const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
 
@@ -9838,12 +9868,13 @@ function computeMonthlySummary(values, opts) {
     netIncomeDop: Number(opts.netIncomeDop) || 0,
     spent: 0, byCategory: {}, byDay: new Array(daysInMonth + 1).fill(0), byDayToDay: new Array(daysInMonth + 1).fill(0),
     byBank: {}, merchants: {}, subs: {},
-    prevSubs: {}, prevByCategory: {}, usualCatSums: {}, monthTotals: {}, dayToDayTotals: {}, dayMerchants: {},
+    prevSubs: {}, prevByCategory: {}, monthTotals: {}, dayToDayTotals: {}, dayMerchants: {},
     fixed: 0, variable: 0, transfersOut: 0, transfersCount: 0, openCount: 0, openTotal: 0,
     placeholders: 0, unmatchedReversals: 0, purchases: 0, biggest: null,
     missed: { total: 0 }
   };
 
+  const byMonth = {};   // v1.1.191: for the usual month
   const monthRows = [], recentRows = [];   // v1.1.104: for the cashback left on the table and the recurring charges
   // v1.1.189: a split purchase is one: its merchant without the "↳", one payment, one purchase of all its parts
   const splits = splitIndex(values), paid = {}, bought = {};
@@ -9861,7 +9892,10 @@ function computeMonthlySummary(values, opts) {
     const part = splits.of(r), whole = toDop(part.whole, r[TX_COL.CURRENCY]);
     const bank = String(r[TX_COL.BANK] || '');
     const spend = (type === 'Transaction' || type === 'Transfer' || type === 'Incoming') && isSpendingCategory(cat);   // v1.1.51; v1.1.70: nor Investments & savings
-    if (spend) m.monthTotals[mk] = (m.monthTotals[mk] || 0) + amt;
+    if (spend) {
+      m.monthTotals[mk] = (m.monthTotals[mk] || 0) + amt;
+      const sums = byMonth[mk] || (byMonth[mk] = {}); sums[cat] = (sums[cat] || 0) + amt;
+    }
     if (spend && !isBillCategory(cat)) m.dayToDayTotals[mk] = (m.dayToDayTotals[mk] || 0) + amt;   // v1.1.141
 
     if (mk === monthKey) {
@@ -9900,15 +9934,14 @@ function computeMonthlySummary(values, opts) {
       m.prevByCategory[cat] = (m.prevByCategory[cat] || 0) + amt;
       if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) m.prevSubs[merchant] = true;
     }
-    if (spend && usualKeys.indexOf(mk) !== -1) m.usualCatSums[cat] = (m.usualCatSums[cat] || 0) + amt;
-    if (spend && !open && (mk === monthKey || usualKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type, purchase: part.purchase });
+    if (spend && !open && (mk === monthKey || lastKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type, purchase: part.purchase });
   }
 
   // comparisons
   m.prevTotal = m.monthTotals[prevKey] || 0;
-  const usualWithData = usualKeys.filter(k => (m.monthTotals[k] || 0) > 0);
-  m.usualTotal = usualWithData.length ? usualWithData.reduce((a, k) => a + m.monthTotals[k], 0) / usualWithData.length : 0;
-  m.usualMonths = usualWithData.length;
+  const usual = usualMonth(byMonth, monthKey, monthKeyOf(ref));   // v1.1.191: the Dashboard's, not the three months before
+  m.usualTotal = usual.total;
+  m.usualMonths = usual.months.length;
   m.vsPrev = m.prevTotal > 0 ? m.spent / m.prevTotal - 1 : null;
   m.vsUsual = m.usualTotal > 0 ? m.spent / m.usualTotal - 1 : null;
   m.leftOver = m.netIncomeDop > 0 ? m.netIncomeDop - m.spent : null;
@@ -9916,8 +9949,8 @@ function computeMonthlySummary(values, opts) {
   m.incomeUsed = m.netIncomeDop > 0 ? m.spent / m.netIncomeDop : null;
   // v1.1.141: day-to-day spending (no fixed categories) per day, against the usual months' (each over its own days)
   m.perDay = m.byDayToDay.reduce((a, v) => a + v, 0) / daysInMonth;
-  const usualDays = usualWithData.reduce((a, k) => a + new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0).getDate(), 0);
-  m.usualPerDay = usualDays ? usualWithData.reduce((a, k) => a + (m.dayToDayTotals[k] || 0), 0) / usualDays : null;
+  const usualDays = usual.months.reduce((a, k) => a + new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0).getDate(), 0);
+  m.usualPerDay = usualDays ? usual.months.reduce((a, k) => a + (m.dayToDayTotals[k] || 0), 0) / usualDays : null;
   // v1.1.141: the highest days, each with what weighed most that day (an email has no hover to tell)
   m.topDays = m.byDayToDay.map((v, d) => ({ day: d, amount: v })).filter(x => x.day > 0 && x.amount > 0)
     .sort((a, b) => b.amount - a.amount || a.day - b.day).slice(0, MONTHLY_TOP_DAYS).map(x => {
@@ -9928,7 +9961,7 @@ function computeMonthlySummary(values, opts) {
 
   m.categories = Object.keys(m.byCategory).map(c => ({
     cat: c, amount: m.byCategory[c], share: m.spent > 0 ? m.byCategory[c] / m.spent : 0,
-    prev: m.prevByCategory[c] || 0, usual: m.usualMonths ? (m.usualCatSums[c] || 0) / m.usualMonths : 0,
+    prev: m.prevByCategory[c] || 0, usual: usual.byCategory[c] || 0,
     fixed: isFixedCategory(c)
   })).sort((a, b) => b.amount - a.amount);
   m.topMerchants = Object.keys(m.merchants).map(k => m.merchants[k]).sort((a, b) => b.total - a.total).slice(0, 8);

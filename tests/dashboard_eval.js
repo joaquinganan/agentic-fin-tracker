@@ -129,6 +129,17 @@ function evaluator(ss, today, sheetName) {
         }
         return t;
       }
+      // v1.1.191: SUMIF(range, criterion, what to add), and COUNTIFS over ranges of the same shape
+      if ((fn === 'SUMIF' && a.length === 3) || fn === 'COUNTIFS') {
+        const pairs = fn === 'SUMIF' ? [[a[0], a[1]]] : a.filter((_, k) => k % 2 === 0).map((g, k) => [g, a[2 * k + 1]]), g = pairs[0][0];
+        let t = 0;
+        for (let r = 0; r <= g.r2 - g.r1; r++) for (let c = 0; c <= g.c2 - g.c1; c++) {
+          if (!pairs.every(([x, crit]) => match(valueOn(x.sheet, x.r1 + r, x.c1 + c), crit))) continue;
+          const v = fn === 'SUMIF' ? valueOn(a[2].sheet, a[2].r1 + r, a[2].c1 + c) : 1;
+          if (typeof v === 'number') t += v;
+        }
+        return t;
+      }
       // v1.1.146: SUMIF / COUNTIF on a range with ">0" (the usual months), MAX of values
       if (fn === 'SUMIF' || fn === 'COUNTIF') {
         if (a[1] !== '>0') throw new Error('evaluator: only ">0" in ' + fn);

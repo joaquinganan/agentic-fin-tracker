@@ -1891,9 +1891,9 @@ function buildYearSheet(ss, lines, netRef) {
   sheet.getRange(Y.head, 2).setValue('Category');
   sheet.getRange(Y.head, 3, 1, 12).setFormulas([MONTHS12.map(m => `=DATE($D$3,${m + 1},1)`)]).setNumberFormat('mmm');
   sheet.getRange(Y.head, 15, 1, 3).setValues([['Total', 'Usual month', 'Type']]);
-  sheet.getRange(Y.head, 16).setNote('The average of the other months: all those of the year with spending, without the month chosen in the Dashboard. ' +
+  sheet.getRange(Y.head, 16).setNote('The average of the other months: all those of the year that have ended, with spending, without the month chosen in the Dashboard. ' +
     'With fewer than three, the last months of the year before complete them. ' +
-    'A fixed category with about the same amount (within 2%) in the three months before the one chosen: that amount. The bars of the Dashboard compare with this number.');
+    'A fixed category with about the same amount (within 2%) in the three months before the one chosen: that amount. The bars of the Dashboard and the summary emails compare with this number.');
   sheet.getRange(Y.head, 2, 1, 16).setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
     .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
   sheet.getRange(Y.head, 3, 1, 15).setHorizontalAlignment('center');
@@ -1927,8 +1927,8 @@ function buildYearSheet(ss, lines, netRef) {
       : `=SUM(C${Y.fixed + j}:N${Y.fixed + j})`)));
   // v1.1.174 (found simulating January 2027): a usual month is the average of the OTHER months of the year on show, and in
   // January there is none: every bar of the Dashboard red and no "vs. usual" until February, with January alone. While the
-  // year has fewer than three others, the last months of the year before complete them (the emails use the three months
-  // before, whatever the year). Hidden: R:T that year's October, November and December; U:V what they add to each row for the
+  // year has fewer than three others, the last months of the year before complete them (so do the emails since
+  // v1.1.191). Hidden: R:T that year's October, November and December; U:V what they add to each row for the
   // month on show and for the month running; row 3, how many others there are (E, G) and how many months it is over (F, H)
   const beforeCol = 18, rowsN = Y.variable - Y.first + 1;
   sheet.getRange(Y.head, beforeCol, 1, 3).setFormulas([[-2, -1, 0].map(m => `=DATE($D$3,${m},1)`)]);
@@ -1945,8 +1945,12 @@ function buildYearSheet(ss, lines, netRef) {
   }));
   const totals = `$C$${Y.total}:$N$${Y.total}`;
   const withSpending = n => ['T', 'S', 'R'].map((L, k) => `IF(AND(${n}<=${2 - k},$${L}$${Y.total}>0),1,0)`).join('+');
+  // v1.1.191: only months that have ended count. With a past month on show, the one running was one more, a few days old: on December 2
+  // November's usual month was a twelfth lower. J, the first day of the month running; K, whether the month on show has ended
+  const heads = `$C$${Y.head}:$N$${Y.head}`;
+  sheet.getRange(3, 10, 1, 2).setFormulas([['=DATE(YEAR(TODAY()),MONTH(TODAY()),1)', `=IF(INDEX(${heads},1,$C$3)<$J$3,1,0)`]]);
   sheet.getRange(3, 5, 1, 4).setFormulas([[
-    `=COUNTIF(${totals},">0")-IF(INDEX(${totals},1,$C$3)>0,1,0)`, `=$E$3+${withSpending('$E$3')}`,
+    `=COUNTIFS(${totals},">0",${heads},"<"&$J$3)-$K$3*IF(INDEX(${totals},1,$C$3)>0,1,0)`, `=$E$3+${withSpending('$E$3')}`,
     `=COUNTIF(${totals},">0")-IF($D$3=YEAR(TODAY()),IF(INDEX(${totals},1,MONTH(TODAY()))>0,1,0),0)`, `=$G$3+${withSpending('$G$3')}`]]);
   sheet.getRange(Y.first, 21, rowsN, 2).setFormulas(Array.from({ length: rowsN }, (_, i) => ['$E$3', '$G$3'].map(n =>
     '=' + ['T', 'S', 'R'].map((L, k) => `IF(${n}<=${2 - k},$${L}${Y.first + i},0)`).join('+'))));
@@ -1955,7 +1959,8 @@ function buildYearSheet(ss, lines, netRef) {
   // zero (a refund) is subtracted, as both emails do; left out, the categories added up to more than their group
   // v1.1.181 (requested): a fixed category whose three months before the one on show were about the same (a rent raised in
   // September) has that amount, not the average of the whole year — what the emails' three months already gave. Three months
-  // at zero are not "the same": a yearly insurance keeps its average. So groups, subtotals and TOTAL add up their rows
+  // at zero are not "the same": a yearly insurance keeps its average. So groups, subtotals and TOTAL add up their rows.
+  // v1.1.191: the emails compute the same in usualMonth() (05_dailySummary.gs): change both
   const prior = (r, k) => `IF($C$3>${k},INDEX($C$${r}:$N$${r},1,MAX(1,$C$3-${k})),INDEX($R$${r}:$T$${r},1,MIN(3,MAX(1,3+$C$3-${k}))))`;
   sheet.getRange(Y.first, 16, rowsN, 1).setFormulas(Array.from({ length: rowsN }, (_, i) => {
     const r = Y.first + i, months = `$C$${r}:$N$${r}`, x = lines[i];
@@ -1963,7 +1968,7 @@ function buildYearSheet(ss, lines, netRef) {
     if (r === Y.total) return [`=SUM(${groupRows.concat([Y.transfers]).map(g => 'P' + g).join(',')})`];
     if (r > Y.pct) return [`=SUMPRODUCT((${flags}="${r === Y.fixed ? 'Fixed' : 'Variable'}")*(P${Y.first}:P${Y.lastCat}))`];
     if (x && !x.category) return [`=SUM(P${r + 1}:P${r + x.cats})`];
-    const average = `IFERROR((SUM(${months})-INDEX(${months},1,$C$3)+$U$${r})/$F$3,0)`;
+    const average = `IFERROR((SUMIF(${heads},"<"&$J$3,${months})-$K$3*INDEX(${months},1,$C$3)+$U$${r})/$F$3,0)`;
     if (!x || !isFixedCategory(x.category)) return ['=' + average];
     const three = [1, 2, 3].map(k => prior(r, k)), list = three.join(','), mean = `(${three.join('+')})/3`;
     return [`=IF(AND(MIN(${list})>0,MIN(${list})>=${1 - USUAL_FIXED_MARGIN}*${mean},MAX(${list})<=${1 + USUAL_FIXED_MARGIN}*${mean}),${mean},${average})`];

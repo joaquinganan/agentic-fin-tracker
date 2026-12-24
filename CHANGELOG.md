@@ -2,6 +2,21 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.191 (Dec 24, 2026) — one usual month, in the Dashboard and in the emails
+- **There were two.** The Dashboard's is the average of the year's other months; the emails' was the average of the three months before. So
+  a category could be over its usual month in one and not in the other, and in only three months a big purchase or a month without
+  rent weighed a third. Asked which to keep, with both on real figures: neither guesses the next month clearly better, and the
+  Dashboard's is steadier. The daily and the monthly email now use it (`usualMonth`), its rule for fixed costs included: the same amount
+  (within 2%) three months in a row is the usual month.
+- What changes in the emails: "above your usual month", the usual amounts, and in the monthly one *Usual month* ("avg. of 11 months"), what
+  it is compared with and the usual day-to-day pace. From January to March both rules already gave the same months.
+- **The end-of-month pace does not change:** a bill still to come is what it cost in the three months before, in both.
+- **Found on the way: with a past month on show, the Dashboard counted the month running as one more**, a few days old. On December 2,
+  November's usual month was a twelfth lower than on November 30. Only months that have ended count now (v1.1.147 had left the
+  running one in on purpose), nor does one ahead with a part of a split payment.
+- Tests: `tests/v291.test.js` compares the Year tab with both emails, category by category, over invented years. `tests/v247.test.js` and
+  `tests/v211.test.js` changed on purpose.
+
 ### v1.1.190 (Dec 24, 2026) — a courier on BDI's Wednesday, and Holdings drawn only when its look changes
 - **Reported: a courier paid with BDI on a Wednesday, its 15% day, and the daily email recommended LAFISE's 10%.** BDI's promotion went by
   a list of courier names, and this one's was not in it; LAFISE's rule goes by the category (*Couriers & shipping*, put in by hand). The

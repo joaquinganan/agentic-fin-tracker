@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.190** (24 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.191** (24 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.190)
+## 2. Estado actual (v1.1.191)
 
-- **980 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **987 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -200,6 +200,9 @@ git push
   altura fija: mueve el botón que se está pulsando y el clic se pierde.
 - **Una compra dividida es una (v1.1.189):** quien cuente compras o comercios en un recorrido de Transactions usa `splitIndex` / `joinSplitParts`
   (`11_split.gs`), y quien sume por comercio salta la fila *Split*: sus partes ya están (`cardRows`).
+- **Un solo *usual month* (v1.1.191):** `Year!P` y `usualMonth()` (`05_dailySummary.gs`, los dos correos) son la misma regla escrita dos veces: un cambio va en
+  ambas (`tests/v291.test.js` las compara). Solo cuentan meses terminados. El ritmo de fin de mes no la usa: lo que falta por pagar es el promedio de
+  los tres meses anteriores (`Year!W`, `pendingFixed`).
 - **El correo del día 1 habla de un mes que terminó** (`s.monthOver`): nada de "this month", ritmo ni "more by".
 - **¿Es el titular?** `sameHolder` (nombre completo; tolera cortes, Ñ perdida, iniciales y un apellido de menos), o `endsWithHolder` para la fila de un estado.
 - **Una propiedad o una hoja nueva** va en *Reset System* (`resetSystem`), o en lo que conserva: `tests/v288.test.js` falla si no.
@@ -353,8 +356,6 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   (tarjetas y topes; usan *object streams*, que `09_pdfText.gs` no lee) y usarlas en "Which card for what".
 - **Tarea de promociones:** lee los tres bancos desde el 23 dic. (sus sitios se permiten en la red del entorno, en claude.ai/code). Nada avisa si la lista
   está vieja. Una categoría más nueva que alguna versión en uso va en `alsoCategories` (v1.1.190), nunca en `categories`. Su PR cambia solo `data/promotions.json`: las pruebas usan una copia fija (v1.1.189). `bdi.com.do/tarjetas-de-credito/` da 404.
-- **Regresión del 23 dic.** (v1.1.186–190 corrigieron el resto): *usual month* es el promedio de los demás meses del año en el Dashboard y de los tres
-  anteriores en los correos. Por decidir con el usuario, después de ver cuánto cambiarían las cifras.
 - **Retiros de efectivo (v1.1.169):** son gasto, pero no compras con tarjeta: `isCashWithdrawal` los saca de millas, cashback y promociones.
 - **Programas de tarjeta (v1.1.105):** una tarjeta nueva del catálogo con cashback necesita su entrada en `CARD_PROGRAMS`
   (y, si paga un tipo de gasto nuevo, una fila en `SPENDING_KINDS`): de ahí salen la tabla y los cálculos de los resúmenes.

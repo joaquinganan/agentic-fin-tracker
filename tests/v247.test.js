@@ -35,12 +35,13 @@ test('a usual month leaves the month on show out', () => {
   assert.equal(ev.cellValue(row, 6), '', 'vs. usual: 4,000 of 6,000, nothing while the month runs (v1.1.169, on purpose)');
 });
 
-test('a past month on show: its usual month is the others, it included', () => {
+// v1.1.191, on purpose: the month running was one of them (5,333 here): on its first days it lowered every usual month
+test('a past month on show: its usual month is the others that have ended, not the one running', () => {
   const { mock, row } = build();
   mock.ss.getRangeByName('DASH_MONTH').setValue('November');
   const ev = evaluator(mock.ss, () => new Date(2026, 11, 14, 12));
   assert.equal(ev.cellValue(3, 3), 11, 'November on show');
-  assert.equal(ev.cellValue(row, 13), (6000 + 6000 + 4000) / 3, 'September, October and December');
+  assert.equal(ev.cellValue(row, 13), 6000, 'September and October');
 });
 
 test('the chart\'s zero reads "RD$0"', () => {
