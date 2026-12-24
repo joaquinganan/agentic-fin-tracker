@@ -123,7 +123,8 @@ for (const size of ['FHD', 'WIDE']) {
     const rows = [row(y - 1, 1, 'Snapshot', 'XYZ', 10, 60, 500), row(y - 1, 2, 'Dividend', 'XYZ', '', '', 25), row(y - 1, 3, 'Sell', 'XYZ', 1, 40, 40), row(y, 1, 'Fee', '', '', '', 2)];
     h.ctx.getOrCreateLedgerSheet().getRange(2, 1, rows.length, 12).setValues(rows);
     h.ctx.refreshHoldings();
-    h.ctx.refreshHoldings();   // rebuilt over itself
+    h.ctx.refreshHoldings();   // over itself: v1.1.190, only its figures…
+    h.ctx.refreshHoldings(null, { redraw: true });   // …and rebuilt whole
     const sheet = mock.ss.getSheetByName('Holdings'), HC = h.plain(h.get('HC'));
     const at = pred => [...sheet.cells.entries()].filter(([, v]) => pred(String(v))).map(([k]) => k.split(',').map(Number));
     const title = at(v => v === '🗓️  By year');

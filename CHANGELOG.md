@@ -2,6 +2,23 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.190 (Dec 24, 2026) — a courier on BDI's Wednesday, and Holdings drawn only when its look changes
+- **Reported: a courier paid with BDI on a Wednesday, its 15% day, and the daily email recommended LAFISE's 10%.** BDI's promotion went by
+  a list of courier names, and this one's was not in it; LAFISE's rule goes by the category (*Couriers & shipping*, put in by hand). The
+  shared list now names the category too, in a field of its own (`alsoCategories`): a version before this one would drop the
+  whole promotion on finding in `categories` one it doesn't know. From this version on, such a category is only left out, and logged.
+- Found on the way: a card whose monthly **cap** was already reached was still recommended (and "about RD$… back" ignored what was left
+  of it); and a promotion of the card you used, below its minimum per purchase, hid another card's that did pay.
+- **Holdings was cleared and drawn again whole at every update**, over half of a daily run's calls to Sheets, for a look that rarely
+  changes. It is now drawn on paper first, a stand-in that notes what it is told to paint: when that is what the sheet was last painted
+  with, only its texts, formulas and chart are written. Another account, a warning, a year more, the size, rows put in by hand or a
+  new version draw it whole, and so does 📈 Refresh Investments. In a simulated daily run, 1,473 calls became 581; the log says which it
+  was (`🎨 Holdings: …`). The sheet is still emptied before its formulas are written, so prices are asked for again every time.
+- If a run is cut, or fails, while Holdings is being updated, the next one draws it whole.
+- README and the menu of the English guide were many versions behind: they name every option and every file now, and a test keeps
+  them that way. The guide no longer asks for a file to be added for investments.
+- Tests: `tests/v290.test.js`. The ones about rebuilding Holdings over itself now ask for it (`redraw`).
+
 ### v1.1.189 (Dec 23, 2026) — figures and texts that were wrong
 More points of the same regression.
 - **Someone with your same first two names was taken for you**, and their transfer was Exclude: only two words were compared. Now the

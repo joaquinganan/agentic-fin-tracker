@@ -150,7 +150,8 @@ test('Holdings: a Performance block, and the chart is replaced — not stacked �
   history.getRange(1, 1, 3, 6).setValues([['Date', 'Account', 'Ticker', 'Quantity', 'Price (US$)', 'Value (US$)'],
     [h.date(2026, 9, 1), 'HAPI', 'GOOGL', 2, 300, 600], [h.date(2026, 9, 1), 'TOTAL', '', '', '', 700]]);
   h.ctx.refreshHoldings();
-  h.ctx.refreshHoldings();
+  h.ctx.refreshHoldings();                            // v1.1.190: only the figures…
+  h.ctx.refreshHoldings(null, { redraw: true });       // …and drawn whole
   const sheet = mock.ss.getSheetByName('Holdings');
   // v1.1.110: the allocation is ranked bars in cells (no pie): one line chart after two rebuilds — not stacked
   assert.deepEqual(sheet.charts.map(c => c.cfg.type), ['LINE'], 'one chart after two rebuilds — not stacked');

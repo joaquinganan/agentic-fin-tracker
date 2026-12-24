@@ -79,6 +79,9 @@ function parsePromotionRows(values) {
 /**
  * v1.1.102: the shared list (data/promotions.json, version 1) → { promotions, problems }, the same promotions as the
  * sheet's. Each needs an id, one of the banks, a rate between 0 and 1, a category or merchant, and its dates. Pure.
+ * v1.1.190 (reported: a courier paid with BDI on a Wednesday, its 15% day, and the tip was LAFISE's 10%): the promotion went by names of
+ * couriers, and this one's isn't among them. `alsoCategories`: categories younger than some version in use, which would drop the whole
+ * promotion if it found them in `categories`. From this version on, a category it doesn't know is only left out.
  */
 function parsePromotionJson(text) {
   const out = { promotions: [], problems: [], banks: {} };
@@ -94,15 +97,17 @@ function parsePromotionJson(text) {
   const day = v => (v === null || v === undefined ? '' : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : null);
   const list = v => (Array.isArray(v) ? v.map(x => String(x).trim()).filter(Boolean) : null);
   data.promotions.forEach((p, i) => {
-    const id = String(p && p.id || '#' + (i + 1)), cards = list(p.cards), categories = list(p.categories), merchants = list(p.merchants);
+    const id = String(p && p.id || '#' + (i + 1)), cards = list(p.cards), named = list(p.categories), merchants = list(p.merchants);
+    const categories = named && named.concat(list(p.alsoCategories) || []).filter((c, k, all) => DEFAULT_CATEGORIES[c] && all.indexOf(c) === k);
+    const unknown = (named || []).filter(c => !DEFAULT_CATEGORIES[c]);
     const days = Array.isArray(p.days) && p.days.length ? p.days.map(Number) : [0, 1, 2, 3, 4, 5, 6];
     const from = day(p.from), until = day(p.until);
     const problem = BANK_ORDER.indexOf(String(p.bank)) === -1 ? 'unknown bank' : !(p.rate > 0 && p.rate < 1) ? 'rate is not between 0 and 1' :
       !cards || !categories || !merchants ? 'cards, categories and merchants must be lists' :
-      !categories.length && !merchants.length ? 'no category or merchant' :
-      categories.some(c => !DEFAULT_CATEGORIES[c]) ? 'unknown category' : days.some(d => !(d >= 0 && d <= 6)) ? 'days are not 0-6' :
+      !categories.length && !merchants.length ? (unknown.length ? 'unknown category' : 'no category or merchant') : days.some(d => !(d >= 0 && d <= 6)) ? 'days are not 0-6' :
       from === null || until === null || !until ? 'dates are not yyyy-mm-dd (until is required)' : '';
     if (problem) { out.problems.push(id + ': ' + problem); return; }
+    if (unknown.length) out.problems.push(id + ': read without ' + unknown.join(', ') + ' (unknown category)');
     out.promotions.push({ id: id, bank: p.bank, title: String(p.title || ''), cards: cards, categories: categories, merchants: merchants,
       rate: Number(p.rate), days: days, from: from, until: until, min: Number(p.min) > 0 ? Number(p.min) : null,
       minPer: p.minPer === 'purchase' ? 'purchase' : p.minPer ? 'period' : null, cap: Number(p.cap) > 0 ? Number(p.cap) : null,
@@ -138,6 +143,11 @@ function promoCovers(promo, item) {
   return promo.merchants.some(m => keywordMatches(text, m)) || promo.categories.indexOf(item.category) !== -1;
 }
 
+/** Whether a promotion pays for a purchase: it covers it, and its minimum per purchase is reached (the whole of a split one, v1.1.189). */
+function promoPays(promo, item) {
+  return promoCovers(promo, item) && !(promo.minPer === 'purchase' && wholePurchase(item) < promo.min);
+}
+
 const PROMO_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** "yyyy-mm-dd" → "Dec 12". */
 function promoShortDay(key) { return PROMO_MONTHS[Number(key.slice(5, 7)) - 1] + ' ' + Number(key.slice(8, 10)); }
@@ -167,9 +177,9 @@ function promotionSummary(promotions, todayKey, dayKey, items, cards) {
   (items || []).forEach(it => {
     if (it.type !== 'Transaction' || !(it.amount > 0) || seen[it.merchant]) return;
     const used = Math.max.apply(null, [0].concat((cards || []).filter(c => c.bank === it.bank).map(c => c.rate || 0))
-      .concat(yesterday.filter(p => p.bank === it.bank && promoCovers(p, it)).map(p => p.rate)));
+      .concat(yesterday.filter(p => p.bank === it.bank && promoPays(p, it)).map(p => p.rate)));   // v1.1.190: promoPays
     // a minimum per purchase that this one doesn't reach: no promotion (one for the whole period may still be reached)
-    const best = yesterday.find(p => promoCovers(p, it) && p.rate > used && !(p.minPer === 'purchase' && wholePurchase(it) < p.min));
+    const best = yesterday.find(p => p.rate > used && promoPays(p, it));
     if (!best) return;
     seen[it.merchant] = true;
     const back = Math.min(it.amount * best.rate, best.cap || Infinity);
@@ -201,7 +211,7 @@ function fetchSharedList() {
     const response = UrlFetchApp.fetch(PROMOTIONS_URL, { muteHttpExceptions: true });
     if (response.getResponseCode() !== 200) { Logger.log('Promotions: the shared list answered ' + response.getResponseCode()); return none; }
     const parsed = parsePromotionJson(response.getContentText());
-    if (parsed.problems.length) Logger.log('Promotions: ' + parsed.problems.length + ' not read from the shared list: ' + parsed.problems.slice(0, 5).join('; '));
+    if (parsed.problems.length) Logger.log('Promotions: ' + parsed.problems.length + ' problem(s) in the shared list: ' + parsed.problems.slice(0, 5).join('; '));
     sharedListCache = { promotions: parsed.promotions, banks: parsed.banks };
     return sharedListCache;
   } catch (error) {

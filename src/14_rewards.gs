@@ -191,15 +191,18 @@ function cycleProgress(rows, cards, dayKey) {
  * (its program, or a promotion of that day for it) → [{text}]. The same rules as missedCashback. A minimum of the
  * calendar month counts the month so far on any card (as the monthly does); not reached yet, the tip says how far it is.
  * Promotions only count for the card used: a promotion of another card is promotionSummary's tip.
- * v1.1.189: on the month's last day a minimum not reached no longer will be: it is not a tip, nor what the card used may earn. Pure.
+ * v1.1.189: on the month's last day a minimum not reached no longer will be: it is not a tip, nor what the card used may earn.
+ * v1.1.190: a rule whose cap the month had already reached pays nothing more: no tip to use that card, and the money back is at most
+ * what is left of it. Pure.
  */
 const DAILY_TIP_MIN_BACK = 10;   // RD$: less than this back is not worth a tip
 function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
   const ruleOf = (card, item) => {
     const rule = bestCardRule(card, item);
     if (!rule) return null;
-    const spent = rule.min ? ruleSpending(monthRows, rule, card.bank) : 0;   // v1.1.136: that card's purchases, not every bank's
-    return { rule: rule, card: card, reached: !rule.min || spent >= rule.min, spent: spent };
+    const spent = rule.min || rule.cap ? ruleSpending(monthRows, rule, card.bank) : 0;   // v1.1.136: that card's purchases, not every bank's
+    const left = rule.cap ? rule.cap - (spent - (card.bank === item.bank ? item.amount : 0)) * rule.rate : Infinity;   // before this purchase
+    return left > 0 ? { rule: rule, card: card, reached: !rule.min || spent >= rule.min, spent: spent, left: left } : null;
   };
   const promos = dayKey ? activePromotions(promotions, dayKey, cards) : [];
   const over = !!dayKey && dayKey === rewardsMonth(dayKey).end;
@@ -209,7 +212,7 @@ function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
     const used = Math.max.apply(null, [0].concat(cards.filter(c => c.bank === it.bank).map(c => {
       const r = ruleOf(c, it);
       return r && r.reached ? r.rule.rate : 0;
-    })).concat(promos.filter(p => p.bank === it.bank && promoCovers(p, it) && !(p.minPer === 'purchase' && wholePurchase(it) < p.min)).map(p => p.rate)));
+    })).concat(promos.filter(p => p.bank === it.bank && promoPays(p, it)).map(p => p.rate)));
     // v1.1.136 (reported: "a coffee on LAFISE: restaurants earn 5% with your BHD", under "RD$… more by Dec 31 and it all
     // earns 10%"): a purchase toward the used card's minimum not reached yet still earns its rate if the month gets
     // there — no tip unless another card pays more than that too
@@ -222,12 +225,13 @@ function dailyCardTips(items, cards, monthRows, promotions, dayKey) {
     const others = cards.filter(c => c.bank !== it.bank).map(c => ruleOf(c, it)).filter(r => r && r.rule.rate > Math.max(used, pending))
       .sort((a, b) => b.rule.rate - a.rule.rate);
     const best = others.find(r => r.reached) || (used === 0 && !over ? others[0] : null);
-    if (!best || it.amount * best.rule.rate < DAILY_TIP_MIN_BACK) return;
+    const back = best ? Math.min(it.amount * best.rule.rate, best.left) : 0;
+    if (back < DAILY_TIP_MIN_BACK) return;
     seen[it.merchant] = true;
     const name = best.card.bank + (best.card.name ? ' ' + best.card.name : '');
     const head = it.merchant + ' (' + summaryMoney(it.amount) + ' on ' + it.bank + '): ' + ruleKindText(best.rule) + ' earn ' + summaryPct(best.rule.rate) +
       ' with your ' + name + ' card';
-    tips.push({ text: best.reached ? head + ' — about ' + summaryMoney(it.amount * best.rule.rate) + ' back.'
+    tips.push({ text: best.reached ? head + ' — about ' + summaryMoney(back) + ' back.'
       : head + ' once the month reaches ' + (best.rule.minText || summaryMoney(best.rule.min)) + ' there (' + summaryMoney(best.spent) + ' so far).' });
   });
   return tips;
@@ -304,7 +308,7 @@ function missedCashback(rows, cards, promotions, running) {
   const out = { total: 0, list: [], earned: 0 };
   const earnedBy = {}, capOf = {};   // v1.1.141: what the cards used earned, per program rule or promotion (its cap applies)
   rows.filter(r => r.type === 'Transaction').forEach(r => {
-    const promos = activePromotions(promotions || [], r.day, cards).filter(p => promoCovers(p, r) && !(p.minPer === 'purchase' && wholePurchase(r) < p.min));
+    const promos = activePromotions(promotions || [], r.day, cards).filter(p => promoPays(p, r));
     const own = promos.filter(p => p.bank === r.bank).sort((a, b) => b.rate - a.rate)[0];
     const mine = (cards || []).filter(c => c.bank === r.bank).map(c => ({ c: c, rule: bestCardRule(c, r) })).filter(x => x.rule)
       .sort((a, b) => b.rule.rate - a.rule.rate);

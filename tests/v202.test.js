@@ -22,6 +22,8 @@ test('the shared file in the repository: every promotion is read, ids are unique
     assert.match(p.source, /^https:\/\/(www\.banesco\.com\.do|www\.bdi\.com\.do|www\.lafise\.com)\//, p.id);
     assert.match(p.checked, /^\d{4}-\d{2}-\d{2}$/, p.id);
     assert.ok(['BANESCO', 'BDI', 'LAFISE'].includes(p.bank), p.id);
+    // v1.1.190: a courier's name may not say so; its category does (tools/promotions-update.md)
+    if (p.merchants.includes('COURIER')) assert.ok((p.alsoCategories || []).concat(p.categories).includes('Couriers & shipping'), p.id + ': add the category Couriers & shipping');
     assert.doesNotMatch(p.title, /(days|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)s?$/, p.id + ': the title says what, not when');
   });
 });
@@ -30,7 +32,7 @@ test('the shared file: a bad promotion is named and left out, the rest is read',
   const { ctx, plain } = load(), r = s => plain(ctx.parsePromotionJson(s));
   assert.deepEqual(r('nope').problems, ['the shared list is not valid JSON']);
   assert.deepEqual(r('{"version":2,"promotions":[]}').problems, ['the shared list is not version 1']);
-  [[{ bank: 'NOBANK' }, /unknown bank/], [{ rate: 20 }, /rate/], [{ merchants: [] }, /no category or merchant/], [{ categories: ['Food'] }, /unknown category/],
+  [[{ bank: 'NOBANK' }, /unknown bank/], [{ rate: 20 }, /rate/], [{ merchants: [] }, /no category or merchant/], [{ merchants: [], categories: ['Food'] }, /unknown category/],   // v1.1.190: with a merchant, it is read without it
     [{ days: [7] }, /days/], [{ until: null }, /until is required/], [{ cards: 'Visa' }, /must be lists/]].forEach(([over, why]) => {
     const x = r(one(over));
     assert.equal(x.promotions.length, 0);

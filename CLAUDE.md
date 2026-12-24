@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.189** (23 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.190** (24 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.189)
+## 2. Estado actual (v1.1.190)
 
-- **959 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **980 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -151,6 +151,10 @@ git push
   El texto del origen del precio ("live", "last known — possible 3-for-1 split") vive oculto en `HC.sourceRaw`: lo leen
   la espera de precios y el aviso de splits; la columna visible le agrega ✓ / ⚠. Portfolio History lee el valor de
   `HC.value`; T guarda el changepct oculto. Las pruebas leen las columnas por nombre (`tests/holdings_rows.js`).
+- **Holdings se dibuja primero en papel (v1.1.190):** `refreshHoldings` construye sobre `sheetPaper()`, que anota lo que se le pide pintar; si es lo
+  mismo que la última vez (`SHEET_STYLES`), solo escribe textos, fórmulas y el gráfico (`🎨 Holdings: …` en el registro dice cuál). Una llamada
+  nueva en esa construcción falla en el papel hasta agregarla a `PAPER_*_LOOKS` (si pinta) o a `sheetPaper` (si escribe); lo que lea la hoja o guarde una propiedad va con
+  `if (!sheet.paper)`. Nunca formato `'@'` en una celda que lleve fórmula: al reescribirla quedaría como texto. Una prueba sobre reconstruir usa `{ redraw: true }`.
 - **TODAY de Holdings (v1.1.168):** `changepct` es el de la última sesión hasta que abre la siguiente. El título de la tarjeta y el de los
   movers salen de `sessionLabel()`, con el día de la última operación (`tradetime`) de la acción más grande, oculto en W7.
   El de una cripto (v1.1.185) es contra el último cierre diario de Coinbase, 00:00 UTC, como TradingView; el correo diario la valora a las 12:00 AM
@@ -348,12 +352,9 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   lecturas automáticas (403): no se rodea el bloqueo; van a mano en la hoja. Falta: los reglamentos PDF de LAFISE
   (tarjetas y topes; usan *object streams*, que `09_pdfText.gs` no lee) y usarlas en "Which card for what".
 - **Tarea de promociones:** lee los tres bancos desde el 23 dic. (sus sitios se permiten en la red del entorno, en claude.ai/code). Nada avisa si la lista
-  está vieja. Su PR cambia solo `data/promotions.json`: las pruebas usan una copia fija (v1.1.189). `bdi.com.do/tarjetas-de-credito/` da 404.
-- **Regresión del 23 dic. (sin corregir; v1.1.186–189 corrigieron el resto):**
-  - Mejoras: Holdings se redibuja entero cada mañana (~60 % de las llamadas); README y el menú de USER_GUIDE, atrasados; *usual month* es el promedio
-    de los demás meses del año en el Dashboard y de los tres anteriores en los correos.
-- **Couriers (v1.1.183):** *Couriers & shipping* alimenta la regla de LAFISE Clásica. La promoción de BDI va por `merchants`: en
-  `data/promotions.json`, una categoría que la versión instalada no conoce descarta la promoción entera (usarla cuando ambos hayan actualizado).
+  está vieja. Una categoría más nueva que alguna versión en uso va en `alsoCategories` (v1.1.190), nunca en `categories`. Su PR cambia solo `data/promotions.json`: las pruebas usan una copia fija (v1.1.189). `bdi.com.do/tarjetas-de-credito/` da 404.
+- **Regresión del 23 dic.** (v1.1.186–190 corrigieron el resto): *usual month* es el promedio de los demás meses del año en el Dashboard y de los tres
+  anteriores en los correos. Por decidir con el usuario, después de ver cuánto cambiarían las cifras.
 - **Retiros de efectivo (v1.1.169):** son gasto, pero no compras con tarjeta: `isCashWithdrawal` los saca de millas, cashback y promociones.
 - **Programas de tarjeta (v1.1.105):** una tarjeta nueva del catálogo con cashback necesita su entrada en `CARD_PROGRAMS`
   (y, si paga un tipo de gasto nuevo, una fila en `SPENDING_KINDS`): de ahí salen la tabla y los cálculos de los resúmenes.
@@ -432,7 +433,7 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
 - **Tiempo de la corrida de las 6 AM:** ~2 min (17 nov., v1.1.87–88); 299 s el 18 dic., sin nada nuevo. De madrugada cada llamada a Sheets
   es varias veces más lenta que de tarde: se recortan llamadas. Desde v1.1.173 solo se da estilo a las hojas que cambiaron
   (`styleIfChanged`, propiedad `SHEET_STYLES`; "🎨 Styled: …"): un cambio de estilo en el código llega con la versión, y una hoja nueva con
-  estilo debe pasar por ahí, y quien haga `clear()` de una, llamar a `forgetSheetStyle` (v1.1.174). Confirmar el tiempo con el registro de las próximas mañanas. Si vuelve a acercarse a 6 minutos, mirar qué
+  estilo debe pasar por ahí (Holdings, desde v1.1.190, con su papel), y quien haga `clear()` de una, llamar a `forgetSheetStyle` (v1.1.174). Confirmar el tiempo con el registro de las próximas mañanas. Si vuelve a acercarse a 6 minutos, mirar qué
   línea `⏱ <paso> › <parte>` creció antes de cambiar nada (lección: contar llamadas a Sheets antes de suponer qué es
   lento). El formato del Dashboard tarda ~80 s en hojas grandes (no corre a diario);
   el de las hojas de datos, ~39 s en un Refresh Investments (18 dic.): `⏱ data sheets › styles` y `› column widths` (v1.1.172) dicen cuál pesa.

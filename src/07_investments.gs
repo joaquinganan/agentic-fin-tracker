@@ -808,7 +808,6 @@ function holdingsLayout(size) {
   return { wide: false, last: HC.source, margin: HC.margin, widths: HOLDINGS_WIDTHS, perf: { c1: HC.value, c2: HC.source }, chartRows: 7,
     other: { c1: HC.ticker, c2: HC.price, acct: HC.ticker, acctN: 2, value: HC.weightBar, units: HC.weight, unitsN: 5, usd: HC.price, date: HC.sourceRaw } };
 }
-let holdingsBannerTail = null;   // v1.1.124: wide — the warnings band goes on over X:AC (painted, not merged across R:W)
 
 /** The rows of the positions table, in h.positions' order, and each stock's Day change formula. */
 function writeHoldingPositions(sheet, h, prices, R) {
@@ -891,18 +890,123 @@ function positionOrderByValue(marketValues) {
   return marketValues.map((_, i) => i).sort((a, b) => value(b) - value(a) || a - b);
 }
 
+/* ----------------------------------------------------------------------
+ * v1.1.190: drawn on paper first. Holdings was cleared and drawn again whole at every refresh: over half of a daily run's calls
+ * to Sheets, for a look that is the same as the day before's. The build now runs first on a sheet that isn't one: it notes what it
+ * is told to paint and keeps the texts and formulas. When what it would paint is what the sheet was last painted with, only the
+ * texts and formulas are written; anything else (another account, a warning, the size, a new version) draws it whole, with the
+ * same code. 📈 Refresh Investments always does, so a look changed by hand has a way back.
+ * ---------------------------------------------------------------------- */
+const PAPER_RANGE_LOOKS = ['merge', 'mergeAcross', 'setBackground', 'setBackgrounds', 'setBorder', 'setFontColor', 'setFontFamily', 'setFontSize',
+  'setFontWeight', 'setHorizontalAlignment', 'setVerticalAlignment', 'setNumberFormat', 'setWrap', 'shiftColumnGroupDepth', 'shiftRowGroupDepth'];
+const PAPER_SHEET_LOOKS = ['setColumnWidth', 'setRowHeight', 'hideColumns', 'setFrozenRows', 'setHiddenGridlines', 'setTabColor',
+  'setColumnGroupControlPosition', 'setRowGroupControlPosition', 'setConditionalFormatRules'];
+const PAPER_RULE_LOOKS = ['whenNumberGreaterThan', 'whenNumberLessThan', 'whenTextStartsWith', 'whenTextContains', 'setFontColor', 'setRanges'];
+
+/** A stand-in for a sheet, with what the build of Holdings calls: a method it doesn't have fails, so nothing goes unnoticed. Pure. */
+function sheetPaper() {
+  const looks = [], cells = {}, notes = [], hidden = {};   // hidden: the cells under a merge, but its first
+  const plain = x => (Array.isArray(x) ? x.map(plain) : x && x.paperAt ? x.paperAt : x && typeof x === 'object' ? String(x) : x);
+  const note = (self, what, names) => names.forEach(name => { self[name] = (...args) => { looks.push([name, what, plain(args)]); return self; }; });
+  const range = (row, col, rows, cols) => {
+    const at = [row, col, rows || 1, cols || 1], self = { paperAt: at };
+    const each = fn => { for (let i = 0; i < at[2]; i++) for (let j = 0; j < at[3]; j++) fn((row + i) + ',' + (col + j), i, j); };
+    note(self, at, PAPER_RANGE_LOOKS);
+    const merge = self.merge, across = self.mergeAcross;
+    self.merge = () => { each((k, i, j) => { if (i || j) hidden[k] = true; }); return merge(); };
+    self.mergeAcross = () => { each((k, i, j) => { if (j) hidden[k] = true; }); return across(); };
+    self.setValues = self.setFormulas = values => { each((k, i, j) => { cells[k] = values[i][j]; }); return self; };
+    self.setValue = self.setFormula = value => { each(k => { if (!hidden[k]) cells[k] = value; }); return self; };
+    self.clearContent = () => {
+      Object.keys(cells).forEach(k => { const [r, c] = k.split(',').map(Number); if (r >= row && r < row + at[2] && c >= col && c < col + at[3]) delete cells[k]; });
+      return self;
+    };
+    self.setNotes = values => { notes.push({ at: at, values: values }); return self; };
+    self.setNote = value => self.setNotes([[value]]);
+    return self;
+  };
+  const paper = { paper: true, cells: cells, notes: notes, hidden: hidden, chart: null, getRange: range, getMaxRows: () => 1e6, getMaxColumns: () => 1e3,
+    getConditionalFormatRules: () => [],
+    newRule: () => { const made = [], rule = { build: () => made }; PAPER_RULE_LOOKS.forEach(name => { rule[name] = value => { made.push([name, plain(value)]); return rule; }; }); return rule; },
+    // the chart's own data changes every day: its place is the look, the rest is drawn again
+    drawChart: chart => { paper.chart = chart; looks.push(['chart', chart.row, chart.c1, chart.c2, chart.rows]); },
+    look: () => looks.length + '.' + textHash(JSON.stringify(looks)) };
+  const fold = kind => (...at) => ({ collapse: () => looks.push([kind, at]) });
+  paper.getRowGroup = fold('foldRows');
+  paper.getColumnGroup = fold('foldColumns');
+  note(paper, 'sheet', PAPER_SHEET_LOOKS);
+  return paper;
+}
+/** A new conditional format rule, on the sheet or on paper. */
+function newRuleFor(sheet) { return sheet.paper ? sheet.newRule() : SpreadsheetApp.newConditionalFormatRule(); }
+
+/** Everything written on a paper as one block, with its gaps empty → { row, col, values }. Pure. */
+function paperBlock(paper) {
+  const at = Object.keys(paper.cells).map(k => k.split(',').map(Number));
+  const row = Math.min.apply(null, at.map(x => x[0])), col = Math.min.apply(null, at.map(x => x[1]));
+  const rows = Math.max.apply(null, at.map(x => x[0])) - row + 1, cols = Math.max.apply(null, at.map(x => x[1])) - col + 1;
+  const values = Array.from({ length: rows }, () => new Array(cols).fill(''));
+  at.forEach(([r, c]) => { values[r - row][c - col] = paper.cells[r + ',' + c]; });
+  return { row: row, col: col, values: values };
+}
+/** The same in as few blocks as cover only its own cells and the ones hidden under a merge: around them there are others'. Pure. */
+function paperBlocks(paper) {
+  const rows = {};
+  Object.keys(paper.cells).forEach(k => { const [r, c] = k.split(',').map(Number); (rows[r] = rows[r] || []).push(c); });
+  const out = [], open = {};   // open: the block that ends in the row before, by its columns
+  Object.keys(rows).map(Number).sort((a, b) => a - b).forEach(r => {
+    const cols = rows[r].sort((a, b) => a - b), runs = [];
+    cols.forEach(c => {
+      const run = runs[runs.length - 1];
+      let next = run ? run[1] + 1 : 0;
+      while (run && next < c && paper.hidden[r + ',' + next]) next++;
+      if (run && next === c) run[1] = c; else runs.push([c, c]);
+    });
+    runs.forEach(([from, to]) => {
+      const line = Array.from({ length: to - from + 1 }, (_, i) => { const v = paper.cells[r + ',' + (from + i)]; return v === undefined ? '' : v; });
+      const key = from + '-' + to, block = open[key];
+      if (block && block.row + block.values.length === r) block.values.push(line);
+      else out.push(open[key] = { row: r, col: from, values: [line] });
+    });
+  });
+  return out;
+}
+
+/** What Holdings is drawn as, up to its own look: the version, the sheet and its size (rows or columns put in by hand move everything). */
+function holdingsDrawnOn(sheet) { return [SCRIPT_VERSION, sheet.getSheetId(), sheet.getMaxRows(), sheet.getMaxColumns()].join('|'); }
+
+/**
+ * The texts and formulas of the first part over yesterday's look. The sheet is emptied first and that reaches Sheets before they are
+ * written, as when it was drawn whole: a GOOGLEFINANCE left as it was could still show the price of the day before as live.
+ */
+function writeHoldingsTexts(sheet, paper) {
+  sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).clearContent();
+  SpreadsheetApp.flush();
+  const b = paperBlock(paper);
+  sheet.getRange(b.row, b.col, b.values.length, b.values[0].length).setValues(b.values);
+  SpreadsheetApp.flush();   // Sheets may only tell of an error in a write here: in time to draw it whole
+}
+/** The same for what goes under the positions, known once the prices are in; its notes and the chart. */
+function writeHoldingsLowerTexts(sheet, paper) {
+  paperBlocks(paper).forEach(b => sheet.getRange(b.row, b.col, b.values.length, b.values[0].length).setValues(b.values));
+  paper.notes.forEach(n => sheet.getRange(n.at[0], n.at[1], n.at[2], n.at[3]).setNotes(n.values));
+  sheet.getCharts().forEach(c => sheet.removeChart(c));
+  if (paper.chart) drawValueChart(sheet, paper.chart);
+  SpreadsheetApp.flush();
+}
+
 /**
  * Writes the Holdings sheet from computeHoldings() — v1.1.117: the approved mock, as Sheets allows: a teal band, the
  * warnings band, six cards, the positions, and below them, side by side, Other accounts and "Where it is" (left) and
  * Performance and the value over time (right, written by writePerformanceBlock once the returns are known). Prices stay
- * live: stocks/ETFs are GOOGLEFINANCE formulas. Every column is in HC.
+ * live: stocks/ETFs are GOOGLEFINANCE formulas. Every column is in HC. `paper` (v1.1.190): drawn there, the sheet untouched.
  */
-function buildHoldingsSheet(h, prices) {
+function buildHoldingsSheet(h, prices, paper) {
   prices = prices || {};
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const HL = holdingsLayout(displaySize()), O = HL.other;   // v1.1.124
-  let sheet = ss.getSheetByName(HOLDINGS_SHEET);
-  if (sheet) {
+  let sheet = paper || ss.getSheetByName(HOLDINGS_SHEET);
+  if (paper) { /* nothing on it yet */ } else if (sheet) {
     const resetAt = Date.now();   // v1.1.134: the reset's time in the log ("holdings table: 195 s" on Dec 14)
     sheet.getRange(1, 1, sheet.getMaxRows(), sheet.getMaxColumns()).breakApart();
     removeSheetGroups(sheet);   // v1.1.110: the folded columns and notes of the last build (v1.1.134: where it put them)
@@ -1020,9 +1124,9 @@ function buildHoldingsSheet(h, prices) {
       note: (sales ? plural(sales) : 'no sales') + (early ? ' · ' + early + ' with no known cost' : '') });
     kpis.push({ c: 15, w: 2, label: 'CASH', value: nCash ? '=SUM(' + at(HC.value, R.cashFirst) + ':' + at(HC.value, R.posTotal - 1) + ')' : 0, fmt: usd0,
       note: nCash ? h.cash.map(c => c.account + ' US$' + Math.round(c.amount).toLocaleString('en-US')).join(' · ') : 'no cash in the ledger' });
-    kpis.push({ c: 26, w: 2, label: sessionLabel(hasStocks, 'TODAY\'S MOVERS', 'MOVERS', 'MOVERS'), value: h.positions.length ? '=IFERROR(' + pick('MAX') + ',"—")' : '—', fmt: '@',
+    kpis.push({ c: 26, w: 2, label: sessionLabel(hasStocks, 'TODAY\'S MOVERS', 'MOVERS', 'MOVERS'), value: h.positions.length ? '=IFERROR(' + pick('MAX') + ',"—")' : '—', fmt: '0',   // v1.1.190: a text either way; not '@' (plain text), where a formula written later stays as text
       note: h.positions.length ? '=IFERROR("worst: "&' + pick('MIN') + ',"")' : '' });
-    kpis.push({ c: 28, w: 2, label: 'WHERE IT IS', value: late('whereValue', '—'), fmt: '@', note: late('whereNote', 'by account, after the refresh') });
+    kpis.push({ c: 28, w: 2, label: 'WHERE IT IS', value: late('whereValue', '—'), fmt: '0', note: late('whereNote', 'by account, after the refresh') });
   }
   sheet.setRowHeight(R.kpiLabel, 22); sheet.setRowHeight(R.kpiValue, 38); sheet.setRowHeight(R.kpiNote, 22);
   // v1.1.159 (reported: grey lines inside two cards, gone on reloading the tab, back as the prices change): the browser misplaces
@@ -1173,7 +1277,7 @@ function buildHoldingsSheet(h, prices) {
   }
 
   // ---- the conditional looks: P/L and day colours, the price's sign
-  const rule = () => SpreadsheetApp.newConditionalFormatRule();
+  const rule = () => newRuleFor(sheet);
   sheet.setConditionalFormatRules([
     rule().whenNumberGreaterThan(0).setFontColor(T.good).setRanges([rows(HC.pl), rows(HC.plPct), rows(HC.day)]).build(),
     rule().whenNumberLessThan(0).setFontColor(T.bad).setRanges([rows(HC.pl), rows(HC.plPct), rows(HC.day)]).build(),
@@ -1188,13 +1292,11 @@ function buildHoldingsSheet(h, prices) {
   if (!HL.wide) {
     sheet.setColumnGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
     sheet.getRange(1, HC.avg, 1, 3).shiftColumnGroupDepth(1);
-    rememberSheetGroup(sheet, 'cols', HC.avg, HC.avg + 2);   // v1.1.134
+    if (!paper) rememberSheetGroup(sheet, 'cols', HC.avg, HC.avg + 2);   // v1.1.134
     const g = sheet.getColumnGroup(HC.avg, 1);
     if (g) g.collapse();
   }
-  holdingsBannerTail = HL.wide ? { c1: HL.perf.c1, n: HL.perf.c2 - HL.perf.c1 + 1 } : null;
-  // the warnings in the band at the top (row 3); the notes go under the tables, once Performance is written
-  setHoldingsBanner(sheet, h.warnings);
+  // the warnings' band (row 3), Performance and the notes: writeHoldingsLower, once the prices are in
   sheet.setFrozenRows(2);
   sheet.setHiddenGridlines(true);
   sheet.setTabColor(TAB_COLORS[HOLDINGS_SHEET]);
@@ -1214,20 +1316,20 @@ function writeHoldingsNotes(sheet, warnings, row) {
   sheet.getRange(row + 1, HC.ticker, notes.length - 1, 1).setValues(notes.slice(1).map(n => [n])).setFontSize(8).setFontColor(T.muted);
   sheet.setRowGroupControlPosition(SpreadsheetApp.GroupControlTogglePosition.BEFORE);
   sheet.getRange(row + 1, 1, notes.length - 1, 1).shiftRowGroupDepth(1);
-  rememberSheetGroup(sheet, 'rows', row + 1, row + notes.length - 1);   // v1.1.134
+  if (!sheet.paper) rememberSheetGroup(sheet, 'rows', row + 1, row + notes.length - 1);   // v1.1.134
   const group = sheet.getRowGroup(row + 1, 1);
   if (group) group.collapse();
   return row + notes.length - 1;
 }
 
 
-/** v1.1.110: the warnings band at the top of Holdings (row 3): the first one, and how many more are below. */
+/** v1.1.110: the warnings band at the top of Holdings (row 3): the first one, and how many more are below. `over`: the right panel's
+ *  columns at 2K / 4K, { c1, c2 }: the band goes on over them, painted (v1.1.124: no merge across the hidden R:W). */
 const HOLDINGS_BANNER_ROW = 3;
-function setHoldingsBanner(sheet, warnings) {
-  holdingsBannerShown = (warnings || []).slice();
+function setHoldingsBanner(sheet, warnings, over) {
   const band = sheet.getRange(HOLDINGS_BANNER_ROW, 2, 1, 15);   // v1.1.117: B:P
   band.merge();
-  const tail = holdingsBannerTail ? sheet.getRange(HOLDINGS_BANNER_ROW, holdingsBannerTail.c1, 1, holdingsBannerTail.n) : null;
+  const tail = over ? sheet.getRange(HOLDINGS_BANNER_ROW, over.c1, 1, over.c2 - over.c1 + 1) : null;
   sheet.getRange(HOLDINGS_BANNER_ROW, 2).setNote('');
   if (!(warnings || []).length) {
     band.setValue('').setBackground(DASH_THEME.page); if (tail) tail.setBackground(DASH_THEME.page);   // v1.1.156: it was white
@@ -1239,9 +1341,25 @@ function setHoldingsBanner(sheet, warnings) {
   sheet.getRange(HOLDINGS_BANNER_ROW, 2).setNote(warnings.join('\n\n'));
   sheet.setRowHeight(HOLDINGS_BANNER_ROW, 30);
 }
-let holdingsBannerShown = [];   // what the band shows in this execution (the Performance block adds its own after)
-function addHoldingsBanner(sheet, more) {
-  setHoldingsBanner(sheet, holdingsBannerShown.concat(more || []));
+
+/** v1.1.40: accounts whose purchases since the start exceed their recorded deposits, for the band and the notes. Pure. */
+function fundingGaps(returns) {
+  return returns.accounts.filter(x => x.unfunded > 0).map(x => x.account + ': purchases since ' + x.start + ' (net US$' +
+    x.netBought.toFixed(2) + ') exceed the deposits recorded (US$' + x.netDeposits.toFixed(2) + ')' +
+    (x.startCash ? ' and the start-day sale proceeds (US$' + x.startCash.toFixed(2) + ')' : '') + ' by US$' + x.unfunded.toFixed(2) +
+    ' — unless that came from cash already in the account, deposits are missing and show up as gain. Add them: 📊 Tracker › ➕ Add Balance or Deposit.');
+}
+
+/** What is only known once the prices are in: the warnings' band, Performance with the value over time, the years and the notes. */
+function writeHoldingsLower(sheet, built, h, history, byAccount) {
+  const R = built.rows, HL = built.layout;
+  setHoldingsBanner(sheet, h.warnings, HL.wide ? HL.perf : null);
+  // v1.1.117: Performance and the value over time at the right of Other accounts, "Where it is" under them; then the notes
+  const end = writePerformanceBlock(sheet, R.lower, h.returns, history, Object.keys(byAccount).map(a => ({ account: a, value: byAccount[a] })),
+    { whereRow: R.whereHead, perf: HL.perf, chartRows: HL.chartRows, whereCard: HL.wide });   // v1.1.124: the layout's
+  // v1.1.178: by year, the whole width of the positions — wide: right under them; FHD: under the two columns below them
+  const below = Math.max(end, R.bottom), yearsEnd = writeYearsBlock(sheet, HL.wide ? R.posTotal + 2 : below + 2, h.years, HL);
+  writeHoldingsNotes(sheet, h.warnings, Math.max(below, yearsEnd) + 2);
 }
 
 function styleLedgerSheet(sheet) {
@@ -1359,7 +1477,7 @@ function runInvestmentsStep(range, opts) {
     recordIbkrRead(ibkr, ibkrFresh);
     timeLap('IBKR check');
   }
-  const holdings = refreshHoldings(timeLap);
+  const holdings = refreshHoldings(timeLap, { redraw: opts.redraw });
   return { parsed: capture.parsed, skipped: capture.skipped, unparsed: capture.unparsed, deposits: deposits.length,
     unreadIds: capture.unrecognized.concat(funds.unrecognized).map(e => e.id),   // v1.1.148
     saved: saved.saved, duplicates: saved.duplicates, positions: holdings.positions.length, warnings: ibkrWarnings.concat(holdings.warnings),
@@ -1390,8 +1508,8 @@ function saveAccountKind(name, kind) {
   return '\n\nIts Kind in Investment Accounts is now ' + kind + (was ? ' (it was ' + was + ').' : '.');
 }
 
-/** Rebuilds Holdings from the ledger. */
-function refreshHoldings(timeLap) {
+/** Rebuilds Holdings from the ledger. `opts.redraw` (v1.1.190): drawn whole even if its look didn't change. */
+function refreshHoldings(timeLap, opts) {
   timeLap = timeLap || (() => {});   // v1.1.87: the run's timings
   const ledger = getOrCreateLedgerSheet(), listed = listedAccounts();
   applyDepositNoticeTypes(ledger, listed);   // v1.1.93: HAPI "deposit arrived" rows → Deposit, unless a bank transfer counts them
@@ -1414,7 +1532,17 @@ function refreshHoldings(timeLap) {
   // v1.1.173: from the start in the order of the last prices known, so the rows are rarely written again by weight
   const about = h.positions.map(p => (fetched[p.ticker] > 0 ? fetched[p.ticker] : prevPrices[p.account + '|' + p.ticker] || p.lastPrice) * p.qty);
   h.positions = positionOrderByValue(about).map(i => h.positions[i]);
-  const built = buildHoldingsSheet(h, priceOpts);
+  // v1.1.190: on paper first; over the same look, only the texts and formulas
+  const paper = sheetPaper(), base = buildHoldingsSheet(h, priceOpts, paper), look = paper.look();
+  const drawnAs = readSheetStyles()[HOLDINGS_SHEET] || '', before = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOLDINGS_SHEET);
+  let built = null, why = opts && opts.redraw ? 'asked for' : !before || !drawnAs ? 'the first time, or the last one did not finish' :
+    drawnAs.indexOf(holdingsDrawnOn(before) + '|' + look + '|') !== 0 ? 'its look changed' : '';
+  const drawWhole = reason => { why = reason; built = buildHoldingsSheet(h, priceOpts); };
+  forgetSheetStyle(HOLDINGS_SHEET);   // until this one is finished, no look on record: cut off or failed anywhere, the next one draws it whole
+  if (why) drawWhole(why); else {
+    try { writeHoldingsTexts(before, paper); built = { sheet: before, rows: base.rows, layout: base.layout }; }
+    catch (error) { drawWhole('its texts could not be written over the last look: ' + error); }
+  }
   timeLap('holdings table');
   // v1.1.32: read what GOOGLEFINANCE computed, record today's values, then the Performance block
   let marketValues = null, live = null, dayChange = null;
@@ -1448,17 +1576,20 @@ function refreshHoldings(timeLap) {
   h.returns = computeReturns(ledgerValues, current, { usdRate: usdRate, today: todayKey });
   const byAccount = {};
   valueRows.forEach(r => { byAccount[r.account] = (byAccount[r.account] || 0) + (Number(r.value) || 0); });
-  // v1.1.117: Performance and the value over time at the right of Other accounts, "Where it is" under them; then the notes
   const history = readHistory(names);
   h.years = investmentYears(ledgerValues, history, current,   // v1.1.178
     { usdRate: usdRate, today: todayKey, savings: savings.map(a => a.account) });
-  const end = writePerformanceBlock(built.sheet, built.rows.lower, h.returns, history,
-    Object.keys(byAccount).map(a => ({ account: a, value: byAccount[a] })),
-    { whereRow: built.rows.whereHead, warnings: h.warnings,
-      perf: built.layout.perf, chartRows: built.layout.chartRows, whereCard: built.layout.wide });   // v1.1.124: the layout's
-  // v1.1.178: by year, the whole width of the positions — wide: right under them; FHD: under the two columns below them
-  const below = Math.max(end, built.rows.bottom), yearsEnd = writeYearsBlock(built.sheet, built.layout.wide ? built.rows.posTotal + 2 : below + 2, h.years, built.layout);
-  writeHoldingsNotes(built.sheet, h.warnings, Math.max(below, yearsEnd) + 2);
+  fundingGaps(h.returns).forEach(g => h.warnings.push(g));   // v1.1.117: in the notes too
+  const lower = sheetPaper();
+  writeHoldingsLower(lower, built, h, history, byAccount);
+  const whole = look + '|' + lower.look();
+  if (!why && drawnAs !== holdingsDrawnOn(built.sheet) + '|' + whole) drawWhole('its look changed');   // an account, a year or a warning more, or one less
+  if (!why) {
+    try { writeHoldingsLowerTexts(built.sheet, lower); } catch (error) { drawWhole('its texts could not be written over the last look: ' + error); }
+  }
+  if (why) writeHoldingsLower(built.sheet, built, h, history, byAccount);
+  rememberSheetStyle(HOLDINGS_SHEET, holdingsDrawnOn(built.sheet) + '|' + whole);   // its rows as they are now: the chart's data may have added some
+  Logger.log('🎨 Holdings: ' + (why ? 'drawn whole (' + why + ')' : 'the same look, only its figures written'));
   timeLap('performance');
   // v1.1.42: every deposit notice without a recorded deposit goes to Unrecognized; recorded ones drop off it
   const notices = checkDepositNotices(ledgerValues);
@@ -1572,7 +1703,7 @@ function refreshInvestmentsNow() {
     try {
       safeToast('Refreshing investments...', '📈 Investments', -1);
       // v1.1.80: also reads IBKR, if connected — here it may wait the full 100 s for the report
-      const r = runInvestmentsStep(null, { onIbkrWait: () => safeToast('Waiting for IBKR to prepare its report (up to 2 minutes)...', '📈 Investments', -1) });
+      const r = runInvestmentsStep(null, { redraw: true, onIbkrWait: () => safeToast('Waiting for IBKR to prepare its report (up to 2 minutes)...', '📈 Investments', -1) });
       if (r.unrecognized.length || r.readIds.length) {
         recordUnrecognized(r.unrecognized, r.readIds, new Date());
         const unrecognized = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(UNRECOGNIZED_SHEET);
@@ -1964,7 +2095,7 @@ function writeYearsBlock(sheet, row, years, HL) {
   column(HC.value).setNotes(lines.map(l => [l.x.salesNoCost ? l.x.salesNoCost + ' sale' + (l.x.salesNoCost === 1 ? '' : 's') + ' with no known cost, not counted.' : '']));
   column(HC.source).setNotes(lines.map(l => [l.x.periodReturn !== null ? 'From ' + l.x.from + ' to ' + l.x.to + '.'
     : l.missing.length ? 'No value near the start or the end of ' + l.year + ': ' + l.missing.join(', ') + '.' : 'Not tracked yet that year.']));
-  const rule = () => SpreadsheetApp.newConditionalFormatRule(), money = [column(HC.value), column(HC.plPct)], back = [column(HC.source)];
+  const rule = () => newRuleFor(sheet), money = [column(HC.value), column(HC.plPct)], back = [column(HC.source)];
   sheet.setConditionalFormatRules(sheet.getConditionalFormatRules().concat([
     rule().whenTextContains('▲').setFontColor(T.good).setRanges(back).build(), rule().whenTextContains('▼').setFontColor(T.bad).setRanges(back).build(),
     rule().whenNumberGreaterThan(0).setFontColor(T.good).setRanges(money).build(), rule().whenNumberLessThan(0).setFontColor(T.bad).setRanges(money).build()]));
@@ -2184,6 +2315,28 @@ function investmentsMonthlyBrief(historyValues, ledgerValues, opts) {
   return brief;
 }
 
+/** The value over time, a line chart: `totals` ([day, US$]) in hidden U:V, the chart over `rows` rows from `row`, across c1–c2. */
+function drawValueChart(sheet, chart) {
+  const T = DASH_THEME, totals = chart.totals;
+  ensureRowCapacity(sheet, totals.length + 1);
+  sheet.getRange(1, HC.history, totals.length + 1, 2).setValues([['Date', 'Total (US$)']].concat(totals));
+  sheet.getRange(2, HC.history, totals.length, 1).setNumberFormat('yyyy-mm-dd');
+  sheet.getRange(2, HC.history + 1, totals.length, 1).setNumberFormat('"US$"#,##0');   // v1.1.134: the axis follows its data
+  const axis = chartAxisWindow(totals.map(t => t[1]));
+  let w = 0; for (let c = chart.c1; c <= chart.c2; c++) w += Number(sheet.getColumnWidth(c)) || 100;
+  sheet.insertChart(sheet.newChart().setChartType(Charts.ChartType.LINE)
+    .addRange(sheet.getRange(1, HC.history, totals.length + 1, 2)).setNumHeaders(1)
+    .setHiddenDimensionStrategy(Charts.ChartHiddenDimensionStrategy.SHOW_BOTH)   // v1.1.114: its data is in hidden columns
+    .setPosition(chart.row, chart.c1, 4, 2).setOption('legend', { position: 'none' })
+    .setOption('colors', [T.accent]).setOption('backgroundColor', T.panel)
+    // v1.1.134 (reported: a flat line from 0 to 30000, no US$): the axis from a little under the lowest day to a little
+    // over the highest, in US$
+    .setOption('vAxis', { format: '"US$"#,##0', viewWindow: { min: axis.min, max: axis.max }, gridlines: { color: T.page, count: 5 },
+      textStyle: { color: T.muted, fontSize: 9 } })
+    .setOption('hAxis', { textStyle: { color: T.muted, fontSize: 9 } })
+    .setOption('width', w - 8).setOption('height', chart.rows * 21 - 4).build());
+}
+
 /**
  * Holdings: the Performance block and the value over time (right, K:P), "Where it is" (left, B:J), the KPI return.
  * v1.1.117: side by side under the positions, as in the approved mock. → the last row used.
@@ -2238,15 +2391,8 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
     }
   }
   sheet.setConditionalFormatRules(sheet.getConditionalFormatRules().concat([
-    SpreadsheetApp.newConditionalFormatRule().whenTextContains('▲').setFontColor(T.good).setRanges([sheet.getRange(first, c2, body.length, 1)]).build(),
-    SpreadsheetApp.newConditionalFormatRule().whenTextContains('▼').setFontColor(T.bad).setRanges([sheet.getRange(first, c2, body.length, 1)]).build()]));
-  // v1.1.40: accounts whose purchases since the start exceed their recorded deposits — in the band and the notes
-  const gaps = returns.accounts.filter(x => x.unfunded > 0).map(x => x.account + ': purchases since ' + x.start + ' (net US$' +
-    x.netBought.toFixed(2) + ') exceed the deposits recorded (US$' + x.netDeposits.toFixed(2) + ')' +
-    (x.startCash ? ' and the start-day sale proceeds (US$' + x.startCash.toFixed(2) + ')' : '') + ' by US$' + x.unfunded.toFixed(2) +
-    ' — unless that came from cash already in the account, deposits are missing and show up as gain. Add them: 📊 Tracker › ➕ Add Balance or Deposit.');
-  if (gaps.length) addHoldingsBanner(sheet, gaps);   // v1.1.110
-  if (kpi && kpi.warnings) gaps.forEach(g => kpi.warnings.push(g));   // v1.1.117: and in the notes, with the others
+    newRuleFor(sheet).whenTextContains('▲').setFontColor(T.good).setRanges([sheet.getRange(first, c2, body.length, 1)]).build(),
+    newRuleFor(sheet).whenTextContains('▼').setFontColor(T.bad).setRanges([sheet.getRange(first, c2, body.length, 1)]).build()]));
 
   // ---- right: the value over time, a line chart (its data in hidden U:V)
   const chartHead = totalRow + 2, chartRows = kpi && kpi.chartRows || 7;
@@ -2255,24 +2401,8 @@ function writePerformanceBlock(sheet, startRow, returns, historyValues, allocati
   const totals = historyValues.slice(1).filter(r => r[0] && r[1] === HISTORY_TOTAL)
     .map(r => [r[0], invNumber(r[5])]).sort((a, b) => normalizeDateForCompare(a[0]) < normalizeDateForCompare(b[0]) ? -1 : 1);
   if (totals.length >= 2) {
-    sheet.getRange(1, HC.history, 1, 2).setValues([['Date', 'Total (US$)']]);
-    ensureRowCapacity(sheet, totals.length + 1);
-    sheet.getRange(2, HC.history, totals.length, 2).setValues(totals);
-    sheet.getRange(2, HC.history, totals.length, 1).setNumberFormat('yyyy-mm-dd');
-    sheet.getRange(2, HC.history + 1, totals.length, 1).setNumberFormat('"US$"#,##0');   // v1.1.134: the axis follows its data
-    const axis = chartAxisWindow(totals.map(t => t[1]));
-    let w = 0; for (let c = c1; c <= c2; c++) w += Number(sheet.getColumnWidth(c)) || 100;
-    sheet.insertChart(sheet.newChart().setChartType(Charts.ChartType.LINE)
-      .addRange(sheet.getRange(1, HC.history, totals.length + 1, 2)).setNumHeaders(1)
-      .setHiddenDimensionStrategy(Charts.ChartHiddenDimensionStrategy.SHOW_BOTH)   // v1.1.114: its data is in hidden columns
-      .setPosition(chartHead + 1, c1, 4, 2).setOption('legend', { position: 'none' })
-      .setOption('colors', [T.accent]).setOption('backgroundColor', T.panel)
-      // v1.1.134 (reported: a flat line from 0 to 30000, no US$): the axis from a little under the lowest day to a little
-      // over the highest, in US$
-      .setOption('vAxis', { format: '"US$"#,##0', viewWindow: { min: axis.min, max: axis.max }, gridlines: { color: T.page, count: 5 },
-        textStyle: { color: T.muted, fontSize: 9 } })
-      .setOption('hAxis', { textStyle: { color: T.muted, fontSize: 9 } })
-      .setOption('width', w - 8).setOption('height', chartRows * 21 - 4).build());
+    const chart = { row: chartHead + 1, c1: c1, c2: c2, rows: chartRows, totals: totals };
+    if (sheet.paper) sheet.drawChart(chart); else drawValueChart(sheet, chart);
   } else {
     sheet.getRange(chartHead + 1, c1, 1, width).merge().setValue('The value chart appears once there are two days of history.')
       .setFontSize(9).setFontColor(T.muted);

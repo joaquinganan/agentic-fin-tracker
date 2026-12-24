@@ -78,7 +78,7 @@ test('positions: Day (from T) and 30 days of prices — none for crypto, which G
 test('folded: avg cost and cost basis, dividends, and the notes — and a rebuild doesn\'t stack the groups', () => {
   const { h, mock } = book();
   h.ctx.refreshHoldings();
-  h.ctx.refreshHoldings();
+  h.ctx.refreshHoldings(null, { redraw: true });   // v1.1.190
   const sheet = mock.ss.getSheetByName('Holdings');
   // v1.1.117: avg cost, cost basis and dividends side by side (F:H), one group
   assert.deepEqual([6, 7, 8].map(c => sheet.getColumnGroupDepth(c)), [1, 1, 1]);

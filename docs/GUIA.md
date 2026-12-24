@@ -225,16 +225,16 @@ tarjetas. Solo cuentan tus bancos y tarjetas del Setup Wizard, y las vencidas se
 Desde v1.1.102 las de **BANESCO, BDI y LAFISE** llegan solas: el tracker descarga una lista compartida del repositorio,
 revisada antes de publicarse, y solo usa las que aplican a tu tarjeta (las de BANESCO, por ejemplo, excluyen la Super
 Cashback). Las de Popular y BHD se escriben a mano. Van **por mes** (desde v1.1.106): el resumen mensual del día 1
-trae las del mes que empieza, el diario avisa una vez cuando un banco publica el mes siguiente, y el Dashboard las
-muestra hasta fin de mes, o hasta el mes siguiente si ya está publicado.
+trae las del mes que empieza, el diario avisa una vez cuando un banco publica el mes siguiente, y la hoja **Cards** las
+muestra hasta fin de mes, o hasta el mes siguiente si ya está publicado. Un courier cuenta para los miércoles de BDI por su
+categoría, *Couriers & shipping*, tenga el nombre que tenga (v1.1.190).
 
 **Tus tarjetas en los resúmenes** (desde v1.1.104): el diario avisa los **pagos de tarjeta** que vencen en 3 días (con
 el monto del estado de cuenta de BDI, Banesco y BHD; de los demás, el día del Setup Wizard), cuánto te falta para el
 **mínimo** de cada categoría en el mes calendario (LAFISE no paga nada por debajo) o qué **tope** ya alcanzaste, los **consejos de tarjeta** (una compra que otra de tus tarjetas paga mejor según su programa, v1.1.129) y los lunes las
 promociones de la semana. Las **tasas de cambio** del Dashboard siguen a Google mientras no edites una; si la editas,
 quedan tuyas (borra la fecha de "rates edited" para que vuelvan a seguir a Google). Cuando un estado de cuenta trae cashback abonado, el diario siguiente lo dice en **Cashback credited** (desde v1.1.149); el cuadro "Cashback (est.)" es una estimación según tus compras, no lo que pagó el banco: el mínimo de cada tarjeta cuenta solo lo pagado con ella (v1.1.186). El mensual calcula el **cashback que dejaste de ganar** compra por compra y lista los **cobros
-recurrentes**, con los nuevos y los que subieron de precio. El Dashboard muestra las promociones de la semana debajo de
-"Which card for what".
+recurrentes**, con los nuevos y los que subieron de precio.
 
 **Estados de cuenta en el resumen diario** (desde v1.1.167): cuando llega el estado de una tarjeta, una cuenta, un fondo o la pensión, el
 correo siguiente lo dice en **Statements received**, con la fecha de corte, el monto y la fecha de pago o el saldo, y cuántos movimientos
@@ -352,7 +352,8 @@ inversiones y los ahorros.
   no estaba en el Snapshot, no hay de dónde sacarlo: queda fuera y la tarjeta dice cuántas son (*with no known cost*).
 - Si lo que compraste supera lo que depositaste, Performance lo advierte: probablemente falta registrar algún depósito, y
   ese dinero se estaría contando como ganancia.
-- **📊 Tracker › 📈 Refresh Investments** actualiza todo al momento.
+- **📊 Tracker › 📈 Refresh Investments** actualiza todo al momento y dibuja la hoja entera. Desde v1.1.190, las corridas diarias solo
+  escriben las cifras y no tocan el diseño si no cambió: si le cambiaste un color o un ancho y quieres el original, usa esta opción.
 - En el **resumen diario**, los *biggest moves* son el cambio de la **última sesión** de cada acción o ETF (un lunes
   muestran los del viernes); las criptomonedas, el cambio desde la actualización anterior. Si alguna posición no tuvo
   precio en vivo en la actualización, el correo lo dice y la valora a su último precio conocido.
@@ -384,7 +385,7 @@ System. Otras opciones:
 
 - **📊 Tracker › 📊 Dashboard**: arriba eliges el mes y el año: **Current month** y **Current
   year** siguen el calendario (el 1 de enero pasa solo al año nuevo, v1.1.95); un año elegido de la lista se queda fijo
-  hasta que lo cambies.
+  hasta que lo cambies o corras otra vez **📊 Dashboard** (v1.1.179).
 - **📊 Tracker › 📬 Send Daily Summary Now** y **🗓️ Send Monthly Summary Now** envían los resúmenes en el momento, para
   probarlos.
 - **📊 Tracker › 🙈 Show / Hide Settings Tabs** oculta o muestra las hojas de configuración (Investment Accounts,

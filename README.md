@@ -80,22 +80,27 @@ The full history — what was wrong, how it was found and what changed — is in
 
 - **Reads bank alerts** from Gmail by sender, for purchases, transfers and card payments, with an extractor per
   bank and alert type built from real emails, plus a generic fallback.
+- **Reads statements in PDF**, the locked ones too, with its own reader (no Drive API): what no alert said is added, and
+  nothing is taken unless it adds up to the statement's own totals.
 - **Categorizes** with ordered keyword rules plus your own **Custom Rules** (including `Exclude`, for transfers
   between your own accounts). Card payments are excluded automatically; reversals are saved as negative rows that
-  cancel the original purchase.
+  cancel the original purchase. One movement can be **split** among several categories.
 - **Deduplicates** by Gmail message id and by the bank's own reference number.
-- **Investments** (Investment Ledger → Holdings): broker emails (HAPI orders and dividends), deposits from bank
-  transfers, snapshots and balances for funds or pensions; stocks and ETFs valued live with `GOOGLEFINANCE`,
-  crypto with Coinbase's public price; a daily history, returns (Modified Dietz, XIRR) and investments sections in
-  the summary emails.
+- **Investments** (Investment Ledger → Holdings): HAPI's emails (orders and dividends), Interactive Brokers' Flex report,
+  deposits from bank transfers, and the statements of pension and investment funds; stocks and ETFs valued live with
+  `GOOGLEFINANCE`, crypto with Coinbase's public price; a daily history, returns (Modified Dietz, XIRR), a table by year and
+  investments sections in the summary emails.
 - **Readable data sheets:** a coloured chip per category, and the rows that need attention — transfers without a
   category, unreadable merchants — highlighted automatically.
-- **Dashboard** with KPI cards, categories by month, fixed vs. variable, spend by bank, a year heat map, and a
-  "Which card for what" cashback matrix. It converts USD/EUR/COP to DOP at editable rates.
+- **Dashboard** with KPI cards, each category against its usual month, fixed vs. variable and spend by bank, in two sizes (FHD
+  and 2K / 4K); the year as a heat map (**Year**) and a "Which card for what" cashback matrix (**Cards**). It converts
+  USD/EUR/COP to DOP at Google's rates, or yours.
 - **Dominican payroll deductions** for DOP salaries: automatic ARS/SFS, AFP (with 2026 caps) and ISR (DGII
   scale), or entered manually — plus other monthly income, added with no deductions.
 - **Your credit cards** (set in the Setup Wizard): card, statement and payment days, with cashback rates and
-  rules from a catalogue of each program's public terms.
+  rules from a catalogue of each program's public terms, and the banks' **promotions**, from a shared list reviewed before
+  it is published.
+- **📘 Start here:** a panel that checks the setup against the sheet and says what is left or what broke.
 - **Daily email:** yesterday's spending against a typical day (the median of 60 days, big one-off purchases named
   apart), month pace against income, last 7 days, categories against their usual month, transfers to review, rule-based recommendations, card tips and a data-health line.
 - **Monthly email** (on the 1st): left over and savings rate, comparisons, a day-by-day heat calendar,
@@ -106,7 +111,7 @@ flowchart LR
   G[Gmail<br/>bank alerts] -->|by sender, date window| P[Parse<br/>filters · type · bank extractor]
   P --> C[Categorize<br/>Custom Rules → defaults]
   C --> S[(Transactions<br/>single source of truth)]
-  S --> R[Recategorize +<br/>rebuild Raw_BANK / Bank Transfers]
+  S --> R[Recategorize +<br/>rebuild Raw_BANK, Bank and Incoming Transfers]
   S --> D[Dashboard<br/>live formulas]
   S --> E1[Daily email]
   S --> E2[Monthly email]
@@ -128,13 +133,16 @@ src/                  Apps Script sources (bound to the spreadsheet) + appsscrip
   08_startHere.gs     📘 Start here: the checklist / health check sidebar
   09_pdfText.gs       reads bank statement PDFs (inflate, fonts, text positions) — no Drive API
   10_ibkr.gs          Interactive Brokers: Flex Web Service connection (Connect IBKR)
+  11_split.gs         Split Transaction: one movement shared among categories
   12_pdfDecrypt.gs    opens password-protected statement PDFs
-  13_promotions.gs    the banks' promotions (Promotions sheet) for the daily summary
-  14_rewards.gs       card program rules: cycle progress, payments due, missed cashback, recurring charges
-dist/FinancialTracker.gs   the seven files as ONE file — what you paste (generated: npm run bundle)
+  13_promotions.gs    the banks' promotions: the Promotions sheet and the shared list
+  14_rewards.gs       card program rules: month's progress, payments due, missed cashback, recurring charges
+  15_fundStatements.gs pension and investment fund statements (AFP Popular, BHD Fondos)
+dist/FinancialTracker.gs   every file of src/ as ONE file — what you paste (generated: npm run bundle)
+data/promotions.json  the shared list of the banks' promotions (how it is updated: tools/promotions-update.md)
 tools/bundle.js       builds and checks dist/
 tests/                automated test framework (see below)
-docs/USER_GUIDE.md    setup and day-to-day use
+docs/USER_GUIDE.md    setup and day-to-day use (en español: docs/GUIA.md)
 CHANGELOG.md          every release, with the defect behind it
 ```
 
@@ -159,10 +167,10 @@ The Apps Script code runs unchanged in Node — no transpiling, no dependencies:
 npm test            # node --test tests/*.test.js  (Node 18+)
 ```
 
-- **Harness** (`tests/harness.js`). Loads the six `.gs` files into **one shared V8 context**, exactly as Apps
+- **Harness** (`tests/harness.js`). Loads every `.gs` file into **one shared V8 context**, exactly as Apps
   Script does, with small stubs for `Logger`, `Session` and `Utilities`. `GS_ROOT=<dir>` runs the same suite
   against another copy of the code. This is how every fix was checked against the previous version, to prove the
-  test really catches the bug.
+  test really catches the bug, and `GS_NOW=<day>` as if it were another day.
 - **Strict mock** (`tests/sheets_mock.js`). An in-memory `SpreadsheetApp`, `GmailApp`, `LockService`,
   `ScriptApp`, `PropertiesService` and `HtmlService`. Calling an API method that doesn't exist throws, as does
   writing outside a sheet's size, merging over an existing merge, or writing a value under a merged cell.
@@ -175,23 +183,12 @@ npm test            # node --test tests/*.test.js  (Node 18+)
   were reviewed rendered in Chromium at desktop and mobile widths.
 - **Privacy guards.** Tests fail if the code contains a personal email address, a numeric placeholder in the Setup
   Wizard, or a hard-coded statement date.
-- **CI.** GitHub Actions runs the suite on Node 22 and 24 on every push and pull request.
+- **CI.** GitHub Actions runs the suite on Node 22 and 24 on every push and pull request, over `src/` and over the single file
+  in `dist/`.
 
-| Suite | Focus |
-|---|---|
-| `categorizer.test.js` | keyword engine, categories, Custom Rules |
-| `parsing.test.js` | type detection, every fixture end to end, declined rows, balances |
-| `pipeline.test.js` | date windows, dedup, reversals, recategorize rules, run summary |
-| `integration.test.js` | full runs against the mock; Dashboard lint, wiring and migrations |
-| `v124.test.js` | DR payroll, Setup Wizard, privacy, column auto-fit, daily email |
-| `v126.test.js` | email redesign, monthly summary, triggers, data health |
-| `v127.test.js` | other income, credit cards from the Setup Wizard, save flow and messages |
-| `v128.test.js` | category colours (WCAG AA), data-sheet highlights, Bank Transfers Category column |
-| `v129.test.js` | investments: HAPI emails, holdings maths, a full run from emails and bank deposits to Holdings |
-| `v132.test.js` | returns (Modified Dietz, XIRR), portfolio history, investments in the emails |
-
-Adding a real email as a new fixture, and the manual checks a mock can't cover, are described in
-[tests/README.md](tests/README.md).
+`categorizer`, `parsing`, `pipeline` and `integration.test.js` cover the core; from there each version brings its own file
+(`v124.test.js` on), with a test for every defect it fixes: over 900 in all. What each one covers, how to add a real email as a
+new fixture, and the manual checks a mock can't cover are in [tests/README.md](tests/README.md).
 
 ---
 

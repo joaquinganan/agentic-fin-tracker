@@ -37,7 +37,7 @@ test('a rebuild removes the groups the last build recorded — a few calls, not 
   h.ctx.refreshHoldings();
   const recorded = h.plain(h.ctx.readSheetGroups()).Holdings;
   assert.ok(recorded && recorded.some(g => g.kind === 'rows') && recorded.some(g => g.kind === 'cols'), JSON.stringify(recorded));
-  h.ctx.refreshHoldings();
+  h.ctx.refreshHoldings(null, { redraw: true });   // v1.1.190: on purpose — over the same look, only the figures are written
   const calls = groupCalls(logs, 'Holdings').pop();
   assert.ok(calls <= 2 * recorded.length, 'calls: ' + calls);
   // and nothing is grouped twice: every grouped row is at depth 1
@@ -50,7 +50,7 @@ test('no record (the first run after updating): only up to the last used row and
   const { h, logs, sheet } = holdings();
   h.ctx.refreshHoldings();
   h.ctx.PropertiesService.getScriptProperties().deleteProperty('SHEET_GROUPS');
-  h.ctx.refreshHoldings();
+  h.ctx.refreshHoldings(null, { redraw: true });
   const calls = groupCalls(logs, 'Holdings').pop();
   assert.ok(calls < 120, 'calls: ' + calls + ' (it was ~630)');
   assert.ok(Object.values(sheet().rowDepth).every(d => d <= 1), 'the old groups were found and removed');
@@ -62,7 +62,7 @@ test('a recorded group that moved (rows inserted by hand) is still found by the 
   const all = h.plain(h.ctx.readSheetGroups());
   all.Holdings = all.Holdings.map(g => Object.assign({}, g, { first: g.first + 40, last: g.last + 40 }));   // not where it is now
   h.ctx.PropertiesService.getScriptProperties().setProperty('SHEET_GROUPS', JSON.stringify(all));
-  h.ctx.refreshHoldings();
+  h.ctx.refreshHoldings(null, { redraw: true });
   assert.ok(Object.values(sheet().rowDepth).every(d => d <= 1), JSON.stringify(sheet().rowDepth));
 });
 

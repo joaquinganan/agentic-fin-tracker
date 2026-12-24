@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.189"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.190"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -839,7 +839,7 @@ function setDisplaySize(size) {
   const label = size === 'WIDE' ? '2K / 4K (2560 wide)' : 'FHD (1920 wide)';
   withRunLock(() => {
     safeToast('Rebuilding the Dashboard and Holdings for ' + label + '...', '🖥️ Display size', -1);
-    refreshHoldings();
+    refreshHoldings(null, { redraw: true });
     const sheet = buildOrRefreshDashboard();   // v1.1.125: the Dashboard too
     if (sheet) SpreadsheetApp.setActiveSheet(sheet);
     safeToast('Done.', '🖥️ Display size', 3);

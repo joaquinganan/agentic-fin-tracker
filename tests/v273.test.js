@@ -108,6 +108,7 @@ test('the positions\' table: a few writes whatever the number of positions, and 
     const original = h.ctx.writeHoldingPositions;
     let count = 0, times = 0;
     h.ctx.writeHoldingPositions = function (sheet, hh, prices, R) {
+      if (sheet.paper) return original(sheet, hh, prices, R);   // v1.1.190: drawn on paper first, which writes nothing in the sheet
       times++;
       const getRange = sheet.getRange;
       sheet.getRange = function (...a) { count++; return getRange.apply(this, a); };

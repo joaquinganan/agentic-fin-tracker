@@ -22,7 +22,7 @@ test('a rebuild shows the rows the last build\'s folded groups hid', () => {
   h.ctx.refreshHoldings();
   const sheet = mock.ss.getSheetByName('Holdings');
   sheet.hideRows(30, 5);   // as the folded notes of a build before left them
-  h.ctx.refreshHoldings();
+  h.ctx.refreshHoldings(null, { redraw: true });   // v1.1.190: drawn whole, which is when it matters
   assert.deepEqual([...sheet.hiddenRows], []);
 });
 

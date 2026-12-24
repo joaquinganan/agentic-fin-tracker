@@ -19,10 +19,10 @@ This script uses `SpreadsheetApp.getActiveSpreadsheet()` and an `onOpen()` menu 
    into `Code.gs`, replacing what's there. That one file is the whole tracker (you can rename it `FinancialTracker`).
 3. Save the project (Ctrl+S / Cmd+S) and reload the Google Sheet: the **📊 Tracker** menu appears.
 
-**Updating:** open `FinancialTracker.gs`, select everything (Ctrl+A), paste the new version, save. The first line says
-which version it is.
+**Updating:** open `FinancialTracker.gs`, select everything (Ctrl+A), paste the new version, save. The second line says
+which version it is, and **📘 Start here** shows it too.
 
-**Coming from the seven files (`01_main.gs` … `07_investments.gs`)?** Delete all seven (⋮ next to each file › Delete),
+**Coming from an old install in several files (`01_main.gs`, `02_categorizer.gs`…)?** Delete them all (⋮ next to each file › Delete),
 then add `FinancialTracker.gs` as above. Don't keep both: the same code twice stops the project from loading (the
 📊 Tracker menu disappears). Your data, settings and scheduled runs stay as they are.
 
@@ -41,12 +41,9 @@ Other incomes (freelance, rent received…) and other deductions (a loan install
 added as many times as needed, each in DOP, USD or EUR: they're converted at the Dashboard's rates, incomes added in
 full, deductions taken off your net income.
 
-1. In Apps Script, go to `01_main.gs`
-2. Find `function onOpen()` and click the play button (▶)
-3. **Authorize** when prompted (grant permissions)
-4. Refresh your Google Sheet
-5. Click menu: **📊 Tracker** > **🔧 Setup Wizard**
-6. Fill in your information:
+1. Reload the sheet and click menu: **📊 Tracker** > **🔧 Setup Wizard**
+2. **Authorize** when prompted the first time (read your Gmail, edit the sheet, send you the summary emails), and open it again
+3. Fill in your information:
    - Email, income currency, monthly gross salary and any other monthly income (no deductions)
    - Deductions: automatic (DOP salary, DR payroll rules) or entered manually
    - Banks to track (LAFISE, BANESCO, BHD, BDI, POPULAR, Scotiabank, QIK, Banreservas; a bank added in a newer version
@@ -57,7 +54,7 @@ full, deductions taken off your net income.
      The daily one compares yesterday with a **typical day** (the median of your last 60 days, bills and fixed costs
      left out; on a day with a fixed cost, such as the rent, the subject says the day-to-day amount compared; money received toward a category, such as a roommate's share of the rent, comes off the month but not off the day's spending), warns only when it was one of your highest days (the top 10%), and names a big one-off purchase, such
      as a tank of fuel, on its own
-7. Click **✅ Save Configuration**
+4. Click **✅ Save Configuration**
 
 ### Step 4: Test Gmail Monitor
 
@@ -79,10 +76,10 @@ Gmail (by sender) → parse each message → filters (promotional / non-transact
   → Type (the bank's own reading, then subject, then body) → bank+type extractor
     (generic fallback if none, except strict banks: BDI, Scotiabank, QIK, Banreservas → Unrecognized)
   → Custom Rules, then default categories → batch save (dedup by Gmail message id)
-  → sort → recategorize + rebuild Raw_<BANK> / Bank Transfers → Dashboard
+  → sort → recategorize + rebuild Raw_<BANK> / Bank Transfers / Incoming Transfers → Dashboard
 ```
 
-**Transactions is the single source of truth.** `Raw_<BANK>` and `Bank Transfers` are
+**Transactions is the single source of truth.** `Raw_<BANK>`, `Bank Transfers` and `Incoming Transfers` are
 rebuilt from it on every run (your **Notes** in `Raw_<BANK>` column G are preserved).
 
 ---
@@ -93,14 +90,21 @@ rebuilt from it on every run (your **Notes** in `Raw_<BANK>` column G are preser
 |---|---|
 | Dashboard | v1.1.116, the approved mock: a navy band with the month and year (**Current month** / **Current year** follow today; a year picked from the list stays until you run 📊 Dashboard — v1.1.95, v1.1.179) the month and year in the middle and the three rates at the far right with Google's under each (v1.1.130; v1.1.129: while you haven't edited one, the daily run copies Google's; edit one and they stay yours, delete the "rates edited" date to give them back); five cards — net income, **spent** (against the same days of the month before, and its pace), **% of income** against how much of the month has gone, remaining, **to review** (transfers without a category and emails not read); the categories by group with a bar against each one's usual month (a fixed category with about the same amount in the three months before: that amount, v1.1.181), the amount, its share and "vs. usual" (v1.1.169: in the month running, only what is past the whole usual month, in red; in a past month, ▲▼) (a category with nothing this month is grey); **Income & deductions** (its title has every figure; the lines folded); at the right **Your cards** (two rows a card: its days, what it needs now, the month's progress), **By bank** largest first, **Not spending** and **Fixed vs. variable** as bars; **Month by month** as a chart, its table folded. The year as a heat map is the **Year** tab; the card table, "Which card for what" and the promotions, the **Cards** tab (v1.1.109). Yellow cells are yours; they live in named ranges (`DASH_MONTH`, `DASH_YEAR`, `RATE_USD/EUR/COP`, `RATE_UPDATED`, `DASH_CARDS`) and survive every rebuild. |
 | Transactions | `Date · Bank · Merchant · Amount · Currency · Category · Description · Email Subject · Timestamp (hidden) · IsCredit · IsCashback (hidden) · Type · MessageId (hidden) · TxRef (hidden — the bank's own transaction id)` |
+| Year · Cards | Two more tabs of the Dashboard: the whole year by category and month as a heat map, and your cards with their promotions and "Which card for what" |
 | Bank Transfers | Every Type = Transfer row |
+| Incoming Transfers | Every Type = Incoming row: the money you received (see *Incoming transfers*) |
 | Raw_<BANK> | Every Type = Transaction row for that bank, plus your Notes |
 | Custom Rules | `UserEmail · Category · Keyword` — checked before the defaults, for any Type. Category **Exclude** leaves a row out of every total (self-transfers); **Investments & savings** too (money put aside). A category that isn't a default one gets its own Dashboard row, under Other. An old one-to-one category name (Rent, Electricity…) is renamed by Recategorize (v1.1.70). |
 | Configuration | Key/value. The Dashboard reads it through named ranges (`CFG_MONTHLY_INCOME`, `CFG_ARS`, `CFG_AFP`, `CFG_TAX_RATE`, `CFG_INCOME_CURRENCY`), so row order no longer matters. |
 | Categories | Auto-generated reference: each category with its group, Fixed/Variable, default keywords + your Custom Rules |
+| Promotions | The promotions you type (📊 Tracker › 🏷️ Promotions); the shared list's are not in it |
+| Unrecognized | The emails the tracker couldn't read, each with its reason (see *Unrecognized emails*) |
+| Investment Ledger | Every movement and balance of your investments: Holdings is computed from it |
+| Holdings | Positions, accounts, returns and years (see *Investments*) |
+| Investment Accounts · Portfolio History | The accounts with their Kind and deposit keyword · the value of each position, day by day |
 
-**Type:** `Transaction` · `Transfer` · `Card Payment` · `Cashback`. Only Transaction (and any
-row a Custom Rule categorizes) counts as spending; Card Payment and Cashback never do.
+**Type:** `Transaction` · `Transfer` · `Incoming` · `Card Payment` · `Cashback`. Transactions and transfers count as spending in
+their category; Incoming is taken off the category you give it; Card Payment and Cashback never count.
 **IsCredit** = money coming in (Card Payment, Cashback, or an explicit crédito/depósito in
 that transaction's own text).
 
@@ -136,14 +140,16 @@ and the email filters.
 
 ## 🔍 MENU (📊 Tracker)
 
-In groups since v1.1.161: emails and movements; sheets; investments; summaries; settings; and Reset System apart.
+In groups since v1.1.161, in this order: emails and movements; sheets; investments; summaries; settings; and Reset System apart.
 
-- **🔧 Setup Wizard** — opens pre-filled with your current values; validates before saving.
+- **📘 Start here** — the checklist that checks itself (see above).
+
+*Emails and movements*
+
 - **🔄 Monitor Gmail Now** — same as the 6 AM run: from the 1st of *yesterday's* month
   through today, both included.
 - **📅 Monitor by Date Range** — any inclusive range; the window closes itself and the
   summary appears when the run ends. Use it for backlogs (a quarter at a time).
-- **📊 Dashboard** — rebuilds the layout (numbers are live formulas either way).
 - **🔁 Recategorize Saved Transactions** — re-applies the current rules to every row
   (runs automatically at the end of every monitor run). Never changes merchant names.
 - **✂️ Split Transaction** — (v1.1.80) one movement shared among categories: select its row in Transactions, Bank
@@ -153,7 +159,27 @@ In groups since v1.1.161: emails and movements; sheets; investments; summaries; 
   Open it again on the row (or a part) to change it, or **Undo the split**. 📘 Start here warns about a split that no
   longer adds up. **Each part has its own date** (the row's unless you change it, at most a year either way): a
   November part of an October payment counts in November, while the row keeps the date its statement row is matched on.
-- **🔗 Connect IBKR** — the Query ID and token of your Interactive Brokers Flex Query (see Investments).
+
+*Sheets*
+
+- **📊 Dashboard** — rebuilds the layout (numbers are live formulas either way) and goes back to **Current year** (and, coming
+  from another year, to **Current month**).
+- **🏷️ Promotions** — the sheet for the promotions you type, one per row (see *Promotions* below).
+
+*Investments* (see that section)
+
+- **📈 Refresh Investments** — IBKR's report, the deposits from your bank transfers, and Holdings drawn again whole.
+- **➕ Add Balance or Deposit** — the balance of a fund, a pension or a savings account, or a deposit no email or transfer tells.
+- **📋 Paste Broker Positions** — a broker's portfolio, copied from its web page.
+- **🔗 Connect IBKR** — the Query ID and token of your Interactive Brokers Flex Query.
+
+*Summaries*
+
+- **📬 Send Daily Summary Now** · **🗓️ Send Monthly Summary Now** — the email at once: yesterday's, or last month's.
+
+*Settings*
+
+- **🔧 Setup Wizard** — opens pre-filled with your current values; validates before saving.
 - **🖥️ Display size** — (v1.1.124) **FHD** (1920 wide, the default) or **2K / 4K** (2560 wide; a 4K screen at 150 %
   Windows scaling is the same width, or use Sheets' zoom at 150 %). The wide Holdings shows every column of the positions
   (avg cost, cost basis and dividends are not folded) and, at their right, Accounts (each one in RD$ and US$), Performance and the value over
@@ -161,7 +187,11 @@ In groups since v1.1.161: emails and movements; sheets; investments; summaries; 
   the month chart and its table, open, beside the categories and your cards; fixed vs. variable and income & deductions
   become cards (the income lines stay folded, under the panels). The choice is the spreadsheet's (the layout is in the
   sheet); both are rebuilt when you change it.
-- **⚙️ View Config** · **🗑️ Reset System**
+- **🙈 Show / Hide Settings Tabs** — Investment Accounts, Configuration and Categories.
+- **⚙️ View Config** — your settings as saved.
+- **🗑️ Reset System** — deletes **everything the tracker made**: settings, Transactions, the transfer sheets, the Dashboard (with
+  Year, Cards and Categories), Raw_, Custom Rules, Promotions, Unrecognized, the IBKR connection, the PDF password and the scheduled
+  runs. **It can't be undone.** Only the investment sheets stay, since they hold what you typed.
 
 Only one run can happen at a time; a second one is refused with a message.
 
@@ -211,24 +241,25 @@ properties, and the PDFs are opened inside the script.
 
 ## Investments
 
-1. Add the file `07_investments.gs` to the Apps Script project (like the others).
-2. **Investment Accounts** (created on the first run): one row per account. *Deposit keyword* identifies the bank
+1. **Investment Accounts** (created on the first run): one row per account. *Deposit keyword* identifies the bank
    transfers that fund it (for HAPI it is pre-filled with its DR collection account).
-3. **Snapshot** each broker account once: **📊 Tracker › 📋 Paste Broker Positions**. In the broker's web app, open the
+2. **Snapshot** each broker account once: **📊 Tracker › 📋 Paste Broker Positions**. In the broker's web app, open the
    portfolio, select from *Total balance* down to the last asset, copy and paste; check the preview and save. (It can
    also be typed in the Investment Ledger: one `Snapshot` row per ticker — Quantity, Price, Amount = cost basis — plus a
    `CASH` row.) Positions start from it and add only the movements after that day.
-4. Funds and pensions: **AFP Popular and BHD Fondos are read by themselves** (v1.1.108, with the cédula saved in the Setup
+3. Funds and pensions: **AFP Popular and BHD Fondos are read by themselves** (v1.1.108, with the cédula saved in the Setup
    Wizard). For others, **📊 Tracker › ➕ Add Balance or Deposit** whenever you get a statement (units × unit
    price, or the balance). It adds a new `Valuation` row each time — Holdings shows the latest of each account.
    Saving the same account and date again updates that balance. To measure a return, add an earlier statement too
    (e.g. the balance on January 1): the earliest balance is where the account's history starts.
-5. **📊 Tracker › 📈 Refresh Investments** rebuilds Holdings. Regular runs read broker emails and bank deposits on
-   their own. Holdings is rebuilt every time — don't edit it by hand; edit the ledger.
-6. Every run records the day's values in **Portfolio History**. Holdings shows the return of each account since it
+4. **📊 Tracker › 📈 Refresh Investments** rebuilds Holdings. Regular runs read broker emails and bank deposits on
+   their own. Its figures are written again every time — don't edit it by hand; edit the ledger. Since v1.1.190 a regular run
+   leaves its look alone unless something in it changed (an account, a warning, the size): if you changed a color or a width and
+   want the original back, use Refresh Investments, which draws it whole.
+5. Every run records the day's values in **Portfolio History**. Holdings shows the return of each account since it
    started being tracked, and a chart of the total; the daily and monthly emails include an Investments section
    (turn it off in the Setup Wizard). Returns are annualized once an account has 180 days of history.
-7. A new account needs no Snapshot if it starts empty: its movements are added from zero. Add it to Investment Accounts
+6. A new account needs no Snapshot if it starts empty: its movements are added from zero. Add it to Investment Accounts
    with the keyword of the transfers that fund it (not IBKR: its deposits come in its report, see below).
 
 ### Savings accounts
@@ -376,13 +407,14 @@ expired ones are ignored. Since v1.1.102, **BANESCO, BDI and LAFISE** promotions
 downloads a shared, reviewed list from the repository and uses only those your card qualifies for (BANESCO's exclude
 the Super Cashback, for example). Popular's and BHD's are typed by hand. They go **by month** (v1.1.106): the monthly
 email of the 1st lists the month that starts, the daily email says once when a bank publishes next month, and the
-Dashboard shows them to the end of the month, or of the next one once published.
+**Cards** tab shows them to the end of the month, or of the next one once published. A courier counts for BDI's Wednesdays by
+its category, *Couriers & shipping*, whatever its name (v1.1.190).
 
 **Your cards in the summaries** (v1.1.104): the daily email lists **card payments** due within 3 days (the amount from
 BDI's, BANESCO's and BHD's statements; for others, the day in the Setup Wizard), how far each category is from its
 **minimum** of the calendar month (v1.1.128) (LAFISE pays nothing below it) or which **cap** is reached, the **card tips** — a purchase another of your cards pays more for, by its program (v1.1.129) — and on Mondays the week's promotions. When a statement brings cashback, the next daily email says so in **Cashback credited** (v1.1.149); the "Cashback (est.)" tile is an estimate from your purchases, not what the bank paid: each card's minimum counts only what was paid with it (v1.1.186). The monthly
 email works out the **cashback left on the table** purchase by purchase and lists **recurring charges**, new ones and
-price rises marked. The Dashboard shows the week's promotions under "Which card for what".
+price rises marked.
 
 Locked statements — BDI (card and accounts) and POPULAR (account), v1.1.97, and BHD (card), v1.1.150: these PDFs open with your cédula. Type it once in **📊
 Tracker › Setup Wizard › 🔐 PDF Statements**. It is kept in private properties only your Google account can read, never in
