@@ -50,6 +50,8 @@ full, deductions taken off your net income.
      starts unticked in a saved setup, and a run that finds its emails says so) and, for each, your credit cards with their statement and payment days (**+ Another card** for a second card
      from the same bank, up to 4; pick *No credit card* to remove one; unticking a bank hides its cards until you tick it again, v1.1.188). Changing cards later (say, LAFISE Clásica →
      Visa Gold) is just this: open the wizard — it opens with your saved setup — change the card and save.
+   - Your full name, as your banks write it (optional; needed with Banreservas, v1.1.192): its app emails the same receipt to who sends the money
+     and to who receives it, and only the name tells which one you are. Without it, every receipt counts as money you sent.
    - Optionally, summary emails: daily and/or monthly (on the 1st), recipient, hour, and what the daily one includes.
      The daily one compares yesterday with a **typical day** (the median of your last 60 days, bills and fixed costs
      left out; on a day with a fixed cost, such as the rent, the subject says the day-to-day amount compared; money received toward a category, such as a roommate's share of the rent, comes off the month but not off the day's spending), warns only when it was one of your highest days (the top 10%), and names a big one-off purchase, such
@@ -425,4 +427,5 @@ transfers, card payments, withdrawals and the 0.15% tax (one row per month). Wha
 A category typed in Incoming Transfers or Bank Transfers applies at once (the Dashboard doesn't wait for the next
 update); each transfer counts in the month of its date. A transfer the tracker didn't see can be typed in an empty row
 of Incoming Transfers (received) or Bank Transfers (sent) — date (yyyy-mm-dd), bank (optional), from, category, amount (positive; DOP if no currency) — and
-is saved at the next update or 🔁 Recategorize; missing a date or an amount, it's listed in Unrecognized instead.
+is saved at the next update or 🔁 Recategorize; missing a date or an amount, it's listed in Unrecognized instead. A row copied from another
+and edited is a new transfer (v1.1.192; it used to be lost). Don't type over a saved row: only its Category can be changed there.

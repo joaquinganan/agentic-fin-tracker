@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.191 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.192 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.191"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.192"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -298,7 +298,7 @@ function openSetupWizard() {
     email: existing.email, incomeCurrency: existing.incomeCurrency, monthlyIncome: existing.monthlyIncome,
     deductionMode: existing.deductionMode, ARS: existing.deductions.ARS, AFP: existing.deductions.AFP,
     taxRate: existing.deductions.taxRate, ISR: existing.deductions.ISR,
-    banksToTrack: existing.banksToTrack || {},
+    banksToTrack: existing.banksToTrack || {}, holderName: existing.holderName,   // v1.1.192
     notifyEnabled: existing.notifyEnabled, notifyMonthly: existing.notifyMonthly, notifyEmail: existing.notifyEmail,
     notifyHour: existing.notifyHour, notifySections: existing.notifySections,
     otherIncomes: existing.otherIncomes, otherDeductions: existing.otherDeductions,   // v1.1.59
@@ -452,6 +452,12 @@ function openSetupWizard() {
           <div class="section-title">🏦 Banks to Track</div>
           <div class="checkbox-group">
             ${bankBoxesHtml}
+          </div>
+          <div class="form-group">
+            <label for="holderName">Your full name, as your banks write it (optional)</label>
+            <input type="text" id="holderName" maxlength="80" placeholder="First names and surnames">
+            <div class="hint">Needed with Banreservas: it emails the same receipt to who sends the money and to who receives it, and only
+              the name tells which one you are. Without it, every receipt counts as money you sent.</div>
           </div>
 
           <div class="section-title">💳 Credit Cards</div>
@@ -689,6 +695,7 @@ function openSetupWizard() {
         (function prefill() {
           const setVal = function(id, v) { if (v !== undefined && v !== null && v !== '') el(id).value = v; };
           setVal('email', EXISTING.email);
+          setVal('holderName', EXISTING.holderName);
           setVal('incomeCurrency', EXISTING.incomeCurrency);
           setVal('monthlyIncome', EXISTING.monthlyIncome);
           (EXISTING.otherIncomes || []).forEach(function (x) { addLine('income', x); });
@@ -741,6 +748,7 @@ function openSetupWizard() {
           if (twice) return fail(twice.bank + ': the same card is listed twice.');
           const config = {
             email: el('email').value.trim(),
+            holderName: el('holderName').value.trim(),
             incomeCurrency: cur,
             monthlyIncome: income,
             otherIncomes: lines('income'),         // v1.1.59: as many as needed, each in its currency
@@ -902,6 +910,8 @@ function validateSetupInput(config) {
   // v1.1.24: deduction mode (auto only for DOP), ISR amount, daily summary options
   if (!config || typeof config !== 'object') return "No configuration received.";
   if (!EMAIL_RE.test(String(config.email || '').trim())) return "Enter a valid email address.";
+  const name = cleanHolderName(config.holderName);   // v1.1.192: one word can't tell you from someone else (sameHolder)
+  if (name && nameWords(name).length < 2) return "Write your full name as your banks do (first names and surnames), or leave it empty.";
   if (['USD', 'DOP'].indexOf(config.incomeCurrency) === -1) return "Income currency must be USD or DOP.";
   if (!(Number(config.monthlyIncome) > 0)) return "Monthly income must be a number greater than 0.";
   const mode = config.deductionMode || 'manual';
@@ -991,6 +1001,7 @@ function saveSetupConfig(config) {   // → { ok, message }; v1.1.188: only save
       ["ISR", auto ? calc.isr : (dop ? Number(d.ISR) || 0 : 0)],
       ["taxRate", dop ? 0 : Number(d.taxRate) || 0],
       ["banksToTrack", JSON.stringify(config.banksToTrack)],
+      ["holderName", cleanHolderName(config.holderName)],   // v1.1.192
       ["cards", JSON.stringify(cards.filter(c => c && c.product && c.product !== 'none').map(c => ({ bank: c.bank, product: c.product,
         closeDay: Number(c.closeDay) || null, dueDay: Number(c.dueDay) || null,
         name: c.product === 'other' ? String(c.name || '').trim() : '', cashback: c.product === 'other' ? Number(c.cashback) || 0 : null })))],
@@ -1005,6 +1016,7 @@ function saveSetupConfig(config) {   // → { ok, message }; v1.1.188: only save
     const width = Math.max(2, sheet.getLastColumn());
     sheet.clearFormats();
     replaceRows(sheet, rows.map(r => r.concat(new Array(width - 2).fill(''))), width, 1);
+    HOLDER_NAME = null;
     ensureConfigNamedRanges();
     savePdfPassword(config.pdfPassword);   // v1.1.97: to the user properties — it is not one of the rows above
     createTrigger();   // the hour of the summaries is part of what is saved
@@ -1601,6 +1613,7 @@ function viewConfig() {
 📊 Current Configuration
 ═══════════════════════
 Email: ${config.email}
+Your name: ${config.holderName || '(not given)'}
 Income currency: ${config.incomeCurrency}
 Monthly Income: ${config.monthlyIncome} ${config.incomeCurrency}
 
@@ -1680,6 +1693,16 @@ function resetSystem() {
 // HELPER FUNCTIONS
 // ============================================
 
+/** v1.1.192: your name as typed, with single spaces, and never something Sheets takes for a formula. */
+function cleanHolderName(name) { return String(cellText(String(name || '').replace(/\s+/g, ' ').trim())).substring(0, 80); }
+
+/** v1.1.192: your name as your banks write it (Setup Wizard), or ''. Read once per execution: it is asked for email by email. */
+let HOLDER_NAME = null;
+function holderName() {
+  if (HOLDER_NAME === null) HOLDER_NAME = (getConfig() || {}).holderName || '';
+  return HOLDER_NAME;
+}
+
 function getConfig() {
   // v1.1.19 (M11): a malformed banksToTrack sets `configError` (shown by
   // requireConfig()) instead of pretending setup never ran.
@@ -1749,6 +1772,7 @@ function getConfig() {
     if (!(config.notifyHour >= 0 && config.notifyHour <= 23)) config.notifyHour = 8;
     config.notifySections = Object.assign({}, SUMMARY_SECTIONS_DEFAULT, config.notifySections || {});
     config.notifyEmail = String(config.notifyEmail || '').trim();
+    config.holderName = cleanHolderName(config.holderName);   // v1.1.192
     return config.email ? config : null;
   } catch (error) {
     Logger.log("Error reading config: " + error);
@@ -5144,9 +5168,31 @@ function extractQIKConsumoTransactions(text) {
 function detectBANRESERVASType(subject, flat) {
   if (/Transferencia Recibida/i.test(flat)) return 'Incoming';
   if (BANRESERVAS_DEPOSIT_RE.test(flat)) return 'Incoming';   // v1.1.69: a deposit at a branch
-  if (/Transacci[óo]n:\s*(?:Transferencia|Pago de Pr[ée]stamo)/i.test(flat)) return 'Transfer';   // v1.1.69: loans
+  if (/Transacci[óo]n:\s*Transferencia/i.test(flat)) return banreservasDirection(flat) === 'received' ? 'Incoming' : 'Transfer';
+  if (/Transacci[óo]n:\s*Pago de Pr[ée]stamo/i.test(flat)) return 'Transfer';   // v1.1.69: loans
   if (/Transacci[óo]n:\s*Retiro/i.test(flat)) return 'Transaction';
   return null;
+}
+
+/** Who a transfer's receipt is from (Origen) and to (Destino): the name before the comma, without the "SR"/"SRA" the bank adds. */
+function banreservasParties(flat) {
+  const name = re => ((flat.match(re) || [])[1] || '').replace(/^(SR|SRA|SRTA)\.?\s+/i, '').trim();
+  return { from: name(/Origen:\s*([^,]+?)\s*,/i), to: name(/Destino:\s*([^,]+?)\s*,/i) };
+}
+
+/**
+ * v1.1.192 (found in a real 6 AM log): the app emails the same receipt, "realizada desde tu App Banreservas" included, to who sends
+ * the money and to who receives it, so money received was read as sent. Only your name tells (Setup Wizard, holderName()) →
+ * 'sent', 'received', 'own' (between your accounts) or 'unknown' (it names two people and neither is you: not guessed).
+ * Without your name saved it is 'sent', as before.
+ */
+function banreservasDirection(flat) {
+  const p = banreservasParties(flat);
+  if (p.from && p.to && sameHolder(p.from, p.to)) return 'own';
+  const holder = holderName();
+  if (!holder || sameHolder(p.from, holder)) return 'sent';
+  if (sameHolder(p.to, holder)) return 'received';
+  return p.from && p.to ? 'unknown' : 'sent';
 }
 
 function banreservasAmount(flat) {
@@ -5157,12 +5203,15 @@ function banreservasAmount(flat) {
 /** Tax and commission, when the receipt has them (an empty "Comisión:" is nothing). */
 function banreservasFees(flat) {
   const fee = re => { const f = flat.match(re); return f ? moneyNumber(f[1]) : 0; };
-  return +(fee(/Comisi[óo]n:\s*(?:RD\$|US\$|DOP|USD)\s*([\d,]+\.\d{2})/i) + fee(/Impuestos?:\s*(?:RD\$|US\$|DOP|USD)\s*([\d,]+\.\d{2})/i)).toFixed(2);
+  // v1.1.192: the currency is optional — an ACH transfer's receipt says "Impuestos: 1.80"
+  return +(fee(/Comisi[óo]n:\s*(?:RD\$|US\$|DOP|USD)?\s*([\d,]+\.\d{2})/i) + fee(/Impuestos?:\s*(?:RD\$|US\$|DOP|USD)?\s*([\d,]+\.\d{2})/i)).toFixed(2);
 }
 
 function banreservasRef(flat) {
   return (flat.match(/N[úu]mero de (?:transacci[óo]n|referencia):\s*(\d{6,})/i) || [])[1] || '';
 }
+
+const BANRESERVAS_NOT_YOU = 'Banreservas receipt between two people, and neither is the name saved in the Setup Wizard (Your full name): write it as the bank does';
 
 /** "Recibo de la transacción" with "Transacción: Transferencia a Tercero": the beneficiary (Destino, before the comma,
  *  without the "SR"/"SRA" the bank adds), and the tax and commission as their own row when not zero.
@@ -5174,12 +5223,14 @@ function extractBANRESERVASTransferTransactions(text) {
   if (!loan && !/Transacci[óo]n:\s*Transferencia/i.test(flat)) return [];
   const amt = banreservasAmount(flat);
   if (!amt) return [];
+  const direction = loan ? 'sent' : banreservasDirection(flat);
+  if (direction === 'unknown') return [{ unknown: BANRESERVAS_NOT_YOU, amount: 0 }];
   const kind = ((flat.match(/Transacci[óo]n:\s*(.+?)\s+Origen:/i) || [])[1] || 'Transferencia').trim();
   const loanId = (flat.match(/Destino:\s*Pr[ée]stamo\s*\**\s*(\d{2,})/i) || [])[1];   // flatText drops the * before it
   const who = loan ? 'Pago de préstamo' + (loanId ? ' *' + loanId : '') :
-    ((flat.match(/Destino:\s*([^,]+?)\s*,/i) || [])[1] || '').replace(/^(SR|SRA|SRTA)\.?\s+/i, '').trim();
+    banreservasParties(flat).to;
   const ref = banreservasRef(flat);
-  const out = [{ amount: amt.amount, currency: amt.currency, merchant: (who || kind).substring(0, 50), ref: ref, context: kind }];
+  const out = [{ amount: amt.amount, currency: amt.currency, merchant: (who || kind).substring(0, 50), own: direction === 'own', ref: ref, context: kind }];
   const fees = banreservasFees(flat);
   if (fees > 0) out.push({ amount: fees, currency: amt.currency, merchant: 'Banreservas: impuesto y comisión de ' + (loan ? 'pago de préstamo' : 'transferencia'),
     context: loan ? 'loan payment fees' : 'transfer fees' });
@@ -5205,9 +5256,15 @@ function extractBANRESERVASWithdrawalTransactions(text) {
 function extractBANRESERVASIncomingTransactions(text) {
   const flat = flatText(text);
   if (BANRESERVAS_DEPOSIT_RE.test(flat)) return extractBANRESERVASDeposit(flat);
-  if (!/Transferencia Recibida/i.test(flat)) return [];
   const amt = banreservasAmount(flat);
   if (!amt) return [];
+  if (!/Transferencia Recibida/i.test(flat)) {
+    // v1.1.192: the sender's receipt, emailed to you. Its tax is the sender's; RCPT, because your own bank can notify the same money
+    if (!/Transacci[óo]n:\s*Transferencia/i.test(flat) || banreservasDirection(flat) !== 'received') return [];
+    const ref = banreservasRef(flat);
+    return [{ amount: amt.amount, currency: amt.currency, merchant: banreservasParties(flat).from.substring(0, 50) || 'Transferencia recibida', own: false,
+      ref: ref ? 'RCPT:' + ref : '', context: 'incoming transfer (the sender\'s receipt)' }];
+  }
   const sender = ((flat.match(/Origen:\s*(.+?)\s+Banco Origen:/i) || [])[1] || '').trim();
   return [{ amount: amt.amount, currency: amt.currency, merchant: (sender || 'Transferencia recibida').substring(0, 50), own: false,
     context: 'incoming transfer' }];
@@ -6179,12 +6236,46 @@ function findCardPair(index, key, e) {
   return best;
 }
 
+/**
+ * v1.1.192: Banreservas emails the sender's receipt to whoever receives the money (txRef "BANRESERVAS:RCPT:…"), and that person's
+ * own bank can notify it, too: two emails of two banks, one transfer. A receipt and another row received (a notice, a statement's
+ * credit, a row typed by hand), of the same currency and amount, at most STATEMENT_MATCH_DAYS apart, are the same money when the
+ * other names the sender or nobody: the one saved first stays. Each receipt takes one of each kind.
+ */
+function isReceiptRef(ref) { return /:RCPT:/.test(String(ref || '')); }
+// what a row received is called when its email doesn't say who sent the money
+const NO_SENDER_RE = /^(?:Incoming transfer|Interbank transfer received|LAFISE deposit|Transferencia recibida|Pago al Instante|Cr[ée]dito recibido|Added by hand)/i;
+/** Whether a row received can be of this sender: it names them (whole, cut, or a part: "Luis"), or names nobody. Pure. */
+function namesTheSender(name, sender) {
+  const plain = String(name || '').replace(/\s*\(.*$/, '');   // LAFISE's app adds the motive
+  if (NO_SENDER_RE.test(plain)) {
+    const bank = /\bdesde\s+(.+)$/i.exec(plain);
+    return !bank || /reservas/i.test(bank[1]);
+  }
+  const words = normalizedWords(plain), theirs = normalizedWords(sender);
+  return (words.length > 0 && words.every(w => theirs.indexOf(w) !== -1)) || endsWithHolder(plain, sender);
+}
+function receivedEntry(date, currency, amount, name, ref) {
+  return { key: incomingKey('', currency, amount), day: dayNumber(date), name: name, kind: isReceiptRef(ref) ? 'receipt' : isStatementRef(ref) ? 'statement' : 'notice', taken: {} };
+}
+/** The closest row that is the same money as this one, one of the two a receipt; or null. */
+function findReceiptPair(index, e) {
+  let best = null;
+  (index.received[e.key] || []).forEach(o => {
+    if ((o.kind === 'receipt') === (e.kind === 'receipt') || o.taken[e.kind] || !(Math.abs(o.day - e.day) <= STATEMENT_MATCH_DAYS)) return;
+    if (!(e.kind === 'receipt' ? namesTheSender(o.name, e.name) : namesTheSender(e.name, o.name))) return;
+    if (!best || Math.abs(o.day - e.day) < Math.abs(best.day - e.day)) best = o;
+  });
+  return best;
+}
+
 function buildExistingIndex(values) {
   const messageIds = new Set();
   const legacyKeys = new Set();
   const refs = new Set();
   const incoming = {};
   const outgoing = {};   // v1.1.80
+  const received = {};   // v1.1.192
   const card = {};
   for (let i = 1; i < values.length; i++) {
     const row = values[i];
@@ -6196,6 +6287,8 @@ function buildExistingIndex(values) {
     if (row[TX_COL.TYPE] === 'Incoming' && row[TX_COL.DATE]) {
       const key = incomingKey(row[TX_COL.BANK], row[TX_COL.CURRENCY], row[TX_COL.AMOUNT]);
       (incoming[key] = incoming[key] || []).push({ day: dayNumber(row[TX_COL.DATE]), statement: isStatementRef(row[TX_COL.TX_REF]), paired: false });
+      const e = receivedEntry(row[TX_COL.DATE], row[TX_COL.CURRENCY], row[TX_COL.AMOUNT], row[TX_COL.MERCHANT], row[TX_COL.TX_REF]);
+      (received[e.key] = received[e.key] || []).push(e);
     }
     const type = row[TX_COL.TYPE] || 'Transaction';
     if (row[TX_COL.DATE] && isOutgoingPairRow(type, row[TX_COL.AMOUNT], row[TX_COL.TX_REF])) {   // v1.1.80
@@ -6207,7 +6300,7 @@ function buildExistingIndex(values) {
       addCardEntry({ card: card }, cardPairKey(row[TX_COL.BANK], type, row[TX_COL.AMOUNT]), entry);
     }
   }
-  const index = { messageIds: messageIds, legacyKeys: legacyKeys, refs: refs, incoming: incoming, outgoing: outgoing, card: card };
+  const index = { messageIds: messageIds, legacyKeys: legacyKeys, refs: refs, incoming: incoming, outgoing: outgoing, received: received, card: card };
   // both copies saved before v1.1.66: paired now, so neither is taken as the copy of a later credit
   Object.keys(incoming).forEach(key => incoming[key].forEach(e => {
     if (!e.statement || e.paired) return;
@@ -6228,6 +6321,7 @@ function selectNewTransactions(transactions, index) {
   let duplicates = 0;
   if (!index.incoming) index.incoming = {};
   if (!index.outgoing) index.outgoing = {};   // v1.1.80
+  if (!index.received) index.received = {};   // v1.1.192
   if (!index.card) index.card = {};
   for (const t of transactions) {
     const id = t.messageId ? String(t.messageId) : '';
@@ -6249,6 +6343,15 @@ function selectNewTransactions(transactions, index) {
           Math.abs(Number(t.amount)).toFixed(2) + ' received ' + normalizeDateForCompare(t.date) + ' — not saved twice');
         continue;
       }
+      const e = receivedEntry(t.date, t.currency, t.amount, t.merchant, ref), twin = findReceiptPair(index, e);   // v1.1.192
+      if (twin) {
+        twin.taken[e.kind] = true;
+        duplicates++;
+        Logger.log('Already saved from ' + (e.kind === 'receipt' ? 'another notice of it' : 'the sender\'s receipt') + ': ' + t.bank + ' ' + (t.currency || 'DOP') + ' ' +
+          Math.abs(Number(t.amount)).toFixed(2) + ' received ' + normalizeDateForCompare(t.date) + ' — not saved twice');
+        continue;
+      }
+      (index.received[e.key] = index.received[e.key] || []).push(e);
       (index.incoming[inKey] = index.incoming[inKey] || []).push({ day: day, statement: statement, paired: false });
     }
     if (isOutgoingPairRow(t.type, t.amount, ref)) {   // v1.1.80: a statement debit and its notice (email, typed row)
@@ -8430,9 +8533,26 @@ function onEditTransferCategory(e) {
   const sheet = range.getSheet(), name = sheet.getName();
   if (name !== 'Bank Transfers' && name !== INCOMING_SHEET) return;
   const CAT = 4, ID = TRANSFERS_HEADERS.length;
-  if (range.getColumn() > CAT || range.getLastColumn() < CAT || range.getLastRow() < 2) return;
+  if (range.getLastRow() < 2) return;
   const first = Math.max(2, range.getRow()), n = range.getLastRow() - first + 1;
   const rows = sheet.getRange(first, 1, n, ID).getValues();
+  // v1.1.192: a row pasted whole brings the hidden Id of the one it was copied from: its category went to that one, and the next update
+  // took it for saved and erased it. It is a new row (a row moved, with cut and paste, is not anywhere else and keeps its Id)
+  if (range.getLastColumn() >= ID) {
+    const all = sheet.getRange(2, ID, sheet.getLastRow() - 1, 1).getValues().map(r => String(r[0] || '').trim());
+    rows.forEach((r, i) => {
+      const id = String(r[ID - 1] || '').trim();
+      if (!id || !all.some((x, j) => x === id && (j + 2 < first || j + 2 > range.getLastRow()))) return;
+      sheet.getRange(first + i, ID).setValue('');
+      r[ID - 1] = '';
+    });
+  }
+  // v1.1.192: what is typed over a saved row is undone by the next update, and nothing said so. Not a row pasted whole: that is a copy
+  if ((range.getColumn() !== CAT || range.getLastColumn() !== CAT) && range.getLastColumn() < ID && rows.some(r => String(r[ID - 1] || '').trim())) {
+    SpreadsheetApp.getActiveSpreadsheet().toast('This row is already saved: only its Category can be changed here, and the next update undoes the rest. ' +
+      'To add a transfer, type it in an empty row.', '⚠️ ' + name, 12);
+  }
+  if (range.getColumn() > CAT || range.getLastColumn() < CAT) return;
   const tx = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
   if (!tx || tx.getLastRow() < 2) return;
   const ids = tx.getRange(2, TX_COL.MESSAGE_ID + 1, tx.getLastRow() - 1, 1).getValues().map(r => String(r[0]));
@@ -8489,7 +8609,7 @@ function importTypedTransferRows(sheetName, type, now) {
   // a row with no Id that matches a saved row (date, name, amount — the key the category sync uses for sheets from
   // before v1.1.39, which had no Ids) is one of those, not typed by hand: importing it would duplicate every transfer
   const keyOf = (date, merchant, amount) => normalizeDateForCompare(date) + '|' + String(merchant).trim() + '|' + Number(amount);
-  const saved = new Set();
+  const saved = new Set(), savedById = {};
   // v1.1.58: rows typed by hand that were saved WITHOUT a date (reported, v1.1.57) — typed again, they get their date
   // back instead of being saved a second time
   const undated = {};
@@ -8498,7 +8618,9 @@ function importTypedTransferRows(sheetName, type, now) {
   if (tx && tx.getLastRow() > 1) {
     tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues().forEach((r, i) => {
       if (r[TX_COL.TYPE] !== type) return;
-      if (r[TX_COL.DATE]) saved.add(keyOf(r[TX_COL.DATE], r[TX_COL.MERCHANT], Math.abs(Number(r[TX_COL.AMOUNT]) || 0)));
+      const k = keyOf(r[TX_COL.DATE], r[TX_COL.MERCHANT], Math.abs(Number(r[TX_COL.AMOUNT]) || 0)), id = String(r[TX_COL.MESSAGE_ID] || '');
+      if (id) (savedById[id] = savedById[id] || new Set()).add(k);
+      if (r[TX_COL.DATE]) saved.add(k);
       else if (r[TX_COL.SUBJECT] === subject) {
         const k = String(r[TX_COL.MERCHANT]).trim() + '|' + Math.abs(Number(r[TX_COL.AMOUNT]) || 0).toFixed(2);
         (undated[k] = undated[k] || []).push({ row: i + 2, id: String(r[TX_COL.MESSAGE_ID] || '') });
@@ -8507,9 +8629,14 @@ function importTypedTransferRows(sheetName, type, now) {
   }
   const add = [], bad = [], ids = [];
   const nameOf = r => cellText(String(r[2] || '').trim()) || 'Added by hand';
+  // v1.1.192 (reported: a row added by hand was gone after 🔁 Recategorize): a row copied from another brings its hidden Id, and was
+  // taken for the saved one: neither saved nor reported, and erased by the rebuild. It is a new row when it says something else
+  // than the row saved with that Id and that one is still in the sheet. (Alone, it can be a row corrected in Transactions.)
+  const idOf = r => String(r[W - 1] || '').trim(), isSaved = r => savedById[idOf(r)].has(keyOf(r[0], String(r[2] || ''), typedAmount(r[4]) || 0));
+  const inSheet = new Set(values.filter(r => savedById[idOf(r)] && isSaved(r)).map(idOf));
   let repaired = 0;
   values.forEach((r, i) => {
-    if (String(r[W - 1] || '').trim()) return;                                    // has an Id: it comes from Transactions
+    if (idOf(r) && !(inSheet.has(idOf(r)) && !isSaved(r))) return;                // has its own Id: it comes from Transactions
     if (r.slice(0, W - 1).every(x => x === '' || x === null)) return;             // empty row
     if (r[0] && saved.has(keyOf(r[0], nameOf(r), typedAmount(r[4]) || 0))) return;   // an older sheet's row; v1.1.187: or saved by a run cut right after
     // v1.1.58: the day as yyyy-mm-dd text first, then a NEW date at noon. v1.1.57 passed the cell's own Date on, and
@@ -8518,7 +8645,8 @@ function importTypedTransferRows(sheetName, type, now) {
     const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey);
     const d = dm ? new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]), 12, 0, 0) : null;
     const amount = typedAmount(r[4]);   // v1.1.66: NaN for a format it can't read safely
-    if (!d || isNaN(d.getTime()) || !(amount > 0)) { bad.push(r); return; }
+    // v1.1.192: and a day that exists — "12/22/2026" typed as text is read day first, and was saved on October 12, 2027
+    if (!d || isNaN(d.getTime()) || d.getMonth() !== Number(dm[2]) - 1 || !(amount > 0)) { bad.push(r); return; }
     const uk = nameOf(r) + '|' + amount.toFixed(2);
     if (undated[uk] && undated[uk].length) {        // the same row, saved without its date: date it, don't add it again
       const found = undated[uk].shift();
@@ -13370,6 +13498,12 @@ function startHereStatus(now) {
       pdfPassword() ? 'Saved where only your Google account can read it. Change or delete it in the Setup Wizard (PDF Statements).'
         : lockedBanks.join(', ') + ' (and AFP Popular and BHD Fondos) email PDF statements that open with your cédula. Type it once in the Setup Wizard ' +
           '(PDF Statements) and they are read when they arrive.', pdfPassword() ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
+  }
+  // v1.1.192: without it, money received through Banreservas' app is saved as sent
+  if (configured && banks.indexOf('BANRESERVAS') !== -1 && !config.holderName) {
+    add('Setup', 'holderName', 'Banreservas: your full name', 'todo', 'Banreservas emails the same receipt to who sends the money and to who receives it. ' +
+      'Type your name in the Setup Wizard (Banks to Track), as the bank writes it; until then every receipt counts as money you sent.',
+      { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
   }
   if (configured && !displaySizeChosen()) {
     add('Setup', 'display', 'A screen wider than 1920?', 'optional', 'The Dashboard and Holdings have a wider layout for 2K / 4K, with more in view. ' +

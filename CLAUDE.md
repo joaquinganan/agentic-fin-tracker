@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.191** (24 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.192** (28 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.191)
+## 2. Estado actual (v1.1.192)
 
-- **987 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **1009 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -66,7 +66,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | BDI | Consumos (filas APROBADA; DEVOLUCION, en negativo, v1.1.184; un estado desconocido va a Unrecognized), transferencias interbancarias enviadas y recibidas, pago de tarjeta desde la cuenta, transferencia a otra cuenta BDI (a menudo un cambio de moneda), **estados de la tarjeta y de las cuentas en PDF** (con contraseña; los de las cuentas, también enviados a mano por el banco, v1.1.180: `byHand`, todos los PDF del correo, con "Fecha Hasta" como corte) | bdi.com.do |
 | SCOTIABANK | Autorizaciones con tarjeta, Pagos al Instante recibidos, transferencias enviadas (a cuentas propias: a la tarjeta, pago de tarjeta; a un préstamo, gasto; a otra cuenta, Exclude) | alertas@scotiabank.com |
 | QIK | Consumos con tarjeta de crédito, retiros con Código CASH, **estado de cuenta de la tarjeta en PDF** | notificaciones@qik.do, no-reply-qik@qik.com.do |
-| BANRESERVAS | Transferencias enviadas (impuesto aparte) y recibidas, retiros TuEfectivo, pagos de préstamo desde la app, depósitos en oficina | NotificacionesTuBancoApp@banreservas.com, notificaciones@banreservas.com |
+| BANRESERVAS | Transferencias enviadas (impuesto aparte) y recibidas (la app manda el mismo recibo a los dos: `holderName()` dice cuál eres, v1.1.192), retiros TuEfectivo, pagos de préstamo desde la app, depósitos en oficina | NotificacionesTuBancoApp@banreservas.com, notificaciones@banreservas.com |
 | HAPI (inversiones) | Órdenes (mercado y límite), dividendos, avisos de depósito ("Deposit Completed", sin monto; "Your deposit arrived", con monto, es el depósito salvo que una transferencia bancaria a HAPI cercana ya lo cuente: los fondeos por Airtm no tienen transferencia) | hapi.trade |
 | AFP Popular y BHD Fondos (inversiones) | Estados en PDF con la cédula: balance mensual de la pensión (y los aportes como Deposit) y cuotas × valor del fondo (aportes y rescates) | estadodecuenta@afppopular.com.do, notificacionesbhdfondos@bhd.com.do |
 | IBKR (inversiones) | Flex Web Service, no correos (su aviso de depósito oculta el monto): depósitos, retiros, operaciones, dividendos netos, intereses y cargos al Investment Ledger, comparados con el Cash Report y Open Positions | API `ndcdyn.interactivebrokers.com` |
@@ -205,6 +205,10 @@ git push
   los tres meses anteriores (`Year!W`, `pendingFixed`).
 - **El correo del día 1 habla de un mes que terminó** (`s.monthOver`): nada de "this month", ritmo ni "more by".
 - **¿Es el titular?** `sameHolder` (nombre completo; tolera cortes, Ñ perdida, iniciales y un apellido de menos), o `endsWithHolder` para la fila de un estado.
+- **El nombre del usuario** (Setup Wizard, opcional) es `holderName()` (v1.1.192): '' si no lo dio, y entonces todo sigue como antes. Hoy solo lo usa
+  Banreservas; serviría para los correos que no nombran al titular (sección 9).
+- **El mismo dinero recibido, avisado por dos bancos (v1.1.192):** el recibo del que envía lleva `:RCPT:` en su TxRef, y `findReceiptPair` lo empareja con
+  el aviso, el estado o la fila escrita a mano de otro banco. Otro lector de recibos ajenos usa la misma marca (y su banco en `namesTheSender`).
 - **Una propiedad o una hoja nueva** va en *Reset System* (`resetSystem`), o en lo que conserva: `tests/v288.test.js` falla si no.
 - **Un texto que viene de fuera** (correo, reporte, lista) pasa por `cellText` antes de ir a una celda: si empieza con "=" o "+", Sheets lo toma por
   una fórmula (v1.1.187). Un texto propio tampoco empieza así.
@@ -298,7 +302,8 @@ git push
 - **Filas escritas a mano** en Bank Transfers e Incoming Transfers se importan a Transactions antes de reconstruir la
   hoja. Una vez, filas pegadas desde Excel quedaron sin fecha en una corrida que además murió por tiempo, y **no se
   pudo reproducir**. Quedó una verificación posterior al guardado que corrige la fecha y deja en el registro la línea
-  "⚠️ … please report this line". Si aparece, investigar con esa evidencia.
+  "⚠️ … please report this line". Si aparece, investigar con esa evidencia. **Una fila copiada trae el Id oculto de la original** (v1.1.192): se
+  pasaba por guardada y se borraba. Cada camino que descarte una fila escrita a mano debe guardarla, llevarla a Unrecognized o avisar.
 - **Fechas en el harness de pruebas:** el script corre en otro *realm* de V8; un `Date` creado en Node no pasa
   `instanceof Date` dentro del script. Los stubs que devuelven fechas deben crearlas con el `Date` del contexto (v1.1.85:
   `Utilities.parseDate` no lo hacía y una prueba de v1.1.67 empezó a fallar sola al pasar 35 días). **El harness usa el
@@ -434,7 +439,7 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
 - **Tiempo de la corrida de las 6 AM:** ~2 min (17 nov., v1.1.87–88); 299 s el 18 dic., sin nada nuevo. De madrugada cada llamada a Sheets
   es varias veces más lenta que de tarde: se recortan llamadas. Desde v1.1.173 solo se da estilo a las hojas que cambiaron
   (`styleIfChanged`, propiedad `SHEET_STYLES`; "🎨 Styled: …"): un cambio de estilo en el código llega con la versión, y una hoja nueva con
-  estilo debe pasar por ahí (Holdings, desde v1.1.190, con su papel), y quien haga `clear()` de una, llamar a `forgetSheetStyle` (v1.1.174). Confirmar el tiempo con el registro de las próximas mañanas. Si vuelve a acercarse a 6 minutos, mirar qué
+  estilo debe pasar por ahí (Holdings, desde v1.1.190, con su papel), y quien haga `clear()` de una, llamar a `forgetSheetStyle` (v1.1.174). Confirmado: 102 s el 21 dic. y 74 s el 28. Si vuelve a acercarse a 6 minutos, mirar qué
   línea `⏱ <paso> › <parte>` creció antes de cambiar nada (lección: contar llamadas a Sheets antes de suponer qué es
   lento). El formato del Dashboard tarda ~80 s en hojas grandes (no corre a diario);
   el de las hojas de datos, ~39 s en un Refresh Investments (18 dic.): `⏱ data sheets › styles` y `› column widths` (v1.1.172) dicen cuál pesa.

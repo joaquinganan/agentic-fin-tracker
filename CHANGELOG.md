@@ -2,6 +2,26 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.192 (Dec 28, 2026) — a row copied by hand was lost, and Banreservas' receipt of money you received
+- **Reported: a transfer added by hand in Incoming Transfers was gone after 🔁 Recategorize**, and it was in no other sheet. Reproduced with a
+  row copied from another one and edited: the copy brings the hidden Id of the first, so the tracker took it for a saved row, did not save
+  it, and erased it when it rebuilt the sheet. The same in Bank Transfers. A copy that says something else than the row saved with that Id is now
+  a new transfer, with an Id of its own; one left exactly as it was is still not a second one.
+- Changing the category of a copied row also changed it in the **original**. A row pasted whole now loses the Id it was copied with at once.
+- What is typed over a saved row (its date, name or amount) is undone by the next update, and nothing said so: a notice does now, and says to
+  use an empty row. Its Category can still be changed there.
+- A date that does not exist read day first ("12/22/2026", typed as text) was saved as October 12, 2027. It goes to Unrecognized with what was typed.
+- **Banreservas' app emails the same receipt to who sends the money and to who receives it**, word for word ("realizada desde tu App
+  Banreservas"), and it was always read as money sent: a transfer you received would count as spending. Seen in a real email, while the run's
+  summary was asking to tick Banreservas. Only your name tells which one you are, so the Setup Wizard has a new optional field, *Your full
+  name, as your banks write it*. With it, that receipt is money received, from who sent it, and the sender's tax is not yours. A receipt
+  that names two people and neither is you goes to Unrecognized. Without the name nothing changes, and 📘 Start here asks for it to who tracks Banreservas.
+- **The same money is not saved twice** when your own bank notifies it too, lists it in its statement, or you had typed it by hand: same
+  currency and amount, up to five days apart, and the sender's name or none. The one saved first stays, with its category.
+- Found on the way: a Banreservas transfer between your own accounts is Exclude, as in the other banks; and the tax of a receipt that writes it
+  without a currency ("Impuestos: 1.80") was not saved.
+- Tests: `tests/v292.test.js`.
+
 ### v1.1.191 (Dec 24, 2026) — one usual month, in the Dashboard and in the emails
 - **There were two.** The Dashboard's is the average of the year's other months; the emails' was the average of the three months before. So
   a category could be over its usual month in one and not in the other, and in only three months a big purchase or a month without

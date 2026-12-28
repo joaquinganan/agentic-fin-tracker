@@ -28,6 +28,8 @@ Abre **📊 Tracker › 🔧 Setup Wizard**. Te pide:
 - **Tu correo** y los **bancos** cuyas alertas llegan a tu Gmail: LAFISE, BANESCO, BHD, BDI, POPULAR, Scotiabank, QIK y
   Banreservas. Si tienes una configuración guardada de antes, los bancos que se agreguen en una versión nueva aparecen
   sin marcar: márcalos. Si una corrida encuentra correos de un banco sin marcar, el resumen te lo dice.
+- **Tu nombre completo**, como lo escriben tus bancos (opcional; hace falta con Banreservas, v1.1.192): su app manda el mismo recibo
+  a quien envía el dinero y a quien lo recibe, y solo el nombre dice cuál eres tú. Sin él, todo recibo cuenta como dinero que enviaste.
 - **Tus ingresos:** el sueldo, y los **otros ingresos** que quieras (freelance, alquileres…), cada uno con su moneda
   (DOP, USD o EUR), con **+ Add another income**.
 - **Tus descuentos:** ARS, AFP e ISR (automáticos con las reglas de nómina dominicanas, o con tus montos), y **otros
@@ -181,6 +183,8 @@ el tracker puede **restarla de lo que gastaste** en esa categoría.
   actualización, o con **🔁 Recategorize Saved Transactions**, se guarda y queda como las demás. Si le falta la fecha o
   el monto, no se pierde: aparece en Unrecognized con lo que escribiste. Si pegas otra vez una fila que ya se había
   guardado sin fecha, se le pone la fecha en lugar de duplicarla.
+- **¿Copiaste una fila para no escribirla entera?** Cámbiale lo que haga falta y se guarda como una transferencia nueva (v1.1.192; antes se
+  perdía). No escribas encima de una fila ya guardada: ahí solo se puede cambiar la categoría, lo demás se deshace en la siguiente actualización.
 
 **Banesco** no avisa la mayoría de las transferencias que recibes, pero su **estado de cuenta mensual** (el PDF que llega
 por correo) las lista. El tracker toma **todos los créditos** del estado, con su descripción tal cual ("Ach Ibanking",

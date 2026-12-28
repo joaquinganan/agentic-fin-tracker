@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.191"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.192"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -285,7 +285,7 @@ function openSetupWizard() {
     email: existing.email, incomeCurrency: existing.incomeCurrency, monthlyIncome: existing.monthlyIncome,
     deductionMode: existing.deductionMode, ARS: existing.deductions.ARS, AFP: existing.deductions.AFP,
     taxRate: existing.deductions.taxRate, ISR: existing.deductions.ISR,
-    banksToTrack: existing.banksToTrack || {},
+    banksToTrack: existing.banksToTrack || {}, holderName: existing.holderName,   // v1.1.192
     notifyEnabled: existing.notifyEnabled, notifyMonthly: existing.notifyMonthly, notifyEmail: existing.notifyEmail,
     notifyHour: existing.notifyHour, notifySections: existing.notifySections,
     otherIncomes: existing.otherIncomes, otherDeductions: existing.otherDeductions,   // v1.1.59
@@ -439,6 +439,12 @@ function openSetupWizard() {
           <div class="section-title">🏦 Banks to Track</div>
           <div class="checkbox-group">
             ${bankBoxesHtml}
+          </div>
+          <div class="form-group">
+            <label for="holderName">Your full name, as your banks write it (optional)</label>
+            <input type="text" id="holderName" maxlength="80" placeholder="First names and surnames">
+            <div class="hint">Needed with Banreservas: it emails the same receipt to who sends the money and to who receives it, and only
+              the name tells which one you are. Without it, every receipt counts as money you sent.</div>
           </div>
 
           <div class="section-title">💳 Credit Cards</div>
@@ -676,6 +682,7 @@ function openSetupWizard() {
         (function prefill() {
           const setVal = function(id, v) { if (v !== undefined && v !== null && v !== '') el(id).value = v; };
           setVal('email', EXISTING.email);
+          setVal('holderName', EXISTING.holderName);
           setVal('incomeCurrency', EXISTING.incomeCurrency);
           setVal('monthlyIncome', EXISTING.monthlyIncome);
           (EXISTING.otherIncomes || []).forEach(function (x) { addLine('income', x); });
@@ -728,6 +735,7 @@ function openSetupWizard() {
           if (twice) return fail(twice.bank + ': the same card is listed twice.');
           const config = {
             email: el('email').value.trim(),
+            holderName: el('holderName').value.trim(),
             incomeCurrency: cur,
             monthlyIncome: income,
             otherIncomes: lines('income'),         // v1.1.59: as many as needed, each in its currency
@@ -889,6 +897,8 @@ function validateSetupInput(config) {
   // v1.1.24: deduction mode (auto only for DOP), ISR amount, daily summary options
   if (!config || typeof config !== 'object') return "No configuration received.";
   if (!EMAIL_RE.test(String(config.email || '').trim())) return "Enter a valid email address.";
+  const name = cleanHolderName(config.holderName);   // v1.1.192: one word can't tell you from someone else (sameHolder)
+  if (name && nameWords(name).length < 2) return "Write your full name as your banks do (first names and surnames), or leave it empty.";
   if (['USD', 'DOP'].indexOf(config.incomeCurrency) === -1) return "Income currency must be USD or DOP.";
   if (!(Number(config.monthlyIncome) > 0)) return "Monthly income must be a number greater than 0.";
   const mode = config.deductionMode || 'manual';
@@ -978,6 +988,7 @@ function saveSetupConfig(config) {   // → { ok, message }; v1.1.188: only save
       ["ISR", auto ? calc.isr : (dop ? Number(d.ISR) || 0 : 0)],
       ["taxRate", dop ? 0 : Number(d.taxRate) || 0],
       ["banksToTrack", JSON.stringify(config.banksToTrack)],
+      ["holderName", cleanHolderName(config.holderName)],   // v1.1.192
       ["cards", JSON.stringify(cards.filter(c => c && c.product && c.product !== 'none').map(c => ({ bank: c.bank, product: c.product,
         closeDay: Number(c.closeDay) || null, dueDay: Number(c.dueDay) || null,
         name: c.product === 'other' ? String(c.name || '').trim() : '', cashback: c.product === 'other' ? Number(c.cashback) || 0 : null })))],
@@ -992,6 +1003,7 @@ function saveSetupConfig(config) {   // → { ok, message }; v1.1.188: only save
     const width = Math.max(2, sheet.getLastColumn());
     sheet.clearFormats();
     replaceRows(sheet, rows.map(r => r.concat(new Array(width - 2).fill(''))), width, 1);
+    HOLDER_NAME = null;
     ensureConfigNamedRanges();
     savePdfPassword(config.pdfPassword);   // v1.1.97: to the user properties — it is not one of the rows above
     createTrigger();   // the hour of the summaries is part of what is saved
@@ -1588,6 +1600,7 @@ function viewConfig() {
 📊 Current Configuration
 ═══════════════════════
 Email: ${config.email}
+Your name: ${config.holderName || '(not given)'}
 Income currency: ${config.incomeCurrency}
 Monthly Income: ${config.monthlyIncome} ${config.incomeCurrency}
 
@@ -1667,6 +1680,16 @@ function resetSystem() {
 // HELPER FUNCTIONS
 // ============================================
 
+/** v1.1.192: your name as typed, with single spaces, and never something Sheets takes for a formula. */
+function cleanHolderName(name) { return String(cellText(String(name || '').replace(/\s+/g, ' ').trim())).substring(0, 80); }
+
+/** v1.1.192: your name as your banks write it (Setup Wizard), or ''. Read once per execution: it is asked for email by email. */
+let HOLDER_NAME = null;
+function holderName() {
+  if (HOLDER_NAME === null) HOLDER_NAME = (getConfig() || {}).holderName || '';
+  return HOLDER_NAME;
+}
+
 function getConfig() {
   // v1.1.19 (M11): a malformed banksToTrack sets `configError` (shown by
   // requireConfig()) instead of pretending setup never ran.
@@ -1736,6 +1759,7 @@ function getConfig() {
     if (!(config.notifyHour >= 0 && config.notifyHour <= 23)) config.notifyHour = 8;
     config.notifySections = Object.assign({}, SUMMARY_SECTIONS_DEFAULT, config.notifySections || {});
     config.notifyEmail = String(config.notifyEmail || '').trim();
+    config.holderName = cleanHolderName(config.holderName);   // v1.1.192
     return config.email ? config : null;
   } catch (error) {
     Logger.log("Error reading config: " + error);

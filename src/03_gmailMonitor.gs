@@ -2674,9 +2674,31 @@ function extractQIKConsumoTransactions(text) {
 function detectBANRESERVASType(subject, flat) {
   if (/Transferencia Recibida/i.test(flat)) return 'Incoming';
   if (BANRESERVAS_DEPOSIT_RE.test(flat)) return 'Incoming';   // v1.1.69: a deposit at a branch
-  if (/Transacci[óo]n:\s*(?:Transferencia|Pago de Pr[ée]stamo)/i.test(flat)) return 'Transfer';   // v1.1.69: loans
+  if (/Transacci[óo]n:\s*Transferencia/i.test(flat)) return banreservasDirection(flat) === 'received' ? 'Incoming' : 'Transfer';
+  if (/Transacci[óo]n:\s*Pago de Pr[ée]stamo/i.test(flat)) return 'Transfer';   // v1.1.69: loans
   if (/Transacci[óo]n:\s*Retiro/i.test(flat)) return 'Transaction';
   return null;
+}
+
+/** Who a transfer's receipt is from (Origen) and to (Destino): the name before the comma, without the "SR"/"SRA" the bank adds. */
+function banreservasParties(flat) {
+  const name = re => ((flat.match(re) || [])[1] || '').replace(/^(SR|SRA|SRTA)\.?\s+/i, '').trim();
+  return { from: name(/Origen:\s*([^,]+?)\s*,/i), to: name(/Destino:\s*([^,]+?)\s*,/i) };
+}
+
+/**
+ * v1.1.192 (found in a real 6 AM log): the app emails the same receipt, "realizada desde tu App Banreservas" included, to who sends
+ * the money and to who receives it, so money received was read as sent. Only your name tells (Setup Wizard, holderName()) →
+ * 'sent', 'received', 'own' (between your accounts) or 'unknown' (it names two people and neither is you: not guessed).
+ * Without your name saved it is 'sent', as before.
+ */
+function banreservasDirection(flat) {
+  const p = banreservasParties(flat);
+  if (p.from && p.to && sameHolder(p.from, p.to)) return 'own';
+  const holder = holderName();
+  if (!holder || sameHolder(p.from, holder)) return 'sent';
+  if (sameHolder(p.to, holder)) return 'received';
+  return p.from && p.to ? 'unknown' : 'sent';
 }
 
 function banreservasAmount(flat) {
@@ -2687,12 +2709,15 @@ function banreservasAmount(flat) {
 /** Tax and commission, when the receipt has them (an empty "Comisión:" is nothing). */
 function banreservasFees(flat) {
   const fee = re => { const f = flat.match(re); return f ? moneyNumber(f[1]) : 0; };
-  return +(fee(/Comisi[óo]n:\s*(?:RD\$|US\$|DOP|USD)\s*([\d,]+\.\d{2})/i) + fee(/Impuestos?:\s*(?:RD\$|US\$|DOP|USD)\s*([\d,]+\.\d{2})/i)).toFixed(2);
+  // v1.1.192: the currency is optional — an ACH transfer's receipt says "Impuestos: 1.80"
+  return +(fee(/Comisi[óo]n:\s*(?:RD\$|US\$|DOP|USD)?\s*([\d,]+\.\d{2})/i) + fee(/Impuestos?:\s*(?:RD\$|US\$|DOP|USD)?\s*([\d,]+\.\d{2})/i)).toFixed(2);
 }
 
 function banreservasRef(flat) {
   return (flat.match(/N[úu]mero de (?:transacci[óo]n|referencia):\s*(\d{6,})/i) || [])[1] || '';
 }
+
+const BANRESERVAS_NOT_YOU = 'Banreservas receipt between two people, and neither is the name saved in the Setup Wizard (Your full name): write it as the bank does';
 
 /** "Recibo de la transacción" with "Transacción: Transferencia a Tercero": the beneficiary (Destino, before the comma,
  *  without the "SR"/"SRA" the bank adds), and the tax and commission as their own row when not zero.
@@ -2704,12 +2729,14 @@ function extractBANRESERVASTransferTransactions(text) {
   if (!loan && !/Transacci[óo]n:\s*Transferencia/i.test(flat)) return [];
   const amt = banreservasAmount(flat);
   if (!amt) return [];
+  const direction = loan ? 'sent' : banreservasDirection(flat);
+  if (direction === 'unknown') return [{ unknown: BANRESERVAS_NOT_YOU, amount: 0 }];
   const kind = ((flat.match(/Transacci[óo]n:\s*(.+?)\s+Origen:/i) || [])[1] || 'Transferencia').trim();
   const loanId = (flat.match(/Destino:\s*Pr[ée]stamo\s*\**\s*(\d{2,})/i) || [])[1];   // flatText drops the * before it
   const who = loan ? 'Pago de préstamo' + (loanId ? ' *' + loanId : '') :
-    ((flat.match(/Destino:\s*([^,]+?)\s*,/i) || [])[1] || '').replace(/^(SR|SRA|SRTA)\.?\s+/i, '').trim();
+    banreservasParties(flat).to;
   const ref = banreservasRef(flat);
-  const out = [{ amount: amt.amount, currency: amt.currency, merchant: (who || kind).substring(0, 50), ref: ref, context: kind }];
+  const out = [{ amount: amt.amount, currency: amt.currency, merchant: (who || kind).substring(0, 50), own: direction === 'own', ref: ref, context: kind }];
   const fees = banreservasFees(flat);
   if (fees > 0) out.push({ amount: fees, currency: amt.currency, merchant: 'Banreservas: impuesto y comisión de ' + (loan ? 'pago de préstamo' : 'transferencia'),
     context: loan ? 'loan payment fees' : 'transfer fees' });
@@ -2735,9 +2762,15 @@ function extractBANRESERVASWithdrawalTransactions(text) {
 function extractBANRESERVASIncomingTransactions(text) {
   const flat = flatText(text);
   if (BANRESERVAS_DEPOSIT_RE.test(flat)) return extractBANRESERVASDeposit(flat);
-  if (!/Transferencia Recibida/i.test(flat)) return [];
   const amt = banreservasAmount(flat);
   if (!amt) return [];
+  if (!/Transferencia Recibida/i.test(flat)) {
+    // v1.1.192: the sender's receipt, emailed to you. Its tax is the sender's; RCPT, because your own bank can notify the same money
+    if (!/Transacci[óo]n:\s*Transferencia/i.test(flat) || banreservasDirection(flat) !== 'received') return [];
+    const ref = banreservasRef(flat);
+    return [{ amount: amt.amount, currency: amt.currency, merchant: banreservasParties(flat).from.substring(0, 50) || 'Transferencia recibida', own: false,
+      ref: ref ? 'RCPT:' + ref : '', context: 'incoming transfer (the sender\'s receipt)' }];
+  }
   const sender = ((flat.match(/Origen:\s*(.+?)\s+Banco Origen:/i) || [])[1] || '').trim();
   return [{ amount: amt.amount, currency: amt.currency, merchant: (sender || 'Transferencia recibida').substring(0, 50), own: false,
     context: 'incoming transfer' }];

@@ -83,6 +83,12 @@ function startHereStatus(now) {
         : lockedBanks.join(', ') + ' (and AFP Popular and BHD Fondos) email PDF statements that open with your cédula. Type it once in the Setup Wizard ' +
           '(PDF Statements) and they are read when they arrive.', pdfPassword() ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
   }
+  // v1.1.192: without it, money received through Banreservas' app is saved as sent
+  if (configured && banks.indexOf('BANRESERVAS') !== -1 && !config.holderName) {
+    add('Setup', 'holderName', 'Banreservas: your full name', 'todo', 'Banreservas emails the same receipt to who sends the money and to who receives it. ' +
+      'Type your name in the Setup Wizard (Banks to Track), as the bank writes it; until then every receipt counts as money you sent.',
+      { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
+  }
   if (configured && !displaySizeChosen()) {
     add('Setup', 'display', 'A screen wider than 1920?', 'optional', 'The Dashboard and Holdings have a wider layout for 2K / 4K, with more in view. ' +
       'Any other screen: choose FHD under Display size, in the 📊 Tracker menu, and this step goes away.', { label: 'Use 2K / 4K', fn: 'setDisplaySizeWide' });

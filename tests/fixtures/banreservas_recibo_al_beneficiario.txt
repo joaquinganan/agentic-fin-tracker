@@ -1,0 +1,21 @@
+¡Transacción realizada!
+Te notificamos que la siguiente transacción fue realizada desde tu App Banreservas:
+Monto:
+DOP 900.00
+Parte de la cena
+Transacción:
+Transferencia ACH
+Origen:
+LUIS ALBERTO PEREZ GOMEZ, CuentaAhorro DOP ** - 0000
+Destino:
+ANA MARIA RUIZ SOTO, CuentaAhorro DOP ** - 1111
+Fecha de transacción:
+10 de Diciembre de 2026 - 08:07 PM
+Impuestos:
+1.80
+Número de transacción:
+300000000001
+Banreservas envía este correo electrónico porque tu perfil nos indica que esta información es relevante para ti.
+No respondas a este mensaje, has sido notificado de forma automática.
+De no reconocer esta transacción
+, favor contactarnos al (809) 960-4400
