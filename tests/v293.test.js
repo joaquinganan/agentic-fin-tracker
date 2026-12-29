@@ -82,7 +82,7 @@ function record(o = {}) {
 
 test('a year: a row per account in its currency and in US$, and a TOTAL they add up to', () => {
   const { r, years, of } = record(), t = of('TOTAL');
-  assert.deepEqual(years.map(x => [x.account, x.status, x.cur]), [['TOTAL', 'final', 'USD'], ['My pension', 'final', 'DOP'], ['HAPI', 'final', 'USD'], ['My fund', 'final', 'DOP'], ['IBKR', 'final', 'USD']]);
+  assert.deepEqual(years.map(x => [x.account, x.status, x.cur]), [['TOTAL', 'final', 'USD'], ['HAPI', '', 'USD'], ['IBKR', '', 'USD'], ['My fund', '', 'DOP'], ['My pension', '', 'DOP']]);
   const a = of('HAPI');
   [[a.start, 3420], [a.deposits, 900], [a.dividends, 34.15], [a.realized, 128], [a.fees, 5.2], [a.end, 4985], [a.gain, 665], [a.gainUsd, 665]].forEach(([x, y]) => near(x, y, 'HAPI'));
   const p = of('My pension');
@@ -116,13 +116,13 @@ test('what the money was in: every position, the one sold, the cash, the fund an
   const f = positions.find(x => x.account === 'My fund'), p = positions.find(x => x.account === 'My pension');
   assert.deepEqual([f.kind, f.qty, p.kind, p.qty, p.notes], ['Fund', 1216.25, 'Pension', '', 'RD$471,900.00 at 64.90']);
   near(f.price * f.qty, f.value); near(f.gain, of('My fund').gainUsd);
-  assert.deepEqual(positions.slice(1).map(x => x.account + ' ' + x.ticker), ['My pension ', 'HAPI VOO', 'HAPI AAPL', 'HAPI KO', 'HAPI BTCUSD', 'HAPI MCD', 'HAPI CASH', 'My fund ', 'IBKR VXUS', 'IBKR JNJ', 'IBKR CASH']);
+  assert.deepEqual(positions.slice(1).map(x => x.account + ' ' + x.ticker), ['HAPI CASH', 'HAPI VOO', 'HAPI AAPL', 'HAPI KO', 'HAPI MCD', 'HAPI BTCUSD', 'IBKR CASH', 'IBKR VXUS', 'IBKR JNJ', 'My fund ', 'My pension ']);
 });
 
 test('held since before and its price of January 1 unknown: no gain is made up, for it nor for the year; what was bought in the year has it', () => {
   const { positions, at, of } = record({ rows: r => ledger2026(r, { balanceOnly: true }).concat(DECEMBER(r)) });
   near(of('HAPI').start, 3420);
-  ['VOO', 'AAPL', 'MCD'].forEach(t => { assert.equal(at('HAPI', t).gain, '', t); assert.match(at('HAPI', t).notes, /Held before 2025-12-31: not known what it was worth that day/); });
+  ['VOO', 'AAPL', 'MCD'].forEach(t => { assert.equal(at('HAPI', t).gain, '', t); assert.match(at('HAPI', t).notes, /Held before 2026$/); });
   near(at('HAPI', 'KO').gain, 101.6); near(at('IBKR', 'JNJ').gain, 1029.9 + 2.5 - 950);
   assert.deepEqual([positions[0].gain, positions[0].notes], ['', "3 positions without a Year gain: the whole year's is in Investment Years"]);
   near(at('HAPI', 'VOO').unrealized, 320, 'its cost is known all the same');
@@ -148,13 +148,13 @@ test('the second year starts from Portfolio History\'s day, position by position
 });
 
 test('preliminary until every balance has its December, both rates are known and the first week has gone; after March, final with what there is', () => {
-  const noDecember = r => ledger2026(r), get = (rows, opts) => { const x = record({ rows, opts }); return [x.r.status, x.of('TOTAL').notes, x.of('My pension').status, x.of('My fund').status]; };
-  assert.deepEqual(get(noDecember), ['preliminary', 'Waiting for My pension', 'preliminary', 'final']);
+  const noDecember = r => ledger2026(r), get = (rows, opts) => { const x = record({ rows, opts }); return [x.r.status, x.of('TOTAL').notes]; };
+  assert.deepEqual(get(noDecember), ['preliminary', 'Waiting for My pension']);
   assert.match(record({ rows: noDecember }).of('My pension').notes, /^Balance of 2026-11-30: December's is not in yet$|^Balance of 2026-11-30\. December's is not in yet$/);
-  assert.deepEqual(get(undefined, { today: '2027-01-05' }), ['preliminary', 'Closes from 2027-01-08', 'preliminary', 'preliminary']);
-  assert.deepEqual(get(undefined, { rateStart: 0 }).slice(0, 2), ['preliminary', 'Type the US$ rate of 2026-01-01 in Rate start']);
+  assert.deepEqual(get(undefined, { today: '2027-01-05' }), ['preliminary', 'Closes from 2027-01-08']);
+  assert.deepEqual(get(undefined, { rateStart: 0 }), ['preliminary', 'Type the US$ rate of 2026-01-01 in Rate start']);
   assert.deepEqual(get(undefined, { rateEnd: 0, rateStart: 0 })[1], 'Type the US$ rate of 2026-01-01 in Rate start and the US$ rate of 2027-01-01 in Rate end');
-  assert.deepEqual(get(noDecember, { today: '2027-04-01', rateStart: 0 }), ['final', 'Closed 2027-04-01. without a December value for My pension. not known: the US$ rate of 2026-01-01 in Rate start', 'final', 'final']);
+  assert.deepEqual(get(noDecember, { today: '2027-04-01', rateStart: 0 }), ['final', 'Closed 2027-04-01. without a December value for My pension. not known: the US$ rate of 2026-01-01 in Rate start']);
   const x = record({ opts: { rateStart: 0 } });
   assert.equal(x.of('TOTAL').rateStart, ''); near(x.of('My pension').startUsd, 384500 / 64.9, 'meanwhile, the end rate for both');
 });
@@ -163,7 +163,7 @@ test('no value near January 1: the account says so, the year has no total, and i
   const { r, of, positions } = record({ day: [2026, 12, 20] });
   assert.deepEqual([r.status, of('TOTAL').end, of('HAPI').end, of('HAPI').from], ['preliminary', '', '', '']);
   assert.match(of('HAPI').notes, /^No value near the start or the end of 2026/); near(of('HAPI').dividends, 34.15); near(of('My fund').end, 194600);
-  assert.deepEqual([...new Set(positions.slice(1).map(x => x.account))], ['My pension', 'My fund']);
+  assert.deepEqual([...new Set(positions.slice(1).map(x => x.account))], ['My fund', 'My pension']);
 });
 
 test('money in a broker and nothing bought yet: its cash is its value; a savings account is left out', () => {

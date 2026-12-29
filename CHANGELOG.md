@@ -2,6 +2,20 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.194 (Dec 29, 2026) — Year-end Positions grouped by account and Kind, and a clearer look for both year sheets
+- **Asked:** its rows grouped by account and Kind. Inside an account they went by value alone, so the crypto was in among the stocks. Now
+  its cash, then stocks and ETFs, then crypto, each by value (one sold in full, last among its own), with a line where each group starts and a
+  darker one where the account changes. The accounts, in Investment Years too: brokers, funds, pensions and the rest, as Accounts in Holdings;
+  by value alone, a fund fell between two brokers. By year in Holdings still goes by value. No figure changes. A year already final keeps its order until it is worked out again.
+- **Reported: some headers of both sheets were centered and others not.** As in Holdings now: texts at the left, figures at the right, and each
+  header as its column.
+- **The look, agreed on a mock-up.** In both sheets: a color per account in its own cell, the same in every year, by its place in Investment
+  Accounts (none is green, red or yellow, which already mean a gain, a loss and *preliminary*); a dash for a zero; no gridlines, as in Holdings.
+  In Investment Years: Status and the rates in the TOTAL row alone, the one they are read from (every row repeated them), and the US$ columns of
+  an account already in US$ in grey, since they repeat the ones at their left. In Year-end Positions: "Held before 2026" in place of a sentence
+  that did not fit; the header of *Year gain* says why it is empty.
+- Tests: `tests/v294.test.js`; the order and the Status of an account in `tests/v293` follow it.
+
 ### v1.1.193 (Dec 29, 2026) — a record of each investment year
 - **Asked: a record of each year's investment results, and what the money was in.** "By year", in Holdings, works every year out again at
   each update, so a year that had ended could still change. Reproduced: a US$ rate that goes from 60 to 66 moved a finished year's return

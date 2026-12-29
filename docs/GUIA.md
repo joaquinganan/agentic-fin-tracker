@@ -347,9 +347,10 @@ inversiones y los ahorros.
   ganancia realizada, comisiones, ganancia y rendimiento. Un año pasado que solo tenga comisiones no sale. Las tarjetas de arriba cuentan solo el año en curso; aquí quedan los anteriores. Un "—" en *Return* quiere decir que falta el valor de alguna
   cuenta cerca del 1 de enero: la nota de la celda dice cuál.
 - **El registro de cada año** (v1.1.193): dos hojas guardan los resultados de cada año en cifras fijas, desde 2026.
-  - **Investment Years:** un TOTAL y una fila por cuenta, en su moneda y en US$, con las tasas, las fechas y de dónde salió cada valor.
+  - **Investment Years:** un TOTAL y una fila por cuenta, en su moneda y en US$, con las fechas y de dónde salió cada valor (el estado del año y las tasas, en
+    la fila TOTAL). Cada cuenta tiene su color, el mismo en las dos hojas; en gris, lo que en una cuenta en dólares se repite.
   - **Year-end Positions:** en qué estaba el dinero al cierre (acciones, ETF, cripto, efectivo, fondos y pensión) y qué hizo cada cosa en
-    el año, también lo que vendiste entero. Suma lo mismo que el *End US$* de Investment Years.
+    el año, también lo que vendiste entero. Primero los brokers, luego los fondos y la pensión; en cada cuenta, el efectivo, las acciones y ETF, y las cripto. Suma lo mismo que el *End US$* de Investment Years.
   - Un año aparece el 25 de diciembre como *preliminary* y se recalcula en cada actualización. Pasa a *final* desde el 8 de enero, cuando
     cada fondo y pensión tiene su estado de diciembre y se conocen las tasas (después del 31 de marzo, con lo que haya). Ya *final*, no cambia más.
   - **La tasa del 1 de enero de 2026 la escribes tú**, una vez: celda amarilla *Rate start* de la fila TOTAL. Las siguientes salen solas.

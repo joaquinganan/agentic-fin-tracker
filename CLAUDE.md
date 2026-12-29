@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.193** (29 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.194** (29 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.193)
+## 2. Estado actual (v1.1.194)
 
-- **1044 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **1057 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -174,6 +174,8 @@ git push
   si están fuera de lugar (`longestInOrder`): moverlos abre los ocultos. Una hoja cuyo aspecto dependa de sus datos pasa un `extra` a `styleIfChanged`.
   El registro toma las acciones de Portfolio History, que guarda el precio de la primera corrida del día (`keepFirstMarketData`: a las 6 AM, el cierre
   anterior): el del 1 de enero es el cierre del 31 de diciembre. Por eso, mientras el año es *preliminary*, difiere un poco de *By year*, que va en vivo.
+  Desde v1.1.194, *Status* y las tasas van solo en la fila TOTAL, y las cuentas en orden (`yearAccountRank`: brokers, fondos, pensión) con un color
+  por su lugar en Investment Accounts (`ACCOUNT_TINTS`; nunca verde, rojo ni amarillo, que ya significan algo).
   Una lista desplegable (`setDataValidation`) va solo en las filas que la usan: en toda la columna, Sheets dibuja una flecha en cada fila vacía.
 - **Cuentas de ahorro (v1.1.165):** Kind *Savings* en Investment Accounts. Su saldo es una fila Valuation del ledger, pero `computeHoldings` la
   aparta (`opts.savings` → `h.savings`): no entra en totales, rendimientos, aportes, efectivo ni Portfolio History. Quien lea las Valuation

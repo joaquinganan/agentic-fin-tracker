@@ -361,9 +361,10 @@ included, and the same *By year* gives.
 gain and return (the cards above count the running year only). A past year with nothing but fees is not listed. "—" as the return means an account has no value near January 1: the cell's note says which.
 
 **The record of each year** (v1.1.193): two sheets keep each year's results as plain figures, from 2026 on.
-- **Investment Years** — a TOTAL and a row per account, in its own currency and in US$, with the rates, the dates and where each value came from.
+- **Investment Years** — a TOTAL and a row per account, in its own currency and in US$, with the dates and where each value came from (the year's status and
+  rates, in the TOTAL row). Each account has its color, the same in both sheets; in grey, what an account in US$ says twice.
 - **Year-end Positions** — what the money was in at the close (stocks, ETFs, crypto, cash, funds and pension) and what each did in the year, those
-  sold in full too. It adds up to the *End US$* of Investment Years.
+  sold in full too. Brokers first, then funds and pension; in each account, its cash, stocks and ETFs, and crypto. It adds up to the *End US$* of Investment Years.
 - A year appears on December 25 as *preliminary* and is worked out again at every update. It turns *final* from January 8 on, once each fund and
   pension has its December statement and the rates are known (after March 31, with what there is). A final year does not change again.
 - **You type the US$ rate of January 1, 2026**, once: the yellow *Rate start* of its TOTAL row. The next ones are filled in.

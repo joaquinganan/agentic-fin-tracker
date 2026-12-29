@@ -2759,7 +2759,9 @@ function isPositionAccount(account) {
 
 /** v1.1.193: the investment tabs → how each is styled when it changed, (sheet, opts) → whether it was. One list for everyone. */
 function investmentSheetStyles() {
-  const by = style => (sheet, opts) => styleIfChanged(sheet, style, opts), record = (style, look) => (sheet, opts) => styleRecordIfChanged(sheet, style, look, opts);
+  const by = style => (sheet, opts) => styleIfChanged(sheet, style, opts), record = (style, look) => (sheet, opts) => styleRecordIfChanged(sheet, style, look, colors(), opts);
+  let tints = null;
+  const colors = () => tints || (tints = accountTints(listedAccounts()));   // v1.1.194: read once, for both sheets
   return { [INVESTMENT_LEDGER_SHEET]: by(styleLedgerSheet), [INVESTMENT_ACCOUNTS_SHEET]: by(styleAccountsSheet), [HISTORY_SHEET]: by(styleHistorySheet),
     [YEARS_SHEET]: record(styleYearsSheet, yearsLook), [YEAR_POSITIONS_SHEET]: record(styleYearPositionsSheet, yearPositionsLook) };
 }
