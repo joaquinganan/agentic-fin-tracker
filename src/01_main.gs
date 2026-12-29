@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.192"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.193"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -194,7 +194,8 @@ const SAVE_FIRST_JS = `
 const RUN_PROTECTION_MARK = 'Financial Tracker is updating this sheet';
 const RUN_PROTECTION_STALE_MS = 7 * 60 * 1000;   // Apps Script stops a run at 6 minutes
 // a function: INCOMING_SHEET and INVESTMENT_LEDGER_SHEET are defined in files loaded after this one
-function runProtectedSheets() { return [TRANSACTIONS_SHEET, 'Bank Transfers', INCOMING_SHEET, INVESTMENT_LEDGER_SHEET]; }
+// v1.1.193: and Investment Years, where you type a rate or reopen a year
+function runProtectedSheets() { return [TRANSACTIONS_SHEET, 'Bank Transfers', INCOMING_SHEET, INVESTMENT_LEDGER_SHEET, YEARS_SHEET]; }
 let RUN_PROTECTIONS = [];
 function isRunProtectionOfOurs(p) { return String(p.getDescription() || '').indexOf(RUN_PROTECTION_MARK) === 0; }
 function protectSheetsForRun() {
@@ -1640,7 +1641,7 @@ function resetSystem() {
     'Raw_<BANK> sheet, Bank Transfers, Incoming Transfers, Dashboard, Year, Cards, Categories, Pivot, monthly summaries, Custom Rules and ' +
     'Promotions (with what you typed in them), Unrecognized, the record of emails already read, the statements\' password, the IBKR ' +
     'connection (its token) and the daily triggers (update and summary email). It cannot be undone.\n\n' +
-    'Kept: the investment tabs (Investment Ledger, Holdings, Portfolio History, Investment Accounts) — ' +
+    'Kept: the investment tabs (Investment Ledger, Holdings, Investment Years, Year-end Positions, Portfolio History, Investment Accounts) — ' +
     'they hold what you typed, which no email can bring back. Continue?',
     ui.ButtonSet.YES_NO);
   if (response !== ui.Button.YES) return;

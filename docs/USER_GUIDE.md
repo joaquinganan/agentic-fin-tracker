@@ -103,6 +103,7 @@ rebuilt from it on every run (your **Notes** in `Raw_<BANK>` column G are preser
 | Unrecognized | The emails the tracker couldn't read, each with its reason (see *Unrecognized emails*) |
 | Investment Ledger | Every movement and balance of your investments: Holdings is computed from it |
 | Holdings | Positions, accounts, returns and years (see *Investments*) |
+| Investment Years · Year-end Positions | Each year's results, kept as they closed · what the money was in (see *Investments*) |
 | Investment Accounts · Portfolio History | The accounts with their Kind and deposit keyword · the value of each position, day by day |
 
 **Type:** `Transaction` · `Transfer` · `Incoming` · `Card Payment` · `Cashback`. Transactions and transfers count as spending in
@@ -319,13 +320,13 @@ in the summary ("⏸ Stopped reading early…", "⏭ Left for the next run…"):
 gone — emails already read are skipped, so each run gets further.
 
 **Hidden after every run:** the Raw_<BANK> sheets, Portfolio History, Investment Accounts, Configuration and Categories
-are hidden at the end of every update and Recategorize (the Investment Ledger stays visible: you may fix a row in it) —
+are hidden at the end of every update, Recategorize and Refresh Investments (the Investment Ledger stays visible: you may fix a row in it) —
 they are rarely opened, and are still updated while hidden. To see one: the
 sheet list (☰, bottom left) or 📊 Tracker › 🙈 Show / Hide Settings Tabs; the next update hides it again.
 
 **While a run is on, don't edit the sheets it rewrites.** Since v1.1.80, the daily run, Monitor Gmail Now, Monitor by
-Date Range, Recategorize and Refresh Investments protect Transactions, Bank Transfers, Incoming Transfers and the
-Investment Ledger for as long as they run: Sheets asks before an edit ("warning only" — you can still confirm). The
+Date Range, Recategorize and Refresh Investments protect Transactions, Bank Transfers, Incoming Transfers, the
+Investment Ledger and Investment Years for as long as they run: Sheets asks before an edit ("warning only" — you can still confirm). The
 other sheets the run rebuilds (Raw_, Dashboard, Holdings) are not protected: an edit there is lost anyway. A row typed in Bank Transfers or Incoming Transfers during a run can be wiped when the run
 rebuilds that sheet, and a row inserted or deleted in Transactions can make a category land on the wrong row. The
 protection goes away when the run ends; if a run is cut off at 6 minutes, the next run or reopening the sheet removes
@@ -353,8 +354,23 @@ SESSION** and its date, since the figure is that session's; it turns into TODAY 
 from its market's last daily close (00:00 UTC, 8:00 PM in Santo Domingo), as in TradingView (v1.1.185). Its price is the one of the
 last update: for the current one, **Refresh Investments**.
 
+**Performance** takes pesos at each date's US$ rate (v1.1.193, from *Investment Years*): the return is in dollars, what the peso gained or lost
+included, and the same *By year* gives.
+
 **By year**, under the positions, has a row for each year and one per account: start and end values, net deposits, dividends, realized P/L, fees,
 gain and return (the cards above count the running year only). A past year with nothing but fees is not listed. "—" as the return means an account has no value near January 1: the cell's note says which.
+
+**The record of each year** (v1.1.193): two sheets keep each year's results as plain figures, from 2026 on.
+- **Investment Years** — a TOTAL and a row per account, in its own currency and in US$, with the rates, the dates and where each value came from.
+- **Year-end Positions** — what the money was in at the close (stocks, ETFs, crypto, cash, funds and pension) and what each did in the year, those
+  sold in full too. It adds up to the *End US$* of Investment Years.
+- A year appears on December 25 as *preliminary* and is worked out again at every update. It turns *final* from January 8 on, once each fund and
+  pension has its December statement and the rates are known (after March 31, with what there is). A final year does not change again.
+- **You type the US$ rate of January 1, 2026**, once: the yellow *Rate start* of its TOTAL row. The next ones are filled in.
+- An empty *Year gain*: you held that stock since before 2026 and the tracker doesn't know what it was worth that January 1. From 2027 on it does.
+- While *preliminary* it may differ a little from *By year*: it takes the price of the day's first run (the close before), and Holdings is live. On
+  January 1 that price is December 31's close.
+- Corrected something of a closed year? Set the Status of its TOTAL row to *preliminary* and run **📈 Refresh Investments**.
 
 If purchases since the start exceed the recorded deposits, Holdings › Performance warns you: a missing deposit counts as gain.
 HAPI emails a notice for every completed deposit, without the amount: the tracker keeps them and lists in

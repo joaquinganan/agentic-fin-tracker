@@ -2,6 +2,37 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.193 (Dec 29, 2026) — a record of each investment year
+- **Asked: a record of each year's investment results, and what the money was in.** "By year", in Holdings, works every year out again at
+  each update, so a year that had ended could still change. Reproduced: a US$ rate that goes from 60 to 66 moved a finished year's return
+  by more than a point, and a new Snapshot took away the realized P/L of what had been sold out before it.
+- **Two new sheets, in plain figures, after Holdings:**
+  - **Investment Years**: a TOTAL and a row per account. Start, net deposits, dividends, realized P/L, fees, end, gain and return in the
+    account's own currency; start, end, gain and return in US$ too; and the rates, the dates and where each value came from.
+  - **Year-end Positions**: every stock, ETF, crypto, cash, fund and pension at the end of the year (quantity, cost, price, value, weight,
+    unrealized) and what it did in it (bought, sold, dividends, realized P/L, gain), those sold in full included. They add up to the
+    year's End US$; if they don't, Holdings says so.
+- **A year is *preliminary* from December 25**, worked out again at every update, and *final* from January 8 on, once each balance has its
+  December statement and the US$ rates are known — after March 31, with what there is, and its note says what is missing. A final year
+  is not touched again. To have one worked out again: Status of its TOTAL row back to *preliminary*, and 📈 Refresh Investments.
+- **Pesos are taken at each date's rate**: the start at January 1's, the end at the next January 1's, a deposit in between by its date. The
+  next year starts at the rate the last one ended with. 2026 has no year before it: its Rate start, in yellow, is typed once.
+- **What nobody knows stays empty.** The gain of a stock held since before 2026 needs its price of January 1, 2026, which the tracker does
+  not have, unless the account's first Snapshot is of that day. From 2027 on, Portfolio History has it.
+- "By year" shows the years that ended as they were kept, and the next one starts where the last one ended. The record starts with 2026.
+- **Performance, "Return since start" and the emails' "Since tracking began" take pesos at each date's rate too.** They took all of them
+  at today's, so with the year's rate typed Holdings gave two returns for the same period. Now they are the return in US$, what the peso
+  gained or lost included. Without a rate in Investment Years, nothing changes.
+- **Seen in the real sheet: Categories stayed in sight after a Refresh Investments.** Putting two new tabs in their place moved, and so opened,
+  every tab, hidden ones included. Only the ones out of place are moved now, one that was hidden is hidden again once another is open, and
+  Refresh Investments hides the settings tabs at its end, as the other updates.
+- **Each action formats its own sheets.** Refresh Investments and ➕ Add Balance or Deposit fitted the columns of every data sheet (8 s in a log);
+  now only the investment ones. 🔁 Recategorize from the menu no longer styles the investment sheets: the next update does, so a look changed
+  by hand still has its way back. The two new sheets are styled when their rows or currencies change, not at each new figure.
+- Found on the way: a past year keeps the cost its sales had, whatever Snapshot comes later; and a broker account with cash and nothing
+  bought yet has a value at the turn of the year, its cash.
+- Tests: `tests/v293.test.js`.
+
 ### v1.1.192 (Dec 28, 2026) — a row copied by hand was lost, and Banreservas' receipt of money you received
 - **Reported: a transfer added by hand in Incoming Transfers was gone after 🔁 Recategorize**, and it was in no other sheet. Reproduced with a
   row copied from another one and edited: the copy brings the hidden Id of the first, so the tracker took it for a saved row, did not save

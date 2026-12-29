@@ -88,8 +88,8 @@ The full history — what was wrong, how it was found and what changed — is in
 - **Deduplicates** by Gmail message id and by the bank's own reference number.
 - **Investments** (Investment Ledger → Holdings): HAPI's emails (orders and dividends), Interactive Brokers' Flex report,
   deposits from bank transfers, and the statements of pension and investment funds; stocks and ETFs valued live with
-  `GOOGLEFINANCE`, crypto with Coinbase's public price; a daily history, returns (Modified Dietz, XIRR), a table by year and
-  investments sections in the summary emails.
+  `GOOGLEFINANCE`, crypto with Coinbase's public price; a daily history, returns (Modified Dietz, XIRR), a table by year, a
+  record of each finished year with its positions, and investments sections in the summary emails.
 - **Readable data sheets:** a coloured chip per category, and the rows that need attention — transfers without a
   category, unreadable merchants — highlighted automatically.
 - **Dashboard** with KPI cards, each category against its usual month, fixed vs. variable and spend by bank, in two sizes (FHD
@@ -138,6 +138,7 @@ src/                  Apps Script sources (bound to the spreadsheet) + appsscrip
   13_promotions.gs    the banks' promotions: the Promotions sheet and the shared list
   14_rewards.gs       card program rules: month's progress, payments due, missed cashback, recurring charges
   15_fundStatements.gs pension and investment fund statements (AFP Popular, BHD Fondos)
+  16_investmentYears.gs the record of each investment year: Investment Years and Year-end Positions
 dist/FinancialTracker.gs   every file of src/ as ONE file — what you paste (generated: npm run bundle)
 data/promotions.json  the shared list of the banks' promotions (how it is updated: tools/promotions-update.md)
 tools/bundle.js       builds and checks dist/

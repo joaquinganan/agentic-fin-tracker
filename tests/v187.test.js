@@ -139,7 +139,7 @@ test('investments logs the time of each part (182 s on Nov 16 and the log could 
   h.ctx.runInvestmentsStep(null);
   const parts = h.logs.filter(l => /^⏱ investments › /.test(l)).map(l => l.replace(/^⏱ investments › (.*): \d+ s$/, '$1'));
   assert.deepEqual(parts, ['broker emails', 'bank deposits', 'ledger save', 'holdings and crypto prices', 'holdings table', 'flush',
-    'live prices', 'order by weight', 'portfolio history', 'performance', 'deposit notices']);
+    'live prices', 'order by weight', 'portfolio history', 'investment years', 'performance', 'deposit notices']);   // v1.1.193: the years
   // a refresh from the menu (no timer given) logs nothing of this
   h.logs.length = 0;
   h.ctx.refreshHoldings();

@@ -77,6 +77,8 @@ class FakeRange {
   breakApart() { const me = this._rect(); this.sheet.merges = this.sheet.merges.filter(m => !overlaps(m, me)); return this; }
   setBackgrounds(colors) { this._checkShape(colors, 'setBackgrounds'); this.sheet.styles.push({ m: 'setBackgrounds', rect: this._rect(), v: colors }); return this; }
   setFontColors(colors) { this._checkShape(colors, 'setFontColors'); this.sheet.styles.push({ m: 'setFontColors', rect: this._rect(), v: colors }); return this; }
+  // v1.1.193: Range.setNumberFormats(numberFormats), one per cell
+  setNumberFormats(formats) { this._checkShape(formats, 'setNumberFormats'); this._each((r, c, i, j) => this.sheet.styles.push({ m: 'setNumberFormat', rect: { r1: r, c1: c, r2: r, c2: c }, v: formats[i][j], args: [formats[i][j]] })); return this; }
   getSheet() { return this.sheet; }
   // v1.1.110: column groups, the same way
   shiftColumnGroupDepth(delta) {

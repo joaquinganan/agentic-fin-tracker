@@ -73,13 +73,13 @@ que esas líneas no aparezcan: los correos ya leídos se saltan, así que cada v
   en el gasto del día), avisa solo si fue uno de tus días más altos (el 10% de arriba) y nombra aparte una compra
   grande y esporádica, como un tanque de combustible.
 - **📊 Tracker › 🔄 Monitor Gmail Now** hace la misma actualización en el momento.
-- Al final de cada actualización (y de cada Recategorize) se **ocultan** las hojas Raw_<BANCO>, Portfolio History,
+- Al final de cada actualización (también de Recategorize y de Refresh Investments) se **ocultan** las hojas Raw_<BANCO>, Portfolio History,
   Investment Accounts, Configuration y Categories: casi nunca se abren (el Investment Ledger queda visible: a veces se
   corrige a mano). Se siguen actualizando ocultas. Para verlas: la lista de hojas (☰,
   abajo a la izquierda) o 📊 Tracker › 🙈 Show / Hide Settings Tabs; la siguiente actualización las vuelve a ocultar.
 - **Mientras corre una actualización, no edites las hojas que reescribe.** Desde v1.1.80, la corrida de las 6 AM, Monitor
   Gmail Now, Monitor by Date Range, Recategorize y Refresh Investments protegen Transactions, Bank Transfers, Incoming
-  Transfers y el Investment Ledger mientras corren: Sheets pregunta antes de una edición (solo un aviso; puedes
+  Transfers, el Investment Ledger e Investment Years mientras corren: Sheets pregunta antes de una edición (solo un aviso; puedes
   confirmar). Las demás hojas que la corrida reconstruye (Raw_, Dashboard, Holdings) no se protegen: lo que se edite
   ahí se pierde de todos modos. Una fila escrita en Bank Transfers o Incoming Transfers durante la corrida se puede
   perder cuando la hoja se reconstruye, y una fila insertada o borrada en Transactions puede hacer que una categoría
@@ -346,9 +346,21 @@ inversiones y los ahorros.
 - **By year:** debajo de las posiciones, una fila por año y otra por cuenta: valor al inicio y al final, depósitos netos, dividendos,
   ganancia realizada, comisiones, ganancia y rendimiento. Un año pasado que solo tenga comisiones no sale. Las tarjetas de arriba cuentan solo el año en curso; aquí quedan los anteriores. Un "—" en *Return* quiere decir que falta el valor de alguna
   cuenta cerca del 1 de enero: la nota de la celda dice cuál.
+- **El registro de cada año** (v1.1.193): dos hojas guardan los resultados de cada año en cifras fijas, desde 2026.
+  - **Investment Years:** un TOTAL y una fila por cuenta, en su moneda y en US$, con las tasas, las fechas y de dónde salió cada valor.
+  - **Year-end Positions:** en qué estaba el dinero al cierre (acciones, ETF, cripto, efectivo, fondos y pensión) y qué hizo cada cosa en
+    el año, también lo que vendiste entero. Suma lo mismo que el *End US$* de Investment Years.
+  - Un año aparece el 25 de diciembre como *preliminary* y se recalcula en cada actualización. Pasa a *final* desde el 8 de enero, cuando
+    cada fondo y pensión tiene su estado de diciembre y se conocen las tasas (después del 31 de marzo, con lo que haya). Ya *final*, no cambia más.
+  - **La tasa del 1 de enero de 2026 la escribes tú**, una vez: celda amarilla *Rate start* de la fila TOTAL. Las siguientes salen solas.
+  - *Year gain* vacío: tenías esa acción desde antes de 2026 y el tracker no sabe cuánto valía ese 1 de enero. Desde 2027 lo sabe.
+  - Mientras es *preliminary* puede diferir un poco de *By year*: usa el precio de la primera corrida del día (el cierre anterior) y Holdings va
+    en vivo. El 1 de enero, ese precio es el cierre del 31 de diciembre.
+  - ¿Corregiste algo de un año cerrado? Pon *preliminary* en el Status de su fila TOTAL y usa **📈 Refresh Investments**.
 - **Performance:** la ganancia de cada cuenta es *valor actual − valor inicial − dinero que metiste*. Las compras no
   cuentan como aporte, porque solo convierten efectivo en acciones; los **depósitos** sí. El rendimiento anualizado
-  aparece a partir de 180 días.
+  aparece a partir de 180 días. Los pesos se convierten a la tasa de cada fecha (v1.1.193, con las tasas de *Investment Years*): el
+  rendimiento es en dólares e incluye lo que ganó o perdió el peso, igual que en *By year*.
 - **Realized P/L** (v1.1.154): lo que ganaron o perdieron tus ventas de este año contra su costo promedio, sin restar
   comisiones. Al vender, esa ganancia sale de *Unrealized P/L*, y lo que compras con ese dinero empieza ahí en cero: para
   saber cómo te ha ido en total, mira Performance, que incluye ambas. Es una tarjeta en 2K / 4K; en FHD va en la nota de

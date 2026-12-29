@@ -5,12 +5,13 @@ const { load } = require('./harness');
 const { makeServices } = require('./sheets_mock');
 
 // v1.1.172 (seen in a log): a Refresh Investments spent 39 s formatting the data sheets with no line saying so.
+// v1.1.193: it formats only the investment ones now, so its lines name those.
 test('Refresh Investments logs the time of the data sheets\' styles and column widths, before the sheet order', () => {
   const mock = makeServices({ ui: true }), h = load({ services: mock.services });
   h.ctx.getConfig = () => ({ email: 'user@example.com' });
   h.ctx.refreshInvestmentsNow();
   const at = re => h.logs.findIndex(l => re.test(l));
-  const styles = at(/^⏱ data sheets › styles: \d+ s$/), widths = at(/^⏱ data sheets › column widths: \d+ s$/);
+  const styles = at(/^⏱ investment sheets › styles: \d+ s$/), widths = at(/^⏱ investment sheets › column widths: \d+ s$/);
   assert.ok(at(/^⏱ investments › deposit notices/) >= 0 && styles > at(/^⏱ investments › deposit notices/), h.logs.join('\n'));
   assert.ok(widths > styles && at(/^⏱ sheet order › /) > widths);
 });

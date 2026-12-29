@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.192** (28 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.193** (29 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.192)
+## 2. Estado actual (v1.1.193)
 
-- **1009 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **1044 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -46,6 +46,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | `13_promotions.gs` | 🏷️ Promotions: la hoja de promociones, la lista compartida (`data/promotions.json`, descargada de `main`) y su uso en los resúmenes (agrupadas por tarjeta y porcentaje con `groupPromotions`, en `14_rewards.gs`: el diario desde v1.1.135, el mensual desde v1.1.140). |
 | `14_rewards.gs` | Términos de cada programa de tarjeta (`CARD_PROGRAMS`), de los que salen "Which card for what" (v1.1.105) y avance del mes (mes calendario, no ciclo de corte: v1.1.128), pagos que vencen, cashback perdido, cobros recurrentes, promociones de la semana (resúmenes y Dashboard). |
 | `15_fundStatements.gs` | Estados de AFP Popular (balance mensual) y BHD Fondos (cuotas × valor), en PDF con contraseña → Valuation, Deposit y Withdrawal del Investment Ledger. |
+| `16_investmentYears.gs` | El registro de cada año de inversiones (v1.1.193): hojas *Investment Years* y *Year-end Positions*. |
 | `12_pdfDecrypt.gs` | PDF con contraseña: RC4 y AES en JavaScript puro, y la contraseña (cédula) en las *User Properties*. |
 
 ## 3. Instalar y actualizar
@@ -162,6 +163,18 @@ git push
 - **Por año (v1.1.178):** las tarjetas de Holdings cuentan solo el año en curso; *By year* (`investmentYears`, `writeYearsBlock`) tiene una fila por año y otra por cuenta, en B:P sin usar F:H (plegadas en FHD). El valor
   de una cuenta al cambiar el año (`atTurn`): por saldo, su última Valuation (hasta 62 días antes); con posiciones, el día de Portfolio
   History más cercano al 1 de enero (25 dic.–3 ene.). Sin ese valor, el rendimiento es "—" y la nota nombra la cuenta.
+- **El registro de cada año (v1.1.193):** `keepInvestmentYears` corre en cada `refreshHoldings`, antes de *By year*, que lee de ahí los años guardados.
+  Un año *final* no se recalcula ni se reescribe: una corrección al cálculo no le llega sola (Status de su TOTAL a *preliminary* y Refresh). El Status se
+  escribe de último (primero las posiciones): un corte en medio repite el año. Las tasas viven en la fila TOTAL (*Rate start* / *Rate end*) y pasan a
+  `investmentYears` como `opts.rates`; sin ellas usa la de hoy, como antes. Empieza en 2026 (`FIRST_YEAR_KEPT`), a pedido. Una columna nueva
+  va en `YC` / `YP`. Los precios históricos de GOOGLEFINANCE no se pueden leer desde Apps Script (#N/A): por eso un *Year gain* puede quedar vacío.
+  `computeReturns` toma las mismas tasas (`opts.rates`; en los correos, `recordedRates`): sin eso, Holdings daba dos rendimientos para un mismo período.
+- **Cada acción da formato solo a sus hojas (v1.1.193):** las de inversiones están en `investmentSheetStyles()`, la única lista; Refresh Investments usa
+  `formatInvestmentSheets`. Recategorize desde el menú no las toca: las deja para la siguiente actualización (`forgetSheetStyle`). Los tabs se mueven solo
+  si están fuera de lugar (`longestInOrder`): moverlos abre los ocultos. Una hoja cuyo aspecto dependa de sus datos pasa un `extra` a `styleIfChanged`.
+  El registro toma las acciones de Portfolio History, que guarda el precio de la primera corrida del día (`keepFirstMarketData`: a las 6 AM, el cierre
+  anterior): el del 1 de enero es el cierre del 31 de diciembre. Por eso, mientras el año es *preliminary*, difiere un poco de *By year*, que va en vivo.
+  Una lista desplegable (`setDataValidation`) va solo en las filas que la usan: en toda la columna, Sheets dibuja una flecha en cada fila vacía.
 - **Cuentas de ahorro (v1.1.165):** Kind *Savings* en Investment Accounts. Su saldo es una fila Valuation del ledger, pero `computeHoldings` la
   aparta (`opts.savings` → `h.savings`): no entra en totales, rendimientos, aportes, efectivo ni Portfolio History. Quien lea las Valuation
   por su cuenta debe apartarlas también. BDI las llena desde el estado (`parsed.savings`); otro banco, devolviendo lo mismo.
@@ -417,6 +430,8 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
 - **TODAY (v1.1.168):** que antes de la apertura diga "LAST SESSION · <fecha>" y cambie a TODAY después (que `tradetime` no traiga ya el
   día de hoy en el *pre-market* es una hipótesis). Si dice "DAY CHANGE", Google no dio la fecha.
 - **By year (v1.1.178):** que en enero de 2027 la fila de 2026 tenga rendimiento (necesita una corrida entre el 25 dic. y el 3 ene.).
+- **El registro de cada año (v1.1.193):** 2026 ya sale *preliminary* y toma la tasa escrita (29 dic.). Falta: que con los estados de diciembre pase a
+  *final* desde el 8 de enero, que ninguna cifra de 2026 cambie después, y que *By year* lo muestre como quedó.
 - **Splits (v1.1.81):** que Price source muestre "possible 3-for-1 split" y que, con la fila Split, la acción pase a *live*.
 - **Resumen diario:** que los umbrales del "día típico" (60 días, percentil 90, 3×; constantes `SUMMARY_*` en
   `05_dailySummary.gs`, v1.1.64) se sientan bien; que *Day change* (`changepct`) a las 6 AM sea el de la sesión

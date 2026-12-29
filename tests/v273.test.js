@@ -66,9 +66,17 @@ test('Recategorize from the menu styles every sheet, so a look changed by hand h
   mock.ui.responses = ['YES'];
   const alert = mock.ui.alert;
   mock.ui.alert = function (...a) { alert.apply(this, a); return this.Button ? this.Button.YES : 'YES'; };
+  mock.ss.getSheetByName('Investment Ledger').cfRules = [];
   h.ctx.recategorizeAllTransactionsPrompt();
-  assert.ok(styled().split(', ').length >= 8, styled());
   assert.ok(mock.ss.getSheetByName('Transactions').cfRules.length > 0);
+  // v1.1.193: the investment sheets, which Recategorize does not touch, get theirs back in the next update
+  const investments = ['Investment Ledger', 'Investment Accounts', 'Portfolio History'].filter(n => mock.ss.getSheetByName(n)), all = styled().split(', ');
+  assert.ok(investments.length && all.length >= 6 && !all.some(n => investments.includes(n)), styled());
+  run();
+  assert.deepEqual(investments.filter(n => !styled().split(', ').includes(n)), [], styled());
+  assert.ok(mock.ss.getSheetByName('Investment Ledger').cfRules.length > 0);
+  run();
+  assert.ok(!investments.some(n => styled().split(', ').includes(n)), 'once');
 });
 
 test('the fitted widths come back when a run styles the ledger, also if the run before was cut off in between', () => {

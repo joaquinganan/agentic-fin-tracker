@@ -37,7 +37,7 @@ const CANONICAL_SHEET_ORDER = [
   "Dashboard", "Cards", "Year", "Transactions", "Bank Transfers", "Incoming Transfers",   // v1.1.109: Cards
 ].concat(BANK_ORDER.map(b => 'Raw_' + b)).concat([   // v1.1.60: from the one list of banks
   "Unrecognized",
-  "Holdings", "Investment Ledger", "Portfolio History",
+  "Holdings", "Investment Years", "Year-end Positions", "Investment Ledger", "Portfolio History",   // v1.1.193: the years
   "Custom Rules", "Promotions", "Investment Accounts", "Configuration", "Categories"   // v1.1.101: Promotions
 ]);
 // Settings tabs you rarely open; 📊 Tracker › Show / Hide Settings Tabs toggles them. Custom Rules isn't one of them:
@@ -89,6 +89,8 @@ const TAB_COLORS = {
   "Configuration": "#B7472A",
   "Categories": "#666666",
   "Holdings": "#0F766E",             // v1.1.29
+  "Investment Years": "#0F766E",     // v1.1.193
+  "Year-end Positions": "#0F766E",
   "Investment Ledger": "#0F766E",
   "Investment Accounts": "#0F766E",
   "Portfolio History": "#0F766E",     // v1.1.32
@@ -115,15 +117,21 @@ function ensureSheetOrder() {
   // again afterwards; and when the order is already right, move nothing
   const wanted = CANONICAL_SHEET_ORDER.filter(name => ss.getSheetByName(name));
   const current = ss.getSheets().map(s => s.getName()).filter(n => wanted.indexOf(n) !== -1);
+  let opened = [];
   if (current.join('|') !== wanted.join('|')) {
-    const hidden = ss.getSheets().filter(s => s.isSheetHidden());
-    let pos = 1;
-    wanted.forEach(name => {
-      ss.setActiveSheet(ss.getSheetByName(name));
-      ss.moveActiveSheet(pos);
-      pos++;
+    // v1.1.193: only the tabs out of place, each right after the one before it. All of them were moved, so two new tabs opened every
+    // hidden one, and Categories, the last, was seen on screen afterwards
+    const inPlace = longestInOrder(current.map(n => wanted.indexOf(n))).map(i => wanted[i]), all = ss.getSheets().map(s => s.getName());
+    wanted.forEach((name, i) => {
+      if (inPlace.indexOf(name) !== -1) return;
+      const sheet = ss.getSheetByName(name);
+      if (sheet.isSheetHidden()) opened.push(sheet);
+      all.splice(all.indexOf(name), 1);
+      const at = i ? all.indexOf(wanted[i - 1]) + 1 : 0;
+      all.splice(at, 0, name);
+      ss.setActiveSheet(sheet);
+      ss.moveActiveSheet(at + 1);
     });
-    hidden.forEach(s => { if (!s.isSheetHidden()) s.hideSheet(); });
     timeLap('move tabs');
   } else timeLap('order check');
 
@@ -142,7 +150,22 @@ function ensureSheetOrder() {
   });
   timeLap('tab colors (' + written + ' written)');
 
-  if (previousActive && !previousActive.isSheetHidden()) ss.setActiveSheet(previousActive);
+  const seen = previousActive && opened.indexOf(previousActive) === -1 && !previousActive.isSheetHidden() ? previousActive
+    : opened.length ? ss.getSheets().filter(s => AUTO_HIDDEN_SHEETS.indexOf(s.getName()) === -1 && !s.isSheetHidden())[0] : null;
+  if (seen) ss.setActiveSheet(seen);
+  // hidden again once another tab is the open one, without asking: Apps Script may say hidden of one that is on screen
+  opened.forEach(s => s.hideSheet());
+}
+
+/** The longest run of `list` (numbers, none twice) that is already in order: the ones that need no move. Pure. */
+function longestInOrder(list) {
+  const best = [];   // the longest that ends in each one
+  list.forEach((v, i) => {
+    let before = [];
+    for (let j = 0; j < i; j++) if (list[j] < v && best[j].length > before.length) before = best[j];
+    best.push(before.concat([v]));
+  });
+  return best.reduce((a, b) => (b.length > a.length ? b : a), []);
 }
 
 /**
@@ -378,17 +401,17 @@ let STYLED_NOT_FITTED = {};
 function readSheetStyles() {
   try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(SHEET_STYLES_PROPERTY) || '{}') || {}; } catch (error) { return {}; }
 }
-function rememberSheetStyle(name, signature) {
+function rememberSheetStyle(names, signature) {
   try {
     const all = readSheetStyles();
-    all[name] = signature;
+    [].concat(names).forEach(n => { all[n] = signature; });
     PropertiesService.getScriptProperties().setProperty(SHEET_STYLES_PROPERTY, JSON.stringify(all));
   } catch (error) { /* only saves time next run */ }
 }
 /** v1.1.174: a sheet cleared whole (clear() takes its look too) is styled again by the next run. */
-function forgetSheetStyle(name) {
-  STYLED_NOT_FITTED[name] = undefined;
-  rememberSheetStyle(name, '');
+function forgetSheetStyle(names) {   // v1.1.193: one, or several in one write
+  [].concat(names).forEach(n => { STYLED_NOT_FITTED[n] = undefined; });
+  rememberSheetStyle(names, '');
 }
 /** A short number for a text (the palette), to tell whether it changed. Pure. */
 function textHash(text) {
@@ -414,13 +437,15 @@ function styleUnrecognizedIfChanged(sheet, opts) {
   return styleIfChanged(sheet, styleUnrecognizedSheet, Object.assign({}, opts, { extra: longest }));
 }
 
-/** v1.1.28: styles every tracker sheet except the Dashboard (built by its own code). v1.1.173: the ones that changed, or all (`force`). */
+/** v1.1.28: styles every tracker sheet except the Dashboard (built by its own code). v1.1.173: the ones that changed, or all (`force`).
+ *  v1.1.193: `force` is Recategorize's, which does not touch the investment sheets: those are left for the next update, which styles
+ *  them (a look changed by hand still has its way back). */
 function styleTrackerSheets(force) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const config = getConfig();
   const palette = categoryPalette(config && config.email ? getCustomCategoryNames(config.email) : []);
   const opts = { force: !!force, known: readSheetStyles() }, colors = Object.assign({ extra: textHash(JSON.stringify(palette)) }, opts);
-  const styled = [];
+  const styled = [], investments = investmentSheetStyles(), left = [];
   ss.getSheets().forEach(sheet => {
     const name = sheet.getName();
     try {
@@ -428,15 +453,14 @@ function styleTrackerSheets(force) {
       const ran = layout ? styleIfChanged(sheet, s => styleDataSheet(s, layout, palette), colors)
         : name === CUSTOM_RULES_SHEET ? styleIfChanged(sheet, s => styleCustomRulesSheet(s, palette), colors)
         : name === CONFIG_SHEET ? styleIfChanged(sheet, styleConfigurationSheet, opts)
-        : name === INVESTMENT_LEDGER_SHEET ? styleIfChanged(sheet, styleLedgerSheet, opts)                 // v1.1.29
-        : name === INVESTMENT_ACCOUNTS_SHEET ? styleIfChanged(sheet, styleAccountsSheet, opts)   // v1.1.34
-        : name === HISTORY_SHEET ? styleIfChanged(sheet, styleHistorySheet, opts)
+        : investments[name] ? investments[name](sheet, { known: opts.known })   // v1.1.193
         : name === UNRECOGNIZED_SHEET ? styleUnrecognizedIfChanged(sheet, opts) : false;           // v1.1.35
-      if (ran) styled.push(name);
+      if (ran) styled.push(name); else if (force && investments[name]) left.push(name);
     } catch (error) {
       Logger.log("Could not style " + name + ": " + error);
     }
   });
+  if (left.length) forgetSheetStyle(left);
   Logger.log('🎨 Styled: ' + (styled.join(', ') || 'none, nothing changed'));   // v1.1.173
 }
 
@@ -450,10 +474,11 @@ function formatDataSheets() {
 }
 
 /** v1.1.24: every data sheet — run after each recategorize and each Dashboard build. */
-function autoFitDataSheets() {
+function autoFitDataSheets(only) {   // v1.1.193: `only`, name → whether to fit it
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   ss.getSheets().forEach(sheet => {
     const name = sheet.getName();
+    if (only && !only(name)) return;
     const isData = name === TRANSACTIONS_SHEET || name === 'Bank Transfers' || name === INCOMING_SHEET || name.indexOf('Raw_') === 0 ||   // v1.1.53: Incoming
       name === CUSTOM_RULES_SHEET || name === CONFIG_SHEET || name === INVESTMENT_LEDGER_SHEET || name === INVESTMENT_ACCOUNTS_SHEET ||
       name === HISTORY_SHEET;
@@ -1184,7 +1209,8 @@ function recategorizeAllTransactions(userEmail, opts) {   // v1.1.173: opts.rest
   // v1.1.24; v1.1.28: styles too (formatDataSheets, in its two parts to time each)
   styleTrackerSheets(opts && opts.restyle);
   timeLap('styles');
-  autoFitDataSheets();
+  const investments = investmentSheetStyles();   // v1.1.193: from the menu, not those it did not touch
+  autoFitDataSheets(opts && opts.restyle ? name => !investments[name] || !!STYLED_NOT_FITTED[name] : null);
   timeLap('column widths');
   hideStorageSheets();   // v1.1.80
   Logger.log("✅ Recategorized — " + totalChanged + " cell(s) updated | Rebuilt: " + rebuildCounts);
