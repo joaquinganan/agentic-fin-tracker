@@ -2,6 +2,19 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.195 (Dec 29, 2026) — money received through a Banreservas receipt goes under your own bank
+- **Reported: BANRESERVAS, with a negative amount, in "By bank" of someone with no account there.** Another person sent them money from
+  Banreservas to their account in another bank. Banreservas' app emails the sender's receipt to who receives the money, too (v1.1.192), and
+  the row took the bank of the email: the sender's. (The amount is negative because money received with a category is taken off that
+  category, and off its bank since v1.1.186, so that the banks add up to the TOTAL. That stays; *Exclude* is for money that pays nothing back.)
+- The receipt names no bank of yours, only the last 4 digits of your account. So your bank now comes from:
+  - **its own notice of the same money** (email, statement, or a row typed with its bank), whichever comes first. The row changes of bank and
+    nothing else, the parts of a ✂️ split one too. Before, a notice read after the receipt was dropped as a duplicate and the bank stayed wrong;
+  - **the Bank you set in Transactions**, when your bank doesn't notify it. It is kept, and the next receipts to that account follow it.
+- Until one of the two says it, the row stays under BANRESERVAS, and the log says how to set it.
+- A receipt saved before this version doesn't have the account in it: its bank can be corrected in both ways, but the next receipt can't follow it.
+- Tests: `tests/v295.test.js`; one in `tests/v292` said that the row stayed under the sender's bank, and changes on purpose.
+
 ### v1.1.194 (Dec 29, 2026) — Year-end Positions grouped by account and Kind, and a clearer look for both year sheets
 - **Asked:** its rows grouped by account and Kind. Inside an account they went by value alone, so the crypto was in among the stocks. Now
   its cash, then stocks and ETFs, then crypto, each by value (one sold in full, last among its own), with a line where each group starts and a

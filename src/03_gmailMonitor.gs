@@ -2768,8 +2768,10 @@ function extractBANRESERVASIncomingTransactions(text) {
     // v1.1.192: the sender's receipt, emailed to you. Its tax is the sender's; RCPT, because your own bank can notify the same money
     if (!/Transacci[óo]n:\s*Transferencia/i.test(flat) || banreservasDirection(flat) !== 'received') return [];
     const ref = banreservasRef(flat);
+    // v1.1.195: with the last 4 digits of your account, all it says of where the money arrived: its bank isn't named (receiptAccount)
+    const account = (flat.match(/Destino:\s*[^,:]+,[^:]*?-\s*(\d{4})\b/i) || [])[1];
     return [{ amount: amt.amount, currency: amt.currency, merchant: banreservasParties(flat).from.substring(0, 50) || 'Transferencia recibida', own: false,
-      ref: ref ? 'RCPT:' + ref : '', context: 'incoming transfer (the sender\'s receipt)' }];
+      ref: ref ? 'RCPT:' + (account ? account + ':' : '') + ref : '', context: 'incoming transfer (the sender\'s receipt)' }];
   }
   const sender = ((flat.match(/Origen:\s*(.+?)\s+Banco Origen:/i) || [])[1] || '').trim();
   return [{ amount: amt.amount, currency: amt.currency, merchant: (sender || 'Transferencia recibida').substring(0, 50), own: false,

@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.194** (29 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.195** (29 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.194)
+## 2. Estado actual (v1.1.195)
 
-- **1057 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **1068 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -224,6 +224,8 @@ git push
   Banreservas; serviría para los correos que no nombran al titular (sección 9).
 - **El mismo dinero recibido, avisado por dos bancos (v1.1.192):** el recibo del que envía lleva `:RCPT:` en su TxRef, y `findReceiptPair` lo empareja con
   el aviso, el estado o la fila escrita a mano de otro banco. Otro lector de recibos ajenos usa la misma marca (y su banco en `namesTheSender`).
+  Ese recibo no nombra tu banco, solo los últimos 4 de tu cuenta (`BANRESERVAS:RCPT:1111:…`, v1.1.195): la fila queda en BANRESERVAS hasta que lo diga el
+  aviso de tu banco o el Bank que pongas en Transactions, y los siguientes a esa cuenta lo toman (`learnReceiptAccount`). Un recibo nunca entra en `index.incoming`.
 - **Una propiedad o una hoja nueva** va en *Reset System* (`resetSystem`), o en lo que conserva: `tests/v288.test.js` falla si no.
 - **Un texto que viene de fuera** (correo, reporte, lista) pasa por `cellText` antes de ir a una celda: si empieza con "=" o "+", Sheets lo toma por
   una fórmula (v1.1.187). Un texto propio tampoco empieza así.

@@ -174,6 +174,9 @@ el tracker puede **restarla de lo que gastaste** en esa categoría.
   categoría lo hace sola desde entonces.
 - Lo que te transfieres **desde tu propia cuenta** se reconoce y queda en *Exclude*. Las transferencias de BHD «entre mis productos»
   también (v1.1.186).
+- **¿Te enviaron dinero desde Banreservas a tu cuenta de otro banco?** El recibo es del banco de quien envía y no dice cuál es el tuyo (v1.1.195). Si
+  tu banco también avisa, la fila pasa sola a tu banco. Si no, cambia **Bank** en **Transactions** una vez: los siguientes a esa cuenta lo siguen.
+- En **By bank**, lo recibido con categoría se resta del banco donde llegó: un banco sale en negativo si recibió más de lo que gastaste con él.
 - La categoría que escribes en Incoming Transfers (o en Bank Transfers) se aplica **al instante**: el Dashboard cambia
   sin esperar a la siguiente actualización. Recuerda que cada transferencia cuenta en el mes de su fecha: lo que llegó
   en agosto se resta de agosto.

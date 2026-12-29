@@ -385,6 +385,10 @@ summaries; *Exclude* for money that pays nothing back. When the transfer names i
 on that name categorizes it by itself. Transfers from your own account are recognized and excluded,
 BHD's "entre mis productos" too (v1.1.186). Your whole name counts, not only its first two words (v1.1.189).
 
+Money sent to you from Banreservas arrives with the sender's receipt, which doesn't name your bank (v1.1.195). If your bank notifies it
+too, the row moves to your bank by itself. If not, change **Bank** in **Transactions** once: the next ones to that account follow it.
+In **By bank**, money received with a category is taken off the bank where it arrived, so a bank that received more than you spent with it is negative.
+
 Banesco doesn't notify most incoming transfers, but its monthly savings statement (a PDF) lists them. Every credit on it
 is taken, with its description as written ("Ach Ibanking" has no sender; "Lbtr <name>", deposits, interest…):
 categorize each by hand or with a Custom Rule on its description, Exclude what pays nothing back; credits naming the

@@ -752,6 +752,19 @@ function findCardPair(index, key, e) {
  * other names the sender or nobody: the one saved first stays. Each receipt takes one of each kind.
  */
 function isReceiptRef(ref) { return /:RCPT:/.test(String(ref || '')); }
+/**
+ * v1.1.195 (reported: money received in LAFISE was under BANRESERVAS in "By bank"): a receipt's row carries the bank that emailed it,
+ * the sender's, until yours is known. The receipt only has the last 4 digits of your account ("BANRESERVAS:RCPT:1111:…"), so your
+ * bank comes from its own notice of the same money or from the Bank you set in Transactions, and the account's next receipts use it.
+ */
+function receiptAccount(ref) { return (/:RCPT:(\d{4}):/.exec(String(ref || '')) || [])[1] || ''; }
+function receiptBankPending(bank, ref) { return isReceiptRef(ref) && String(bank || '') === String(ref).split(':')[0]; }
+/** Notes the bank of a receipt's account; the latest row wins. */
+function learnReceiptAccount(accounts, ref, bank, day) {
+  const account = receiptAccount(ref), known = accounts[account];
+  if (!account || !bank || bank === 'MANUAL' || receiptBankPending(bank, ref) || (known && known.day > day)) return;
+  accounts[account] = { bank: bank, day: day };
+}
 // what a row received is called when its email doesn't say who sent the money
 const NO_SENDER_RE = /^(?:Incoming transfer|Interbank transfer received|LAFISE deposit|Transferencia recibida|Pago al Instante|Cr[ée]dito recibido|Added by hand)/i;
 /** Whether a row received can be of this sender: it names them (whole, cut, or a part: "Luis"), or names nobody. Pure. */
@@ -764,8 +777,8 @@ function namesTheSender(name, sender) {
   const words = normalizedWords(plain), theirs = normalizedWords(sender);
   return (words.length > 0 && words.every(w => theirs.indexOf(w) !== -1)) || endsWithHolder(plain, sender);
 }
-function receivedEntry(date, currency, amount, name, ref) {
-  return { key: incomingKey('', currency, amount), day: dayNumber(date), name: name, kind: isReceiptRef(ref) ? 'receipt' : isStatementRef(ref) ? 'statement' : 'notice', taken: {} };
+function receivedEntry(date, currency, amount, name, ref, bank) {
+  return { key: incomingKey('', currency, amount), day: dayNumber(date), name: name, ref: ref, bank: String(bank || ''), kind: isReceiptRef(ref) ? 'receipt' : isStatementRef(ref) ? 'statement' : 'notice', taken: {} };
 }
 /** The closest row that is the same money as this one, one of the two a receipt; or null. */
 function findReceiptPair(index, e) {
@@ -785,6 +798,7 @@ function buildExistingIndex(values) {
   const incoming = {};
   const outgoing = {};   // v1.1.80
   const received = {};   // v1.1.192
+  const accounts = {};   // v1.1.195
   const card = {};
   for (let i = 1; i < values.length; i++) {
     const row = values[i];
@@ -795,9 +809,12 @@ function buildExistingIndex(values) {
     if (isSplitPart(id)) continue;   // v1.1.80: a part of a split row is never a notice — the row it splits is
     if (row[TX_COL.TYPE] === 'Incoming' && row[TX_COL.DATE]) {
       const key = incomingKey(row[TX_COL.BANK], row[TX_COL.CURRENCY], row[TX_COL.AMOUNT]);
-      (incoming[key] = incoming[key] || []).push({ day: dayNumber(row[TX_COL.DATE]), statement: isStatementRef(row[TX_COL.TX_REF]), paired: false });
-      const e = receivedEntry(row[TX_COL.DATE], row[TX_COL.CURRENCY], row[TX_COL.AMOUNT], row[TX_COL.MERCHANT], row[TX_COL.TX_REF]);
+      // v1.1.195: a receipt pairs only as one (received): under your own bank it would take one of its rows here and another there
+      if (!isReceiptRef(row[TX_COL.TX_REF])) (incoming[key] = incoming[key] || []).push({ day: dayNumber(row[TX_COL.DATE]), statement: isStatementRef(row[TX_COL.TX_REF]), paired: false });
+      const e = receivedEntry(row[TX_COL.DATE], row[TX_COL.CURRENCY], row[TX_COL.AMOUNT], row[TX_COL.MERCHANT], row[TX_COL.TX_REF], row[TX_COL.BANK]);
+      e.id = String(id || '');
       (received[e.key] = received[e.key] || []).push(e);
+      learnReceiptAccount(accounts, e.ref, e.bank, e.day);
     }
     const type = row[TX_COL.TYPE] || 'Transaction';
     if (row[TX_COL.DATE] && isOutgoingPairRow(type, row[TX_COL.AMOUNT], row[TX_COL.TX_REF])) {   // v1.1.80
@@ -809,7 +826,7 @@ function buildExistingIndex(values) {
       addCardEntry({ card: card }, cardPairKey(row[TX_COL.BANK], type, row[TX_COL.AMOUNT]), entry);
     }
   }
-  const index = { messageIds: messageIds, legacyKeys: legacyKeys, refs: refs, incoming: incoming, outgoing: outgoing, received: received, card: card };
+  const index = { messageIds: messageIds, legacyKeys: legacyKeys, refs: refs, incoming: incoming, outgoing: outgoing, received: received, accounts: accounts, card: card };
   // both copies saved before v1.1.66: paired now, so neither is taken as the copy of a later credit
   Object.keys(incoming).forEach(key => incoming[key].forEach(e => {
     if (!e.statement || e.paired) return;
@@ -827,10 +844,12 @@ function buildExistingIndex(values) {
 
 function selectNewTransactions(transactions, index) {
   const fresh = [];
+  const banks = {};   // v1.1.195: saved receipts whose bank is known now: Id → bank
   let duplicates = 0;
   if (!index.incoming) index.incoming = {};
   if (!index.outgoing) index.outgoing = {};   // v1.1.80
   if (!index.received) index.received = {};   // v1.1.192
+  if (!index.accounts) index.accounts = {};   // v1.1.195
   if (!index.card) index.card = {};
   for (const t of transactions) {
     const id = t.messageId ? String(t.messageId) : '';
@@ -844,7 +863,7 @@ function selectNewTransactions(transactions, index) {
     }
     if (t.type === 'Incoming') {   // v1.1.66: the same transfer received, from its email and from the statement
       const inKey = incomingKey(t.bank, t.currency, t.amount), day = dayNumber(t.date), statement = isStatementRef(ref);
-      const pair = findIncomingPair(index, inKey, day, statement);
+      const pair = isReceiptRef(ref) ? null : findIncomingPair(index, inKey, day, statement);
       if (pair) {
         pair.paired = true;
         duplicates++;
@@ -852,16 +871,21 @@ function selectNewTransactions(transactions, index) {
           Math.abs(Number(t.amount)).toFixed(2) + ' received ' + normalizeDateForCompare(t.date) + ' — not saved twice');
         continue;
       }
-      const e = receivedEntry(t.date, t.currency, t.amount, t.merchant, ref), twin = findReceiptPair(index, e);   // v1.1.192
+      const e = receivedEntry(t.date, t.currency, t.amount, t.merchant, ref, t.bank), twin = findReceiptPair(index, e);   // v1.1.192
       if (twin) {
         twin.taken[e.kind] = true;
+        if (receiptBankPending(twin.bank, twin.ref) && e.bank && e.bank !== 'MANUAL') {   // v1.1.195: the money is in the bank that notifies it
+          if (twin.row) twin.row.bank = e.bank; else if (twin.id) banks[twin.id] = e.bank;
+          learnReceiptAccount(index.accounts, twin.ref, e.bank, twin.day);
+        }
         duplicates++;
         Logger.log('Already saved from ' + (e.kind === 'receipt' ? 'another notice of it' : 'the sender\'s receipt') + ': ' + t.bank + ' ' + (t.currency || 'DOP') + ' ' +
           Math.abs(Number(t.amount)).toFixed(2) + ' received ' + normalizeDateForCompare(t.date) + ' — not saved twice');
         continue;
       }
+      e.row = t;
       (index.received[e.key] = index.received[e.key] || []).push(e);
-      (index.incoming[inKey] = index.incoming[inKey] || []).push({ day: day, statement: statement, paired: false });
+      if (e.kind !== 'receipt') (index.incoming[inKey] = index.incoming[inKey] || []).push({ day: day, statement: statement, paired: false });
     }
     if (isOutgoingPairRow(t.type, t.amount, ref)) {   // v1.1.80: a statement debit and its notice (email, typed row)
       const oKey = incomingKey(t.bank, t.currency, t.amount), day = dayNumber(t.date), statement = isStatementOutRef(ref);
@@ -893,7 +917,14 @@ function selectNewTransactions(transactions, index) {
     if (ref) index.refs.add(ref);
     fresh.push(t);
   }
-  return { fresh: fresh, duplicates: duplicates };
+  fresh.forEach(t => {   // v1.1.195: at the end, when the whole run has said what it knows of each account
+    if (!receiptBankPending(t.bank, t.txRef)) return;
+    const account = receiptAccount(t.txRef), known = index.accounts[account];
+    if (known) t.bank = known.bank;
+    else Logger.log('Received through a ' + t.bank + ' receipt, which doesn\'t name your bank' + (account ? ' (account ending in ' + account + ')' : '') +
+      ': if it isn\'t ' + t.bank + ', change its Bank in Transactions' + (account ? '; the next ones to that account will follow' : ''));
+  });
+  return { fresh: fresh, duplicates: duplicates, banks: banks };
 }
 
 function transactionToRow(t) {
@@ -1017,6 +1048,19 @@ function syncCategoryEditsFrom(sheetName, rowType, txValues) {
   return changed;
 }
 
+/** v1.1.195: the bank of saved receipts (Id → bank), known now that yours notified the same money; the parts of a split row, too. */
+function setReceiptBanks(sheet, values, banks) {
+  if (!Object.keys(banks).length) return;
+  try {
+    for (let i = 1; i < values.length; i++) {
+      const id = String(values[i][TX_COL.MESSAGE_ID] || ''), bank = banks[isSplitPart(id) ? splitParentId(id) : id];
+      if (!bank) continue;
+      sheet.getRange(i + 1, TX_COL.BANK + 1).setValue(bank);
+      Logger.log('Bank of a transfer received ' + normalizeDateForCompare(values[i][TX_COL.DATE]) + ': ' + bank + ', which notified it, instead of ' + values[i][TX_COL.BANK]);
+    }
+  } catch (error) { Logger.log('⚠️ The bank of a transfer received could not be changed: ' + error); }
+}
+
 function saveTransactions(transactions) {
   const results = { success: 0, failed: 0, duplicates: 0, reversalsUnmatched: 0, rows: [] };   // v1.1.167: rows, the ones saved
   if (!transactions || transactions.length === 0) return results;
@@ -1026,6 +1070,7 @@ function saveTransactions(transactions) {
   const existing = sheet.getDataRange().getValues();
   const selection = selectNewTransactions(transactions, buildExistingIndex(existing));
   results.duplicates = selection.duplicates;
+  setReceiptBanks(sheet, existing, selection.banks);
   if (selection.fresh.length === 0) return results;
   results.reversalsUnmatched = resolveReversals(selection.fresh, existing);
 

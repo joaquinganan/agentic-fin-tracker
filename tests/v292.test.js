@@ -89,7 +89,7 @@ test('your bank notifies the same money: saved once, whichever comes first, in o
   assert.equal(run(book(ME), [receiptOn('r', 10), noticeOn('n', 11)]).length, 1);
   const receiptFirst = book(ME);
   assert.deepEqual(run(receiptFirst, [receiptOn('r', 10)]), [FROM_RECEIPT]);
-  assert.deepEqual(run(receiptFirst, [noticeOn('n', 11)]), [FROM_RECEIPT]);
+  assert.deepEqual(run(receiptFirst, [noticeOn('n', 11)]), [FROM_LAFISE], 'v1.1.195: the same row, under the bank where the money arrived (it stayed under the sender\'s)');
   const noticeFirst = book(ME);
   assert.deepEqual(run(noticeFirst, [noticeOn('n', 10)]), [FROM_LAFISE]);
   assert.deepEqual(run(noticeFirst, [receiptOn('r', 11)]), [FROM_LAFISE]);
