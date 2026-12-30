@@ -2,6 +2,12 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.198 (Dec 30, 2026) — three more shops categorized
+- **Portatil Shop** (computers) and **Vals Paper** (gift wrap) → *Shopping & home*, and dessert shops with **SWEETSHOP** or **SWEET SHOP** in
+  their name → *Restaurants & cafés*, like `DESSERT`. They were Unclassified. Never a bare `SWEET`, `PAPER` or `PORTATIL`: too many other names have them.
+  Rows already saved change with 🔁 Recategorize Saved Transactions or the next daily update.
+- Tests: `tests/v298.test.js`.
+
 ### v1.1.197 (Dec 30, 2026) — a run waits longer for the live prices
 - **Seen in a real sheet's Executions:** nine of ten turns of the live prices (v1.1.196) took 4 to 8 seconds, and one 26.6. A run that finds a turn
   halfway waited for it at most 30 seconds: with a slower one, the 6 AM run would have been skipped, and with it that day's snapshot in

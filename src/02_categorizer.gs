@@ -83,7 +83,7 @@ const DEFAULT_CATEGORIES = {
                'MC DONALD', "WENDY'S", 'IN&OUT', 'TST', 'COFFEE', 'CAFFE', 'PIZZER', 'PARRILLA', 'CARNES PARR',
                'EMPANADA', 'AREPA', 'PASTELITO', 'DESSERT', 'WAFFLE', 'HAAGEN', 'BASKIN', 'PRALINE', 'GRANIER',
                'CACHAREPA', 'COLAITO', 'GOYURT', 'TRUFA', 'CALCALI', 'BARRA PAYAN', 'DEQUESON', 'PANCHOCHA',
-               'TODO FRESA', 'SABOR LLANERO', 'GO FRESH'],
+               'TODO FRESA', 'SABOR LLANERO', 'GO FRESH', 'SWEETSHOP', 'SWEET SHOP'],   // v1.1.198: dessert shops
     icon: '🍽️', color: ['#FFE4E6', '#BE123C']
   },
   'Delivery': {
@@ -172,7 +172,8 @@ const DEFAULT_CATEGORIES = {
                'ALISS', 'METRO PZA', 'METRO PLZA', 'METRO PLAZA', 'IKEA', 'H&M', 'HYM', 'SHEIN', 'TEMU', 'ALIEXPRESS', 'EBAY',
                'FERRETERIA', 'CORRIPIO', 'LAVANDERIA', 'DEPORTES',
                'MINISO', 'DOLLARCITY', 'BERSHKA', 'NAPPA', 'CECOMSA', 'DOWNTOWN CENTER', 'INSTRUMENTOS', 'AMOROSSA',
-               'PRINTERIA', 'PARTY FIESTA'],
+               'PRINTERIA', 'PARTY FIESTA',
+               'PORTATIL SHOP', 'PORTATILSHOP', 'VALS PAPER'],   // v1.1.198: a computer store; gift wrap
     icon: '🛍️', color: ['#FDF2F8', '#9D174D']
   },
   'Couriers & shipping': {

@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.197 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.198 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.197"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.198"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -1975,7 +1975,7 @@ const DEFAULT_CATEGORIES = {
                'MC DONALD', "WENDY'S", 'IN&OUT', 'TST', 'COFFEE', 'CAFFE', 'PIZZER', 'PARRILLA', 'CARNES PARR',
                'EMPANADA', 'AREPA', 'PASTELITO', 'DESSERT', 'WAFFLE', 'HAAGEN', 'BASKIN', 'PRALINE', 'GRANIER',
                'CACHAREPA', 'COLAITO', 'GOYURT', 'TRUFA', 'CALCALI', 'BARRA PAYAN', 'DEQUESON', 'PANCHOCHA',
-               'TODO FRESA', 'SABOR LLANERO', 'GO FRESH'],
+               'TODO FRESA', 'SABOR LLANERO', 'GO FRESH', 'SWEETSHOP', 'SWEET SHOP'],   // v1.1.198: dessert shops
     icon: '🍽️', color: ['#FFE4E6', '#BE123C']
   },
   'Delivery': {
@@ -2064,7 +2064,8 @@ const DEFAULT_CATEGORIES = {
                'ALISS', 'METRO PZA', 'METRO PLZA', 'METRO PLAZA', 'IKEA', 'H&M', 'HYM', 'SHEIN', 'TEMU', 'ALIEXPRESS', 'EBAY',
                'FERRETERIA', 'CORRIPIO', 'LAVANDERIA', 'DEPORTES',
                'MINISO', 'DOLLARCITY', 'BERSHKA', 'NAPPA', 'CECOMSA', 'DOWNTOWN CENTER', 'INSTRUMENTOS', 'AMOROSSA',
-               'PRINTERIA', 'PARTY FIESTA'],
+               'PRINTERIA', 'PARTY FIESTA',
+               'PORTATIL SHOP', 'PORTATILSHOP', 'VALS PAPER'],   // v1.1.198: a computer store; gift wrap
     icon: '🛍️', color: ['#FDF2F8', '#9D174D']
   },
   'Couriers & shipping': {
