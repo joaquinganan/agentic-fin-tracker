@@ -334,13 +334,15 @@ it. A protection you set yourself on one of those sheets is never touched.
 
 ## Categories you set by hand
 
-You can set or change a category directly in **Transactions** or **Bank Transfers**: the tracker keeps it — recategorizing
-and the daily run no longer overwrite it. To go back to the automatic category, clear the cell.
+You can set or change a category directly in **Transactions**, **Bank Transfers** or **Incoming Transfers**: the tracker keeps it — recategorizing
+and the daily run no longer overwrite it. To go back to the automatic category, clear the cell. For a transfer, either sheet will do: the last
+change wins (v1.1.200).
 
 **It also learns from it (v1.1.199).** Set the category of an *Unclassified* purchase in Transactions once, and the store's other *Unclassified* purchases,
 saved and new, take it from the next run. Change it where you set it and they follow; clear it and they go back. It doesn't apply to stores the
 tracker already knows, to a store you gave two categories (it doesn't guess), to *Exclude*, to transfers, or to a name the bank cut too short to tell
-("INVERSIONES"). For those, and for a name that changes at each purchase, add a Custom Rule. (Edits in the Raw_ sheets aren't kept: those are copies.)
+("INVERSIONES") or that only says the payment company ("PAYPAL"). For those, add a Custom Rule.
+**📘 Start here** lists the stores learned, with the day of the purchase where you set the category (v1.1.200). (Edits in the Raw_ sheets aren't kept: those are copies.)
 
 ## Deposits and the return
 
@@ -372,10 +374,13 @@ gain and return (the cards above count the running year only). A past year with 
 **The record of each year** (v1.1.193): two sheets keep each year's results as plain figures, from 2026 on.
 - **Investment Years** — a TOTAL and a row per account, in its own currency and in US$, with the dates and where each value came from (the year's status and
   rates, in the TOTAL row). Each account has its color, the same in both sheets; in grey, what an account in US$ says twice.
+  Your **savings accounts** (v1.1.200) go under the TOTAL and in none of its figures, with *savings* as their Status: their result is the interest, less what
+  was withheld. *INVESTED + SAVINGS* is what everything adds up to. The first year starts at the first balance the tracker has. A balance you type by hand has no interest to tell.
+  They don't hold the year back: if one's December statement comes later, only its row and the sum are completed, until March 31.
 - **Year-end Positions** — what the money was in at the close (stocks, ETFs, crypto, cash, funds and pension) and what each did in the year, those
   sold in full too. Brokers first, then funds and pension; in each account, its cash, stocks and ETFs, and crypto. It adds up to the *End US$* of Investment Years.
-- A year appears on December 25 as *preliminary* and is worked out again at every update. It turns *final* from January 8 on, once each fund and
-  pension has its December statement and the rates are known (after March 31, with what there is). A final year does not change again.
+- A year appears on December 25 as *preliminary* and is worked out again at every update. It turns *final* from January 8 on, once each fund
+  and pension has its December statement and the rates are known (after March 31, with what there is). A final year does not change again.
 - **You type the US$ rate of January 1, 2026**, once: the yellow *Rate start* of its TOTAL row. The next ones are filled in.
 - An empty *Year gain*: you held that stock since before 2026 and the tracker doesn't know what it was worth that January 1. From 2027 on it does.
 - While *preliminary* it may differ a little from *By year*: it takes the price of the day's first run (the close before), and Holdings is live. On
@@ -440,13 +445,14 @@ downloads a shared, reviewed list from the repository and uses only those your c
 the Super Cashback, for example). Popular's and BHD's are typed by hand. They go **by month** (v1.1.106): the monthly
 email of the 1st lists the month that starts, the daily email says once when a bank publishes next month, and the
 **Cards** tab shows them to the end of the month, or of the next one once published. A courier counts for BDI's Wednesdays by
-its category, *Couriers & shipping*, whatever its name (v1.1.190).
+its category, *Couriers & shipping*, whatever its name (v1.1.190). If from the 6th on the list still has nothing in force for one of your banks, the daily
+email says so (v1.1.200).
 
 **Your cards in the summaries** (v1.1.104): the daily email lists **card payments** due within 3 days (the amount from
 BDI's, BANESCO's and BHD's statements; for others, the day in the Setup Wizard), how far each category is from its
 **minimum** of the calendar month (v1.1.128) (LAFISE pays nothing below it) or which **cap** is reached, the **card tips** — a purchase another of your cards pays more for, by its program (v1.1.129) — and on Mondays the week's promotions. When a statement brings cashback, the next daily email says so in **Cashback credited** (v1.1.149); the "Cashback (est.)" tile is an estimate from your purchases, not what the bank paid: each card's minimum counts only what was paid with it (v1.1.186). The monthly
 email works out the **cashback left on the table** purchase by purchase and lists **recurring charges**, new ones and
-price rises marked.
+price rises marked. A subscription is recognized however the bank writes its name that month (v1.1.200).
 
 Locked statements — BDI (card and accounts) and POPULAR (account), v1.1.97, and BHD (card), v1.1.150: these PDFs open with your cédula. Type it once in **📊
 Tracker › Setup Wizard › 🔐 PDF Statements**. It is kept in private properties only your Google account can read, never in

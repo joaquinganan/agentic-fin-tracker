@@ -3,10 +3,11 @@
  *
  * "By year", in Holdings, works every year out again at each update, so one that had ended could still change: with today's US$ rate,
  * with a new Snapshot, with a row corrected. Two sheets keep it as plain figures:
- *  - Investment Years: a TOTAL and a row per account, in the account's currency and in US$ at the rate of each end of the year.
+ *  - Investment Years: a TOTAL and a row per account, in the account's currency and in US$ at the rate of each end of the year. Under them, and
+ *    in none of their figures, the savings accounts and what everything adds up to (v1.1.200).
  *  - Year-end Positions: a row per position (sold ones, cash, funds and pension too): how it ended the year and what it did in it.
  * A year is written from December 25 on as *preliminary* and worked out again at every update. It is *final* from January 8 (movements of
- * the last days arrive late), once every balance has its December statement and both rates are known, or after March 31 with what there
+ * the last days arrive late), once every balance, savings too, has its December statement and both rates are known, or after March 31 with what there
  * is. A final year is never touched again, unless you set the Status of its TOTAL row back to preliminary.
  */
 const YEARS_SHEET = 'Investment Years', YEAR_POSITIONS_SHEET = 'Year-end Positions';
@@ -19,6 +20,9 @@ const YEAR_POSITIONS_HEADERS = ['Year', 'Account', 'Kind', 'Ticker', 'Quantity',
 const YP = { year: 0, account: 1, kind: 2, ticker: 3, qty: 4, average: 5, cost: 6, price: 7, value: 8, weight: 9, unrealized: 10, unrealizedPct: 11,
   bought: 12, sold: 13, dividends: 14, realized: 15, gain: 16, notes: 17 };
 const YEAR_FINAL = 'final', YEAR_PRELIMINARY = 'preliminary';
+// v1.1.200 (asked): the savings accounts, under the TOTAL and in none of its figures: money that comes and goes would make up a return. This
+// Status is what tells them apart when the sheet is read back
+const YEAR_SAVINGS = 'savings', YEAR_WITH_SAVINGS = 'INVESTED + SAVINGS';
 const FIRST_YEAR_KEPT = 2026;   // Portfolio History, where the positions come from, exists since September 2026 (v1.1.32)
 const YEAR_CLOSE_FROM = '-01-08', YEAR_CLOSE_LATEST = '-03-31';
 
@@ -33,8 +37,99 @@ const round2 = v => (typeof v === 'number' && isFinite(v) ? +v.toFixed(2) : '');
 const round6 = v => (typeof v === 'number' && isFinite(v) ? +v.toFixed(6) : '');
 
 /**
+ * v1.1.200: the interest the savings statements left in Transactions → [{ account, day, amount }], what was withheld from it negative. The
+ * account is the one its balance goes to (rememberSavingsBalance): "BDI Savings USD". Pure.
+ */
+const SAVINGS_INTEREST_RE = /^(?:CAPITALIZACI[OÓ]N DE )?INTERES(?:ES)?$/i, SAVINGS_WITHHELD_RE = /^RETENCI[OÓ]N DE INTERES(?:ES)?$/i;
+function savingsInterest(values) {
+  const out = [];
+  values.forEach(r => {
+    const name = String(r[TX_COL.MERCHANT]).trim(), held = r[TX_COL.TYPE] === 'Transfer' && SAVINGS_WITHHELD_RE.test(name);
+    if (!held && !(r[TX_COL.TYPE] === 'Incoming' && SAVINGS_INTEREST_RE.test(name))) return;
+    if (!r[TX_COL.DATE] || isSplitPart(r[TX_COL.MESSAGE_ID])) return;
+    out.push({ account: accountKey(savingsAccountName(r[TX_COL.BANK], r[TX_COL.CURRENCY])), day: normalizeDateForCompare(r[TX_COL.DATE]),
+      amount: Math.abs(invNumber(r[TX_COL.AMOUNT])) * (held ? -1 : 1) });
+  });
+  return out;
+}
+
+/**
+ * v1.1.200: what each savings account did in the year, by its balances in the ledger: [{ account, cur, start, end, atTurn, settled, interest,
+ * deposits, startUsd, endUsd, interestUsd, note }]. It starts at its balance near January 1 or, the first year, at the first one known.
+ * Its result is the interest (`interest`: savingsInterest's); the rest of what it moved, its deposits. Without a statement to say it, neither. Pure.
+ */
+function yearSavings(year, ledgerValues, interest, savings, rates) {
+  const next = year + 1, money = (v, cur) => (cur === 'DOP' ? 'RD$' : 'US$') + v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (savings || []).map(account => {
+    const balances = ledgerValues.slice(1).filter(r => r[LG.DATE] && r[LG.TYPE] === 'Valuation' && accountKey(r[LG.ACCOUNT]) === accountKey(account))
+      .map(r => ({ day: normalizeDateForCompare(r[LG.DATE]), value: invNumber(r[LG.AMOUNT]) || invNumber(r[LG.QTY]) * invNumber(r[LG.PRICE]), cur: isPesos(r) ? 'DOP' : 'USD',
+        read: /^savings:/.test(String(r[LG.ID])) })).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+    // as a fund's: the last one before the turn, if it is not too old
+    const near = y => { const last = balances.filter(b => b.day <= y + YEAR_TURN_TO).pop(); return last && daysBetween(last.day, y + '-01-01') <= YEAR_TURN_BALANCE_DAYS ? last : null; };
+    const turn = near(year), end = near(next), start = turn || balances.filter(b => b.day > year + YEAR_TURN_TO && b.day <= next + YEAR_TURN_TO)[0];
+    if (!start) return null;
+    const cur = start.cur, usd = (v, rate) => (cur === 'DOP' ? v / rate : v), inSpan = x => x.day > start.day && x.day <= (end || start).day;
+    const mine = interest.filter(x => x.account === accountKey(account) && inSpan(x)), sum = (list, f) => list.reduce((t, x) => t + f(x), 0);
+    const known = !!end && (end === start || mine.length > 0 || balances.some(b => b.read && inSpan(b)));
+    const net = sum(mine, x => x.amount), held = -sum(mine.filter(x => x.amount < 0), x => x.amount);
+    const settled = !!end && end.day >= year + YEAR_TURN_FROM;
+    const note = [!end ? 'No balance near the end of ' + year : settled ? '' : "Without December's balance",   // the days are in From and To
+      !end ? '' : !known ? 'Its interest is not known: what it moved is not told apart' : mine.length ? 'Interest ' + money(net + held, cur) + (held ? ', less ' + money(held, cur) + ' withheld' : '') : ''].filter(Boolean).join('. ');
+    return { account: account, cur: cur, start: start, end: end, atTurn: !!turn, settled: settled, note: note,
+      interest: known ? net : null, deposits: known ? end.value - start.value - net : null, interestUsd: known ? sum(mine, x => usd(x.amount, rates.on(x.day))) : null,
+      startUsd: usd(start.value, turn ? rates.start : rates.on(start.day)), endUsd: end ? usd(end.value, rates.end) : null };
+  }).filter(Boolean);
+}
+
+/** A row of Investment Years: `own` in the account's currency, `usd` in US$. Pure. */
+function yearRow(year, name, own, usd, o) {
+  const r = YEARS_HEADERS.map(() => ''), known = usd.endValue !== null;
+  r[YC.year] = year; r[YC.account] = name; r[YC.cur] = o.cur;
+  r[YC.start] = round2(own.startValue); r[YC.deposits] = round2(own.netDeposits); r[YC.dividends] = round2(own.dividends);
+  r[YC.realized] = own.sales ? round2(own.realized) : ''; r[YC.fees] = round2(own.fees); r[YC.end] = round2(own.endValue);
+  r[YC.gain] = round2(own.gain); r[YC.back] = round6(own.periodReturn);
+  r[YC.startUsd] = round2(usd.startValue); r[YC.endUsd] = round2(usd.endValue); r[YC.gainUsd] = round2(usd.gain); r[YC.backUsd] = round6(usd.periodReturn);
+  // v1.1.194: in the TOTAL row alone, the one they are read from; on every row they said the same
+  if (o.status) { r[YC.status] = o.status; r[YC.rateStart] = o.rateStart || ''; r[YC.rateEnd] = o.rateEnd || ''; }
+  r[YC.from] = known && o.from ? noonOf(o.from) : ''; r[YC.to] = known && o.to ? noonOf(o.to) : ''; r[YC.notes] = o.notes;
+  return r;
+}
+/**
+ * v1.1.200: the savings accounts' rows (yearSavings') and, last, what everything adds up to; `invested`: the TOTAL's { startValue, endValue }.
+ * An account's Gain is its interest, the one figure that isn't money put in or taken out; no return. Pure.
+ */
+function yearSavingsRows(year, saved, invested) {
+  if (!saved.length) return [];
+  const rows = saved.map(s => {
+    const own = { startValue: s.start.value, endValue: s.end ? s.end.value : null, netDeposits: s.deposits, dividends: s.interest, gain: s.interest };
+    const r = yearRow(year, s.account, own, { startValue: s.startUsd, endValue: s.endUsd, gain: s.interestUsd }, { cur: s.cur, from: s.start.day, to: s.end && s.end.day, notes: s.note });
+    r[YC.status] = YEAR_SAVINGS;
+    return r;
+  });
+  const newer = saved.filter(s => !s.atTurn).map(s => s.account), add = k => saved.reduce((t, s) => t + s[k], 0), whole = invested.endValue !== null && saved.every(s => s.end);
+  const both = { startValue: newer.length || invested.startValue === null ? null : invested.startValue + add('startUsd'), endValue: whole ? invested.endValue + add('endUsd') : null };
+  return rows.concat([yearRow(year, YEAR_WITH_SAVINGS, both, both, { cur: 'USD', notes: [newer.length ? 'No Start: ' + newer.join(', ') + ' had no balance near ' + year + '-01-01' : '',
+    whole ? '' : 'No End: a value is missing above'].filter(Boolean).join('. ') })]);
+}
+/**
+ * v1.1.200: a year already final whose savings accounts lacked their December balance, or its interest: the year's rows with theirs as they are
+ * now, at the rates the year closed with, or null when there is nothing to complete. The TOTAL and the investments stay as they are in the
+ * sheet, and so does everything when one of those accounts is no longer in the ledger. `rows`: the sheet's; `record`: readYearRecords'. Pure.
+ */
+function completedYear(year, rows, record, ledgerValues, opts) {
+  const mine = rows.filter(isSavingsRow), key = r => accountKey(r[YC.account]);
+  const done = new Set(mine.filter(r => r[YC.to] && normalizeDateForCompare(r[YC.to]) >= year + YEAR_TURN_FROM && typeof r[YC.gain] === 'number').map(key));
+  if ((opts.savings || []).every(a => done.has(accountKey(a)))) return null;
+  const end = record.rateEnd || opts.usdRate, rates = {};
+  rates[year] = record.rateStart || end; rates[year + 1] = end;
+  const saved = yearSavings(year, ledgerValues, opts.readInterest ? opts.readInterest() : [], opts.savings, yearRates(year, rates, opts.usdRate, opts.today));
+  const still = new Set(saved.map(s => accountKey(s.account)));
+  return mine.every(r => still.has(key(r))) ? rows.filter(r => !isSavingsRow(r) && !isWithSavingsRow(r)).concat(yearSavingsRows(year, saved, yearFromRecord(year, record))) : null;
+}
+
+/**
  * A year's rows for both sheets, { status, years, positions, endValue }, or null when no account was tracked in it. Pure.
- * opts: today, usdRate, savings (names), kinds { accountKey: Kind }, rateStart and rateEnd (0: not known; then the other one, or today's).
+ * opts: today, usdRate, savings (names), interest (savingsInterest's), kinds { accountKey: Kind }, rateStart and rateEnd (0: not known; then the other one, or today's).
  */
 function yearRecord(year, ledgerValues, historyValues, opts) {
   const next = year + 1, today = opts.today > year + '-12-31' ? opts.today : next + '-01-01';   // still December: as if it had ended
@@ -52,26 +147,15 @@ function yearRecord(year, ledgerValues, historyValues, opts) {
     const own = pesos ? work([ledgerValues[0]].concat(rows), { usdRate: 1 }).accounts[0] || a : a;
     return Object.assign({}, a, { own: own, pesos: pesos, settled: !!a.asOf && (!a.balance || a.asOf >= year + YEAR_TURN_FROM) });
   }).sort((a, b) => yearAccountRank(a, opts.kinds) - yearAccountRank(b, opts.kinds));
-  const waiting = accounts.filter(a => !a.settled && (a.asOf || y.missing.indexOf(a.account) !== -1)).map(a => a.account);
-  const noRates = dated.some(r => isPesos(r) && !savings.has(accountKey(nameOf(r)))) ? [!opts.rateStart && 'start', !opts.rateEnd && 'end'].filter(Boolean) : [];
+  const byDay = yearRates(year, rates, opts.usdRate, today), saved = yearSavings(year, ledgerValues, opts.interest || [], opts.savings, byDay);   // v1.1.200
+  const waiting = accounts.filter(a => !a.settled && (a.asOf || y.missing.indexOf(a.account) !== -1)).map(a => a.account);   // v1.1.200: not the savings, which are in none of its figures
+  const noRates = saved.some(s => s.cur === 'DOP') || dated.some(r => isPesos(r) && !savings.has(accountKey(nameOf(r)))) ? [!opts.rateStart && 'start', !opts.rateEnd && 'end'].filter(Boolean) : [];
   const settledTime = opts.today >= next + YEAR_CLOSE_FROM, late = opts.today > next + YEAR_CLOSE_LATEST;
   const status = late || (settledTime && !waiting.length && !noRates.length) ? YEAR_FINAL : YEAR_PRELIMINARY;
 
-  const line = (name, own, usd, o) => {
-    const r = YEARS_HEADERS.map(() => ''), known = usd.endValue !== null;
-    r[YC.year] = year; r[YC.account] = name; r[YC.cur] = o.cur;
-    r[YC.start] = round2(own.startValue); r[YC.deposits] = round2(own.netDeposits); r[YC.dividends] = round2(own.dividends);
-    r[YC.realized] = own.sales ? round2(own.realized) : ''; r[YC.fees] = round2(own.fees); r[YC.end] = round2(own.endValue);
-    r[YC.gain] = round2(own.gain); r[YC.back] = round6(own.periodReturn);
-    r[YC.startUsd] = round2(usd.startValue); r[YC.endUsd] = round2(usd.endValue); r[YC.gainUsd] = round2(usd.gain); r[YC.backUsd] = round6(usd.periodReturn);
-    // v1.1.194: in the TOTAL row alone, the one they are read from; on every row they said the same
-    if (o.status) { r[YC.status] = o.status; r[YC.rateStart] = opts.rateStart || ''; r[YC.rateEnd] = opts.rateEnd || ''; }
-    r[YC.from] = known ? noonOf(o.from) : ''; r[YC.to] = known ? noonOf(o.to) : ''; r[YC.notes] = o.notes;
-    return r;
-  };
   const middle = (start + end) / 2, sum = k => accounts.reduce((t, a) => t + (Number(a.own[k]) || 0) / (a.pesos ? middle : 1), 0);
   const sales = n => (n ? '. ' + n + (n === 1 ? ' sale' : ' sales') + ' with no known cost, not counted' : '');
-  const positions = yearPositions(year, accounts, ledgerValues, historyValues, Object.assign({ rates: yearRates(year, rates, opts.usdRate, today) }, opts));
+  const positions = yearPositions(year, accounts, ledgerValues, historyValues, Object.assign({ rates: byDay }, opts));
   const accountNote = a => (!a.asOf ? (y.missing.indexOf(a.account) !== -1 ? 'No value near the start or the end of ' + year + ': add one with ➕ Add Balance or Deposit' : 'Not tracked yet that year')
     : a.balance ? 'Balance of ' + a.asOf + (a.settled ? '' : ". December's is not in yet")
     : positions.fromHistory[a.account] ? 'Portfolio History, ' + a.asOf : 'The value typed for ' + a.asOf) + sales(a.salesNoCost);
@@ -82,8 +166,8 @@ function yearRecord(year, ledgerValues, historyValues, opts) {
   const total = Object.assign({}, y, { dividends: sum('dividends'), fees: sum('fees'), realized: sum('realized') });
   return {
     status: status, endValue: y.endValue, positions: positions.rows,
-    years: [line(HISTORY_TOTAL, total, total, { status: status, cur: 'USD', from: y.from, to: y.to, notes: totalNote.join('. ') })]
-      .concat(accounts.map(a => line(a.account, a.own, a, { cur: a.pesos ? 'DOP' : 'USD', from: a.from, to: a.asOf, notes: accountNote(a) })))
+    years: [yearRow(year, HISTORY_TOTAL, total, total, { status: status, rateStart: opts.rateStart, rateEnd: opts.rateEnd, cur: 'USD', from: y.from, to: y.to, notes: totalNote.join('. ') })]
+      .concat(accounts.map(a => yearRow(year, a.account, a.own, a, { cur: a.pesos ? 'DOP' : 'USD', from: a.from, to: a.asOf, notes: accountNote(a) })), yearSavingsRows(year, saved, y))
   };
 }
 
@@ -174,12 +258,13 @@ function yearPositions(year, accounts, ledgerValues, historyValues, opts) {
   return { rows: [totalRow].concat(out.map(line)), fromHistory: fromHistory };
 }
 
+const isSavingsRow = r => String(r[YC.status]).trim().toLowerCase() === YEAR_SAVINGS, isWithSavingsRow = r => String(r[YC.account]).trim().toUpperCase() === YEAR_WITH_SAVINGS;
 /** Investment Years as kept: { year: { status, rateStart, rateEnd, total, accounts } } — only the years with a TOTAL row. Pure. */
 function readYearRecords(values) {
   const out = {};
   values.slice(1).forEach(r => {
     const year = Number(r[YC.year]), name = String(r[YC.account]).trim();
-    if (!(year > 1900) || !name) return;
+    if (!(year > 1900) || !name || isSavingsRow(r) || isWithSavingsRow(r)) return;   // v1.1.200: never one of the investments
     const y = out[year] = out[year] || { total: null, accounts: [] };
     if (name.toUpperCase() === HISTORY_TOTAL) y.total = r; else y.accounts.push(r);
   });
@@ -243,27 +328,38 @@ function writeYearRows(name, headers, year, rows) {
 function keepInvestmentYears(ledgerValues, historyValues, opts) {
   const today = opts.today, thisYear = Number(today.slice(0, 4)), warnings = [];
   const records = readYearRecords(readYearSheet(YEARS_SHEET, YEARS_HEADERS.length));
+  // v1.1.200: Transactions, read once and only for a year with something still open, when there are savings accounts
+  let interest = null;
+  const readInterest = () => (interest = interest || ((opts.savings || []).length && opts.readInterest ? opts.readInterest() : []));
   const text = rows => JSON.stringify(rows.map(r => r.map(v => (v instanceof Date ? normalizeDateForCompare(v) : typeof v === 'number' ? +v.toPrecision(10) : String(v)))));
+  const keep = (name, headers, year, list, what) => {
+    const rows = list.map(r => r.map(cellText));   // an account or a ticker may come from a broker's report
+    if (text(readYearSheet(name, headers.length).filter(r => Number(r[0]) === year)) === text(rows)) return;
+    writeYearRows(name, headers, year, rows);
+    Logger.log('🗓️ ' + name + ': ' + year + ' written, ' + what);
+  };
   for (let year = FIRST_YEAR_KEPT; year <= thisYear; year++) {
     const was = records[year], before = records[year - 1], next = year + 1;
-    if ((was && was.status === YEAR_FINAL) || today < year + YEAR_TURN_FROM) continue;
+    const closed = was && was.status === YEAR_FINAL;
+    if ((closed && today > next + YEAR_CLOSE_LATEST) || today < year + YEAR_TURN_FROM) continue;
     if (!(opts.usdRate > 0)) { Logger.log('Investment Years: ' + year + ' waits, there is no US$ rate'); continue; }
+    if (closed) {   // v1.1.200: until March 31 its savings rows are still completed, and nothing else of it
+      const rows = readYearSheet(YEARS_SHEET, YEARS_HEADERS.length).filter(r => Number(r[0]) === year), full = completedYear(year, rows, was, ledgerValues, Object.assign({}, opts, { readInterest: readInterest }));
+      if (full) keep(YEARS_SHEET, YEARS_HEADERS, year, full, 'its savings');
+      continue;
+    }
     // the rate the year starts with is the one the year before ended with, or the one you type; the last one, January 1's
     const rateStart = (was && was.rateStart) || (before && before.rateEnd) || 0;
     const rateEnd = today <= next + '-01-01' ? opts.usdRate : (was && was.rateEnd) || (today <= next + YEAR_TURN_TO ? opts.usdRate : 0);
-    const record = yearRecord(year, ledgerValues, historyValues, Object.assign({}, opts, { rateStart: rateStart, rateEnd: rateEnd }));
+    const record = yearRecord(year, ledgerValues, historyValues, Object.assign({}, opts, { interest: readInterest(), rateStart: rateStart, rateEnd: rateEnd }));
     if (!record) continue;
     const added = record.positions.length ? record.positions[0][YP.value] : 0;
     if (record.endValue !== null && Math.abs(added - record.endValue) > 1) {
       warnings.push('Year-end Positions ' + year + ': its positions add up to US$' + added.toFixed(2) + ' and Investment Years says US$' + record.endValue.toFixed(2));
     }
     // the positions first: the Status that says the year is done goes in last, so a run cut in between does it again
-    [[YEAR_POSITIONS_SHEET, YEAR_POSITIONS_HEADERS, record.positions], [YEARS_SHEET, YEARS_HEADERS, record.years]].forEach(([name, headers, list]) => {
-      const rows = list.map(r => r.map(cellText));   // an account or a ticker may come from a broker's report
-      if (text(readYearSheet(name, headers.length).filter(r => Number(r[0]) === year)) === text(rows)) return;
-      writeYearRows(name, headers, year, rows);
-      Logger.log('🗓️ ' + name + ': ' + year + ' written, ' + record.status);
-    });
+    keep(YEAR_POSITIONS_SHEET, YEAR_POSITIONS_HEADERS, year, record.positions, record.status);
+    keep(YEARS_SHEET, YEARS_HEADERS, year, record.years, record.status);
     records[year] = readYearRecords([[]].concat(record.years))[year];
   }
   const years = {};
@@ -277,26 +373,31 @@ function keepInvestmentYears(ledgerValues, historyValues, opts) {
  */
 const isTotalRow = r => String(r[YC.account]).trim().toUpperCase() === HISTORY_TOTAL;   // the same column in both sheets
 const rateToType = (r, c) => r[c] === '' && isTotalRow(r) && String(r[YC.status]).trim().toLowerCase() === YEAR_PRELIMINARY;
-const yearsLook = r => [isTotalRow(r), String(r[YC.cur]).toUpperCase(), rateToType(r, YC.rateStart), rateToType(r, YC.rateEnd)].join();
+const yearsLook = r => [isTotalRow(r), isSavingsRow(r), isWithSavingsRow(r), String(r[YC.cur]).toUpperCase(), rateToType(r, YC.rateStart), rateToType(r, YC.rateEnd)].join();
 const yearPositionsLook = r => [isTotalRow(r), r[YP.year], r[YP.account], r[YP.kind]].join();   // v1.1.194: where each group starts
 // v1.1.194 (asked): a color per account, in its own cell alone, the same in both sheets and every year. By its place in Investment Accounts
-// (a new one at the end changes no other's); savings aside, as they are in neither sheet. No green, red or yellow: a gain, a loss, preliminary
+// (a new one at the end changes no other's); savings aside, with their own. No green, red or yellow: a gain, a loss, preliminary
 const ACCOUNT_TINTS = [['#DCE8FB', '#1E4E9E'], ['#FCE4D0', '#84400C'], ['#FADFEB', '#8E2456'], ['#E8DFFA', '#5630A0'], ['#E9DFD4', '#5E4330'], ['#CFEFF6', '#0B5566'], ['#D9DFE8', '#37455A']];
+const SAVINGS_TINTS = [5, 4, 6].map(i => ACCOUNT_TINTS[i]);   // v1.1.200 (asked): the last ones, that only a fifth investment account takes
 function accountTints(accounts) {
   const savings = new Set(savingsAccounts(accounts).map(a => accountKey(a.account))), out = {};
-  accounts.map(a => accountKey(a.account)).filter((k, i, all) => !savings.has(k) && all.indexOf(k) === i).forEach((k, i) => { out[k] = ACCOUNT_TINTS[i % ACCOUNT_TINTS.length]; });
+  const keys = accounts.map(a => accountKey(a.account)).filter((k, i, all) => all.indexOf(k) === i), paint = (list, tints) => list.forEach((k, i) => { out[k] = tints[i % tints.length]; });
+  paint(keys.filter(k => !savings.has(k)), ACCOUNT_TINTS); paint(keys.filter(k => savings.has(k)), SAVINGS_TINTS);
   return out;
 }
 const tintOf = (r, tints) => (!isTotalRow(r) && tints[accountKey(r[YC.account])]) || null;
+// v1.1.200 (reported: they ran over the columns next to them): the Notes column, the last one, as wide as its longest text needs; past the
+// widest, in more lines
+const notesWidth = texts => Math.min(Math.max(300, Math.ceil(Math.max.apply(null, [0].concat(texts.map(t => String(t).length))) * 5.8) + 16), 560);
 function styleRecordIfChanged(sheet, style, look, tints, opts) {
-  const last = sheet.getLastRow(), rows = last > 1 ? sheet.getRange(2, 1, last - 1, YC.rateEnd + 1).getValues() : [];
-  return styleIfChanged(sheet, s => style(s, tints), Object.assign({}, opts, { extra: textHash(rows.map(r => look(r) + (tintOf(r, tints) || '')).join('|')) }));
+  const last = sheet.getLastRow(), rows = last > 1 ? sheet.getRange(2, 1, last - 1, Math.max(YC.rateEnd + 1, sheet.getLastColumn())).getValues() : [];
+  return styleIfChanged(sheet, s => style(s, tints), Object.assign({}, opts, { extra: textHash(rows.map(r => look(r) + (tintOf(r, tints) || '')).join('|') + notesWidth(rows.map(r => r[(look === yearsLook ? YC : YP).notes]))) }));
 }
 
 /** Both sheets' look, by what their rows say: header in three colors, a TOTAL row per year, gains green or red. */
 function styleRecordSheet(sheet, o) {
   const T = DASH_THEME, n = o.headers.length, max = Math.max(sheet.getMaxRows() - 1, 1), last = sheet.getLastRow(), border = SpreadsheetApp.BorderStyle;
-  const rows = last > 1 ? sheet.getRange(2, 1, last - 1, n).getValues() : [], total = isTotalRow, faint = o.faint || (() => false);
+  const rows = last > 1 ? sheet.getRange(2, 1, last - 1, n).getValues() : [], total = o.total || isTotalRow, faint = o.faint || (() => false);
   styleHeader(sheet, n);
   sheet.setHiddenGridlines(true);   // v1.1.194: as Holdings
   sheet.getRange(1, 1, 1, n).setBackgrounds([o.headers.map((h, i) => (i >= o.grey ? '#4B5B73' : i >= o.teal[0] && i <= o.teal[1] ? HOLDINGS_TEAL : T.navy))])
@@ -318,7 +419,8 @@ function styleRecordSheet(sheet, o) {
   // v1.1.194 (reported: some headers centered, others not): as Holdings, texts at the left and figures at the right, header and column alike
   o.left.forEach(c => sheet.getRange(1, c + 1, max + 1, 1).setHorizontalAlignment('left'));
   o.notes.forEach(([c, text]) => sheet.getRange(1, c + 1).setNote(text));
-  o.widths.forEach((w, i) => sheet.setColumnWidth(i + 1, w));
+  o.widths.concat(notesWidth(rows.map(r => r[n - 1]))).forEach((w, i) => sheet.setColumnWidth(i + 1, w));
+  sheet.getRange(2, n, max, 1).setWrap(true);
   if (!rows.length) return;
   const data = sheet.getRange(2, 1, rows.length, n), tint = rows.map(r => tintOf(r, o.tints)), isAccount = (i, k) => i === YC.account && tint[k];
   data.setNumberFormats(rows.map(r => o.headers.map((h, i) => o.format(i, r))));
@@ -328,6 +430,7 @@ function styleRecordSheet(sheet, o) {
   const over = (k, color) => sheet.getRange(k + 2, 1, 1, n).setBorder(true, null, null, null, null, null, color, border.SOLID);
   rows.forEach((r, k) => {
     if (total(r)) over(k, HOLDINGS_TEAL).setFontWeight('bold');
+    else if (o.part) { if (o.part(r) !== o.part(rows[k - 1] || r)) over(k, '#7F93A3'); }   // v1.1.200: where the savings start
     else if (o.kind !== undefined && k) {   // v1.1.194: a line where a group starts, darker where the account changes
       if (r[YP.account] !== rows[k - 1][YP.account]) over(k, '#7F93A3'); else if (r[o.kind] !== rows[k - 1][o.kind]) over(k, '#C5CFD8');
     }
@@ -348,14 +451,17 @@ function styleYearsSheet(sheet, tints) {
   formats[YC.year] = () => '0';
   styleRecordSheet(sheet, { headers: YEARS_HEADERS, teal: [YC.startUsd, YC.backUsd], grey: YC.rateStart, left: [YC.year, YC.account, YC.status, YC.cur, YC.notes],
     // an account in US$: these four say again what is at their left
-    faint: (c, r) => c >= YC.startUsd && c <= YC.backUsd && !isTotalRow(r) && !pesos(r), tints: tints,
+    faint: (c, r) => c >= YC.startUsd && c <= YC.backUsd && !isTotalRow(r) && !isWithSavingsRow(r) && !pesos(r), tints: tints,
+    total: r => isTotalRow(r) || isWithSavingsRow(r), part: isSavingsRow,   // v1.1.200
     bold: [YC.account], muted: [], signed: [YC.realized, YC.gain, YC.back, YC.gainUsd, YC.backUsd], format: (c, r) => (formats[c] ? formats[c](r) : 'General'),
     // a rate only you can give: where to type it
-    input: (c, r) => (c === YC.rateStart || c === YC.rateEnd) && rateToType(r, c), rules: [chip(YEAR_FINAL, '#E8F5E9', '#256B29'), chip(YEAR_PRELIMINARY, '#FEF3C7', '#7A4A0A')],
-    widths: [50, 140, 92, 46, 100, 100, 82, 100, 78, 100, 108, 74, 92, 92, 100, 84, 78, 74, 84, 84, 430],
+    input: (c, r) => (c === YC.rateStart || c === YC.rateEnd) && rateToType(r, c), rules: [chip(YEAR_FINAL, '#E8F5E9', '#256B29'), chip(YEAR_PRELIMINARY, '#FEF3C7', '#7A4A0A'), chip(YEAR_SAVINGS, '#EEF1F5', '#4B5B73')],
+    widths: [50, 140, 92, 46, 100, 100, 82, 100, 78, 100, 108, 74, 92, 92, 100, 84, 78, 74, 84, 84],
     notes: [[YC.status, 'preliminary: worked out again at every update. final: never touched again.\n\nTo have a final year worked out again, set the Status of its TOTAL row to preliminary and run 📊 Tracker › 📈 Refresh Investments.'],
       [YC.start, 'In the account\'s own currency (Cur.); the TOTAL, in US$.'],
+      [YC.dividends, 'Of a savings account, its interest less what was withheld from it: its Gain too. Those accounts are in no figure of the TOTAL.'],
       [YC.startUsd, 'In US$: Start at Rate start, End at Rate end, and each deposit in pesos at a rate between both, by its date.'],
+      [YC.from, 'The day of the value in Start; To, of the one in End.'],
       [YC.rateStart, 'RD$ per US$ on January 1: the rate the year before ended with. The first year has none before it: type it in its TOTAL row (yellow).'],
       [YC.rateEnd, 'RD$ per US$ of the Dashboard on the January 1 after. Another one can be typed in the TOTAL row while the year is preliminary, from January 2 on.']] });
   status.clearDataValidations();
@@ -370,7 +476,7 @@ function styleYearPositionsSheet(sheet, tints) {
     [YP.unrealized]: RECORD_USD_SIGNED, [YP.unrealizedPct]: RECORD_PCT_SIGNED, [YP.bought]: RECORD_USD, [YP.sold]: RECORD_USD, [YP.dividends]: RECORD_USD, [YP.realized]: RECORD_USD_SIGNED, [YP.gain]: RECORD_USD_SIGNED };
   styleRecordSheet(sheet, { headers: YEAR_POSITIONS_HEADERS, teal: [YP.bought, YP.gain], grey: YP.notes, left: [YP.year, YP.account, YP.kind, YP.ticker, YP.notes],
     bold: [YP.account, YP.ticker], muted: [YP.kind], kind: YP.kind, tints: tints, signed: [YP.unrealized, YP.unrealizedPct, YP.realized, YP.gain], format: c => formats[c] || 'General', input: () => false,
-    widths: [50, 140, 86, 86, 120, 96, 96, 100, 100, 66, 106, 80, 96, 96, 86, 106, 106, 400],
+    widths: [50, 140, 86, 86, 120, 96, 96, 100, 100, 66, 106, 80, 96, 96, 86, 106, 106],
     notes: [[YP.value, 'Everything here is in US$, funds and pension too: what they were in pesos is in Notes.'], [YP.bought, 'Purchases of the year; for a fund or a pension, what you put in less what you took out.'],
       [YP.gain, 'What it gave in the year: value + sold + dividends − bought − what it was worth when the year started. Empty for one "Held before" the year: nobody knows what it was worth that day. Fees are in Investment Years, by account.']] });
 }

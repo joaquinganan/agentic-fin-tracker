@@ -46,7 +46,7 @@ function book(extra) {
     [h.date(2026, 9, 1), 'HAPI', 'Snapshot', 'GOOGL', 2, 300, 500, '', 'USD', 'manual', '', ''],
     [h.date(2026, 9, 1), 'HAPI', 'Snapshot', 'ETHUSD', 0.5, 2600, 1100, '', 'USD', 'manual', '', ''],
     [h.date(2026, 9, 1), 'HAPI', 'Snapshot', 'CASH', '', '', 10, '', 'USD', 'manual', '', ''],
-    [h.date(2026, 9, 27), 'Liquidity fund', 'Valuation', '', 50, 2277.6, '', '', 'DOP', 'manual', '', '']].concat(extra || []);
+    [h.date(2026, 9, 27), 'Liquidity fund', 'Valuation', '', 50, 2150.4, '', '', 'DOP', 'manual', '', '']].concat(extra || []);
   led.getRange(2, 1, rows.length, 12).setValues(rows);
   return { h, mock };
 }

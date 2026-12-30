@@ -137,7 +137,7 @@ test('a color per account in its own cell, the same in both sheets, by its place
   assert.deepEqual(listed.map(a => of(Y, a)), tints.slice(0, listed.length), 'the background and the font, in the order of the list');
 });
 
-test('a savings account takes no color; the accounts in another order are painted again', () => {
+test('a savings account moves nobody\'s color; the accounts in another order are painted again', () => {
   const b = mixed(), first = () => painted(b, 'Investment Years'), of = a => { const Y = first(); return Y.bg[Y.at(a)][1]; };
   b.style(); const [pension, small] = [of('My pension'), of('Small fund')];
   kinds(b.h, b.mock, [['My savings', 'Savings']].concat(KINDS)); assert.doesNotMatch(b.style(), /Investment Years|Year-end/); assert.equal(of('My pension'), pension);

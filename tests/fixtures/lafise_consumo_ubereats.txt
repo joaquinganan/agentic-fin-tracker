@@ -9,4 +9,4 @@ XXXX-XXXX-XXXX-0000
 Autorización:
 000000
 Monto:
-DOP 297.25
+DOP 312.40

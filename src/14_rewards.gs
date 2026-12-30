@@ -351,6 +351,8 @@ function missedHow(e) { return e.short ? 'had your ' + e.best + ' reached ' + e.
  * price change): day-to-day categories are left out — one purchase a month there is a habit, not a charge.
  * v1.1.189: the parts of a split are one charge, and day-to-day if any of them is (the pharmacy part of a supermarket
  * purchase came out as a charge, and a bill split every month did not).
+ * v1.1.200: a code in the name, another one each month, hid a charge (withoutStoreCodes); and so did two subscriptions of one company: each one
+ * against its own of the other months, by its amount, if there are as many.
  */
 const RECURRING_SKIP_CATEGORIES = ['Groceries', 'Restaurants & cafés', 'Delivery', 'Ride apps & taxis', 'Public transport & parking',
   'Fuel & vehicle', 'Shopping & home', 'Couriers & shipping', 'Leisure & going out', 'Cash'];
@@ -363,23 +365,29 @@ function recurringCharges(rows, monthKey) {
   const dayToDay = {};
   paid.forEach(r => { if (r.purchase && daily(r)) dayToDay[r.purchase] = true; });
   joinSplitParts(paid.filter(r => !daily(r) && !dayToDay[r.purchase])).forEach(r => {
-    const key = normalizedWords(r.merchant).slice(0, 3).join(' ');
+    const key = normalizedWords(withoutStoreCodes(r.merchant)).slice(0, 3).join(' ');
     if (!key) return;
-    const e = byMerchant[key] || (byMerchant[key] = { merchant: r.merchant, by: {} });
+    const e = byMerchant[key] || (byMerchant[key] = { merchant: r.merchant, by: {}, plans: true });
+    if (r.category !== SUMMARY_SUBSCRIPTIONS_CATEGORY) e.plans = false;
     (e.by[r.day.slice(0, 7)] = e.by[r.day.slice(0, 7)] || []).push(r.amount);
   });
   const out = [];
   Object.keys(byMerchant).forEach(k => {
-    const e = byMerchant[k], one = mk => (e.by[mk] || []).length === 1 ? e.by[mk][0] : null;
-    const now = one(months[0]), prev = one(months[1]);
-    if (now === null || prev === null || Object.keys(e.by).some(mk => e.by[mk].length > 1)) return;
-    const similar = (a, b) => Math.abs(a - b) <= Math.max(a, b) * 0.15;
-    const before = [months[2], months[3]].map(one).filter(x => x !== null);
-    // established: last month like the one before (this month's may differ: a new price, up to half again)
-    if (before.length && similar(prev, before[0]) && Math.abs(now - prev) <= prev * 0.5) {
-      out.push({ merchant: e.merchant, amount: now, previous: prev, change: Math.abs(now - prev) > Math.max(50, prev * 0.05) ? now - prev : 0, isNew: false });
-    } else if (!before.length && similar(now, prev)) {   // started last month
-      out.push({ merchant: e.merchant, amount: now, previous: prev, change: 0, isNew: true });
+    const e = byMerchant[k], n = (e.by[months[0]] || []).length;
+    if (!n || (!(e.plans && n > 1) && Object.keys(e.by).some(mk => e.by[mk].length > 1))) return;
+    Object.keys(e.by).forEach(mk => e.by[mk].sort((a, b) => a - b));
+    for (let i = 0; i < n; i++) {
+      const one = mk => ((e.by[mk] || []).length === n ? e.by[mk][i] : null);
+      const now = one(months[0]), prev = one(months[1]);
+      if (prev === null) return;
+      const similar = (a, b) => Math.abs(a - b) <= Math.max(a, b) * 0.15;
+      const before = [months[2], months[3]].map(one).filter(x => x !== null);
+      // established: last month like the one before (this month's may differ: a new price, up to half again)
+      if (before.length && similar(prev, before[0]) && Math.abs(now - prev) <= prev * 0.5) {
+        out.push({ merchant: e.merchant, amount: now, previous: prev, change: Math.abs(now - prev) > Math.max(50, prev * 0.05) ? now - prev : 0, isNew: false });
+      } else if (!before.length && similar(now, prev)) {   // started last month
+        out.push({ merchant: e.merchant, amount: now, previous: prev, change: 0, isNew: true });
+      }
     }
   });
   return out.sort((a, b) => b.amount - a.amount);
@@ -533,6 +541,24 @@ function publicationNotes(published, promotions, cards) {
     return { tone: 'info', text: x.bank + ' published its ' + SUMMARY_MONTHS_FULL[Number(x.month.slice(5, 7)) - 1] + ' promotions: ' +
       (count ? count + ' for your cards — they are on the Dashboard.' : 'none for your cards.') };
   });
+}
+
+/** v1.1.200: the banks of your cards that the shared list covers, without one promotion in force on that day or later. Pure. */
+function banksWithoutPromotions(banks, promotions, dayKey, cards) {
+  return Object.keys(banks || {}).filter(b => cards.some(c => c.bank === b) && !promotions.some(p => p.bank === b && p.until >= dayKey));
+}
+/**
+ * v1.1.200: the list is updated by a person who merges a pull request: forgotten, the promotions just stopped appearing. Said from the 6th (the
+ * banks publish on the first days of the month), that day and on Mondays, of a bank that has published nothing for this month either → '' or the
+ * notice. Pure.
+ */
+function promotionsGap(banks, promotions, todayKey, cards) {
+  const day = Number(todayKey.slice(8, 10)), monday = new Date(Number(todayKey.slice(0, 4)), Number(todayKey.slice(5, 7)) - 1, day, 12).getDay() === 1;
+  if (day < 6 || (day > 6 && !monday)) return '';
+  const without = banksWithoutPromotions(banks, promotions, todayKey, cards).filter(b => banks[b].published < todayKey.slice(0, 7));
+  const read = without.map(b => banks[b].checked).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x)).sort().pop();
+  return without.length ? 'No promotions in force in the shared list for ' + without.join(', ') + (read ? ' (last read ' + promoShortDay(read) + ')' : '') +
+    '. If the bank has new ones, an update of the list may be waiting to be merged on GitHub.' : '';
 }
 
 /* ---------- Dashboard: the promotions of your cards, this month (and the next once published) — v1.1.104, by month v1.1.106 ---------- */

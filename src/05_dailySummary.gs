@@ -309,6 +309,7 @@ function computeDailySummary(values, opts) {
   s.weekPromotions = today.getDay() === 1 ? weekPromotions(opts.promotions || [], todayKey, opts.cards || []) : [];
   // v1.1.106: a bank that published a new month's promotions, said once
   s.publications = publicationNotes(newlyPublished(opts.sharedBanks || {}, opts.publishedSeen || {}, todayKey), opts.promotions || [], opts.cards || []);
+  s.promotionsGap = promotionsGap(opts.sharedBanks || {}, opts.promotions || [], todayKey, opts.cards || []);   // v1.1.200
   return s;
 }
 
@@ -846,6 +847,10 @@ function buildDailySummaryEmail(s, opts) {
     if ((s.publications || []).length) {   // v1.1.106
       rows.push(ekSection('New promotions published', ekNotes(s.publications)));
       T.push('', 'New promotions published:', ...s.publications.map(x => '  • ' + x.text));
+    }
+    if (s.promotionsGap) {   // v1.1.200
+      rows.push(ekSection('Promotions', ekNotes([{ tone: 'note', text: s.promotionsGap }])));
+      T.push('', 'Promotions:', '  • ' + s.promotionsGap);
     }
     // v1.1.104: on Mondays, the week's promotions (with their days) in place of today's
     if ((s.weekPromotions || []).length) {

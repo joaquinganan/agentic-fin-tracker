@@ -31,7 +31,7 @@ function openSheetByName(name) {
   return true;
 }
 
-/** Every step, checked. Each: { group, id, title, status: done|todo|warn|error|optional, detail, action: {label, fn, arg} }. */
+/** Every step, checked. Each: { group, id, title, status: done|todo|warn|error|optional, detail, action: {label, fn, arg}, list?: [text] }. */
 function startHereStatus(now) {
   now = now || new Date();
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -132,10 +132,10 @@ function startHereStatus(now) {
       (pdfPassword() ? 'The saved password does not open it' : 'Its PDF is locked') + ' — banks use your cédula. Type it in the Setup Wizard (PDF Statements); ' +
       'the next update reads the statement.', { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
   }
-  const tx = ss.getSheetByName(TRANSACTIONS_SHEET);
-  if (tx && tx.getLastRow() > 1) {
+  const tx = ss.getSheetByName(TRANSACTIONS_SHEET), rows = tx && tx.getLastRow() > 1 ? tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues() : [];   // v1.1.200: read once
+  if (rows.length) {
     const month = day(now).slice(0, 7);
-    const open$ = tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues().filter(r => r[TX_COL.DATE] &&
+    const open$ = rows.filter(r => r[TX_COL.DATE] &&
       r[TX_COL.TYPE] === 'Transfer' && !String(r[TX_COL.CATEGORY] || '').trim() && normalizeDateForCompare(r[TX_COL.DATE]).slice(0, 7) === month).length;
     add('Your data', 'transfers', open$ ? open$ + ' transfer(s) this month without a category' : 'Transfers categorized',
       open$ ? 'warn' : 'done', open$ ? 'Type a category in Bank Transfers (Exclude for moves between your own accounts), or add a Custom Rule for ones that repeat.'
@@ -143,15 +143,24 @@ function startHereStatus(now) {
   }
 
   // v1.1.51: money received — only counted once it has a category
-  if (tx && tx.getLastRow() > 1) {
-    const received = tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues()
-      .filter(r => r[TX_COL.DATE] && r[TX_COL.TYPE] === 'Incoming' && !String(r[TX_COL.CATEGORY] || '').trim()).length;
+  if (rows.length) {
+    const received = rows.filter(r => r[TX_COL.DATE] && r[TX_COL.TYPE] === 'Incoming' && !String(r[TX_COL.CATEGORY] || '').trim()).length;
     if (received) {
       add('Your data', 'incoming', received + ' incoming transfer(s) without a category', 'warn',
         'Give each one the category it pays back (a roommate\'s share of the rent → Rent & housing) and it is taken off what you spent there; ' +
         'Exclude for money that pays nothing back. A Custom Rule on the sender\'s name does it by itself.',
         open('Open Incoming Transfers', 'Incoming Transfers'));
     }
+  }
+
+  // v1.1.200: what v1.1.199 learns was only said in the execution log
+  const learned = learnedStores(rows), count = learned.stores.length;
+  if (count || learned.mixed.length) {
+    add('Your data', 'learned', count + (count === 1 ? ' store' : ' stores') + ' learned from your categories', 'done',
+      'A store the tracker does not know takes the category you set on one of its purchases, from the next update. To correct one, change it in Transactions on the day below.' +
+      (learned.mixed.length ? ' You gave two categories to ' + learned.mixed.join(', ') + ', so it is not guessed.' : ''), open('Open Transactions', TRANSACTIONS_SHEET));
+    steps[steps.length - 1].list = learned.stores.map(s => s.store + ' → ' + s.category + ' (yours' + (s.day ? ', ' + s.day : '') +
+      (s.more ? '; ' + s.more + ' more purchase' + (s.more === 1 ? '' : 's') : '') + ')');
   }
 
   // v1.1.70: Custom Rules still on a category name that merged several kinds of spending (one-to-one names were renamed)
@@ -375,6 +384,8 @@ function startHereHtml() {
   .icon { width: 20px; flex: none; font-size: 15px; line-height: 18px; text-align: center; }
   .title { font-weight: 600; color: #111827; }
   .detail { color: #4B5563; margin-top: 2px; line-height: 1.4; }
+  details { color: #4B5563; margin-top: 4px; line-height: 1.4; } summary { cursor: pointer; color: #0F766E; }
+  ul { margin: 4px 0 0; padding-left: 16px; } li { margin: 2px 0; overflow-wrap: anywhere; }
   .error .title { color: #B91C1C; } .warn .title { color: #92400E; }
   button { margin-top: 6px; padding: 5px 10px; border: 1px solid #0F766E; background: #fff; color: #0F766E; border-radius: 5px;
     font-size: 12px; cursor: pointer; } button:hover { background: #E0F2F1; }
@@ -404,6 +415,7 @@ function startHereHtml() {
       if (s.group !== group) { group = s.group; html += '<h2>' + esc(group) + '</h2>'; }
       html += '<div class="step ' + s.status + '"><div class="icon">' + ICONS[s.status] + '</div><div><div class="title">' + esc(s.title) +
         '</div><div class="detail">' + esc(s.detail) + '</div>' +
+        (s.list && s.list.length ? '<details><summary>See them</summary><ul>' + s.list.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></details>' : '') +
         (s.action ? '<button onclick="act(' + i + ')">' + esc(s.action.label) + '</button>' : '') + '</div></div>';
     });
     document.getElementById('steps').innerHTML = html;

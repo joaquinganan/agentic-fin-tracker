@@ -2,6 +2,54 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.200 (Dec 30, 2026) — a transfer's category changed in Transactions stays; the savings accounts in Investment Years; a regression
+- **Reported: the category of some transfers, cleared in Transactions so their Custom Rule would apply, came back at the next Recategorize.**
+  Purchases did change. Bank Transfers and Incoming Transfers show a copy of each transfer's category, and since v1.1.39 any difference
+  with Transactions was taken for an edit made there and copied back. So one cleared *or changed* in Transactions was undone, at each run.
+- **Now each row remembers the category it was written with** (*Category written*, a hidden column after the Id): only one that differs from it
+  was typed in that sheet. Edits made in either sheet count, and the last one wins.
+- A run cut before rebuilding those sheets no longer brings the old categories back at the next one.
+- The column is added by itself at the first update, which already keeps what Transactions says. Something of yours in that column moves right.
+- **Investment Years has the savings accounts too (asked)**, under the TOTAL and in none of its figures: money that comes and goes would make up a
+  return. Each has its Start, Net deposits, End and, as its result (*Dividends* and *Gain*), its interest less what was withheld, from the rows its
+  statements left in Transactions. No return. *INVESTED + SAVINGS*, last, is what everything adds up to, as in Holdings.
+  - The first year starts at the first balance known, the day in its *From*. A balance typed by hand doesn't say its interest: the row
+    says so and leaves it empty, like its deposits.
+  - They don't hold the year back: it turns *final* once the investments have their December values. A savings balance still to come, or its
+    interest, completes those rows and the sum when its statement arrives, until March 31, at the rates the year closed with. Nothing else of that year moves.
+  - Each has its color, taken from the end of the list: the investment accounts keep theirs.
+  - Not in Year-end Positions: they would only say the End again. *By year*, the returns and the TOTAL are the same to the cent.
+- **A regression of the whole tracker before publishing (asked)** found eight things, all fixed here:
+  - *A transfer typed by hand*, a run cut right after saving it, and its category then changed in Transactions: the change was undone, as above. The
+    category it was saved with is now written with its Id.
+  - *Real data in the tests.* Two transfers of v1.1.57's test, an amount in a comment and some more in old tests came from a real sheet. All invented now.
+    How it was found: every name, account and amount of the sheet looked for in every file, not only those seen while working on a version.
+  - *Subscriptions of the monthly email*: one paid every month was "new this month" each time, because they were compared by the exact text of the name, and
+    banks write it another way each month (capitals, the country, a code of that charge). Now by store. Two charges of one are a line that says so.
+  - *Recurring charges* left out the ones with a code in the name, and two subscriptions of one company. Each is now compared with its own of the other months.
+  - *A savings account taken out of Investment Accounts* counted as an investment, without a word. It is still savings, and Holdings says it is not in the list.
+  - *What your categories teach* (v1.1.199): the payment company's name alone ("PAYPAL", "CARDNET") or a word like "PAGO" is no longer a store, and one with
+    another code in its name at each purchase is the same store.
+  - *Promotions*: when the shared list had nothing in force, they just stopped appearing. The daily email says it from the 6th of the month, that day and on
+    Mondays; the monthly one says the banks have not published the new month yet. Never when the bank did publish, or the list could not be read.
+  - *Many categories pasted at once* in a transfer sheet took two writes per row, and Google cuts an edit's trigger at 30 seconds. Now, one per category.
+- **Three more, asked after it:**
+  - *Top merchants* of the monthly email, and what made each of its highest days, go by store too: one written two ways was two, each with part of
+    the total. People you send money to still go by their exact name.
+  - *Start here* lists the stores learned from your categories, with the day of the purchase that taught each one, and those you gave two. Until now
+    only the execution log told how many. It is read from Transactions each time: nothing more is stored.
+  - The savings accounts no longer hold a year back (above).
+- **Reported: the notes of Investment Years ran over the columns next to them.** They are shorter, their column is as wide as the longest one needs, and one
+  longer than the widest goes on another line. The same in Year-end Positions.
+- **Reported: a long email subject did the same in Bank Transfers and Incoming Transfers.** A column's fit stops at 420 pixels, and the last one in sight has no
+  cell at its right to cut its text. That one, there and in the Raw_ sheets, may now reach 560, and a longer subject is cut at its edge. A sheet whose last
+  column was at the old limit is fitted once more; the others are not.
+- **Asked: BDI's transfers to an account of yours in another bank were in Bank Transfers twice.** BDI sends a notice to who pays and another to who receives,
+  and both emails are yours. They carry the same number (*No. Referencia*), now saved with the row, so the second one is not. Both rows were *Exclude*: no
+  figure was wrong. Those already saved stay; a repeated one you delete does not come back, though its email is read again.
+- The rest held: the Dashboard and Year agreed to the cent with a real sheet, hundreds of random edits and cut runs lost none, and so did the turn of the year.
+- Tests: `tests/v300.test.js`, `tests/v300_savings.test.js` and `tests/v300_regression.test.js`. One of v1.1.193 said a savings account had no row: now, that it counts in nothing. The simulator's `insertColumnsAfter` also works in the middle, like Sheets, and it has `getRangeList`.
+
 ### v1.1.199 (Dec 30, 2026) — the tracker learns from the categories you set by hand
 - **Asked: could a run look each store up on the web to categorize it?** Not by itself: Sheets' `=AI()` needs a paid plan and a click on
   *Generate and insert*, Google's search for programs takes no new customers, Places and Gemini need a key, and the map service Apps

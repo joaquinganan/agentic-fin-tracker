@@ -1944,7 +1944,7 @@ function parseLAFISECardStatement(text) {
  */
 const BANESCO_CARD_ROW_RE = /^(\d{2})\/(\d{2})\/(\d{4}) \d{2}\/\d{2}\/\d{4} (?:\d{3,} )?(.+?) (RD|US)\$\s?(\()?([\d,]+\.\d{2})\)?$/;
 // v1.1.110: the layout before October 2026 (January–September seen): the description on the line BEFORE its row, the
-// amount without "RD$" ("29/08/2026 31/08/2026 109401 2,085.00", a credit "(14,462.80)"), and the total line's amounts
+// amount without "RD$" ("29/08/2026 31/08/2026 109401 2,085.00", a credit "(12,300.50)"), and the total line's amounts
 // without "RD$" either
 const BANESCO_CARD_OLD_ROW_RE = /^(\d{2})\/(\d{2})\/(\d{4}) \d{2}\/\d{2}\/\d{4} \d{3,} (\()?([\d,]+\.\d{2})\)?$/;
 // v1.1.120: interest ("Interes Mes Corriente", "Interes Mes Anterior") and charges ("Cargo Por Emision Tc Principal",
@@ -2482,6 +2482,8 @@ function extractBDIConsumoTransactions(text) {
  * BDI "Comprobante transacción Interbancaria": a transfer SENT ("[Salida]") to another bank — the amount, the
  * beneficiary's name and, as its own row, the tax and commission when there are any. Anything else (an incoming one
  * would say "[Entrada]") is left for Unrecognized rather than guessed.
+ * v1.1.200: when the email given for the beneficiary is yours, the same transfer comes twice, the other as "… Interbancaria
+ * Beneficiario" (who paid, no tax, the account after the name): its number, the same in both, saves it once.
  */
 function extractBDITransferTransactions(text) {
   const flat = flatText(text);   // v1.1.62: without Gmail's bold markers
@@ -2489,12 +2491,12 @@ function extractBDITransferTransactions(text) {
   const amt = flat.match(/Monto\s+(RD\$|US\$|DOP|USD)\s*([\d,]+\.\d{2})/i);
   if (!amt) return [];
   const currency = moneyCurrency(amt[1]);
-  const who = (flat.match(/Beneficiario\s+\**\d*\s*(.+?)\s+Banco Destino/i) || [])[1];
+  const who = ((flat.match(/Beneficiario\s+\**\d*\s*(.+?)\s+Banco Destino/i) || [])[1] || '').replace(/\s+\d{6,}$/, ''), ref = (flat.match(/No\. Referencia\s+(\d+)/i) || [])[1];
   const bank = (flat.match(/Banco Destino(?:\s*\/\s*C[óo]digo Swift)?\s+(.+?)\s+[A-Z0-9]{8,11}\s+Monto/i) || [])[1];
   const fee = s => { const f = flat.match(s); return f ? parseFloat(f[2].replace(/,/g, '')) : 0; };
   const fees = fee(/Impuesto[^$]*?(RD|US)\$\s*([\d,]+\.\d{2})/i) + fee(/Comisi[óo]n\s+(RD|US)\$\s*([\d,]+\.\d{2})/i);
   const out = [{ amount: parseFloat(amt[2].replace(/,/g, '')), currency: currency,
-    merchant: (who || 'Transferencia interbancaria').trim().substring(0, 50), context: (bank ? 'to ' + bank.trim() : 'interbank transfer') }];
+    merchant: (who || 'Transferencia interbancaria').trim().substring(0, 50), ref: ref ? 'OUT:' + ref : '', context: (bank ? 'to ' + bank.trim() : 'interbank transfer') }];
   if (fees > 0) out.push({ amount: +fees.toFixed(2), currency: currency, merchant: 'BDI — impuesto y comisión de transferencia', context: 'transfer fees' });
   return out;
 }

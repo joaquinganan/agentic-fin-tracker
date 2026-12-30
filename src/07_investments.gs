@@ -397,6 +397,23 @@ function readInvestmentAccounts() {
 function savingsAccounts(listed) {
   return (listed || listedAccounts()).filter(a => a.kind.toLowerCase() === SAVINGS_KIND.toLowerCase());
 }
+/**
+ * v1.1.200: savings accounts with balances in the ledger that are not in Investment Accounts → their names. Taken out of that list, their money
+ * counted as an investment, without a word. They are known by the Id of a statement's balance, or by their rows of Investment Years
+ * (`readYears`: its values, read only if some account is not listed). In the list with another Kind, it is what the list says. Pure.
+ */
+function unlistedSavings(ledgerValues, listed, readYears) {
+  const known = new Set(listed.map(a => accountKey(a.account))), out = {}, byStatement = new Set();
+  ledgerValues.slice(1).forEach(r => {
+    const k = accountKey(r[LG.ACCOUNT]);
+    if (!k || known.has(k) || r[LG.TYPE] !== 'Valuation') return;
+    out[k] = String(r[LG.ACCOUNT]).trim();
+    if (/^savings:/.test(String(r[LG.ID]))) byStatement.add(k);
+  });
+  if (!Object.keys(out).length) return [];
+  readYears().slice(1).filter(isSavingsRow).forEach(r => byStatement.add(accountKey(r[YC.account])));
+  return Object.keys(out).filter(k => byStatement.has(k)).map(k => out[k]);
+}
 
 /**
  * v1.1.165: the closing balances of the savings statements read, kept until the investments step (which may be left for the
@@ -406,9 +423,11 @@ const SAVINGS_BALANCES_PROPERTY = 'SAVINGS_BALANCES';
 function readSavingsBalances() {
   try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(SAVINGS_BALANCES_PROPERTY) || '[]') || []; } catch (error) { return []; }
 }
+/** The savings account a bank's statements fill. */
+function savingsAccountName(bank, currency) { return bank + ' Savings ' + currency; }
 function rememberSavingsBalance(bank, balance) {
   try {
-    const key = bank + ' Savings ' + balance.currency, rest = readSavingsBalances().filter(x => x.account !== key || x.cut !== balance.cut);
+    const key = savingsAccountName(bank, balance.currency), rest = readSavingsBalances().filter(x => x.account !== key || x.cut !== balance.cut);
     rest.push({ account: key, cut: balance.cut, closing: balance.closing, currency: balance.currency });
     PropertiesService.getScriptProperties().setProperty(SAVINGS_BALANCES_PROPERTY, JSON.stringify(rest));
   } catch (error) { Logger.log('Savings balance not kept: ' + error); }
@@ -1524,8 +1543,11 @@ function refreshHoldings(timeLap, opts) {
   const ledgerValues = readLedger(ledger, listed), names = accountNames(ledgerValues, listed);   // v1.1.187: read once — nothing below writes in it
   let usdRate = 0;
   try { usdRate = readDashboardRates(SpreadsheetApp.getActiveSpreadsheet()).USD; } catch (error) { usdRate = 0; }
-  const savings = savingsAccounts(listed);   // v1.1.165
+  const unlisted = unlistedSavings(ledgerValues, listed, () => readYearSheet(YEARS_SHEET, YEARS_HEADERS.length));   // v1.1.200
+  const savings = savingsAccounts(listed).concat(unlisted.map(account => ({ account: account, kind: SAVINGS_KIND, minimum: 0 })));   // v1.1.165
   const h = computeHoldings(ledgerValues, { usdRate: usdRate, year: new Date().getFullYear(), savings: savings.map(a => a.account) });
+  if (unlisted.length) h.warnings.push(unlisted.join(', ') + ': not in Investment Accounts, and still counted as savings, not as an investment. Add ' + (unlisted.length === 1 ? 'it' : 'them') +
+    ' there with Kind Savings, or delete ' + (unlisted.length === 1 ? 'its' : 'their') + ' rows from the Investment Ledger');
   h.savings.forEach(v => { const a = savings.filter(x => x.account.toLowerCase() === v.account.toLowerCase())[0]; v.minimum = a ? a.minimum : 0; });
   const now = new Date(), todayKey = normalizeDateForCompare(now);
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
@@ -1590,7 +1612,11 @@ function refreshHoldings(timeLap, opts) {
   let kept = { rates: {}, years: {}, warnings: [] };
   const kinds = {};
   listed.forEach(a => { kinds[accountKey(a.account)] = a.kind; });
-  try { kept = keepInvestmentYears(ledgerValues, history, { today: todayKey, usdRate: usdRate, savings: savings.map(a => a.account), kinds: kinds }); }
+  const readInterest = () => {   // v1.1.200
+    const tx = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
+    return tx && tx.getLastRow() > 1 ? savingsInterest(tx.getRange(2, 1, tx.getLastRow() - 1, TX_NUM_COLS).getValues()) : [];
+  };
+  try { kept = keepInvestmentYears(ledgerValues, history, { today: todayKey, usdRate: usdRate, savings: savings.map(a => a.account), kinds: kinds, readInterest: readInterest }); }
   catch (error) { Logger.log('⚠️ Investment Years: ' + (error && error.stack || error)); kept.warnings.push('Investment Years could not be updated: ' + error); }
   kept.warnings.forEach(w => h.warnings.push(w));
   timeLap('investment years');

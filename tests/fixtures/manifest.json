@@ -182,7 +182,7 @@
     "expected": [
       {
         "merchant": "UBER EATS-W*UBER EATS- SANTO DOMINGO DOM",
-        "amount": 297.25,
+        "amount": 312.40,
         "currency": "DOP",
         "type": "Transaction",
         "category": "Delivery"

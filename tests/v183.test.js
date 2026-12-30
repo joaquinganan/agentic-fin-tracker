@@ -61,7 +61,7 @@ test('the subject is a purchase; the other LAFISE purchase templates read as bef
   assert.equal(h.ctx.detectTypeFromSubject(SUBJECT), 'Transaction');
   const old = h.plain(h.ctx.parseEmailMessage(h.fakeMessage({ subject: 'Servicio de Alerta - Nuevo Consumo', from: FROM,
     body: fixture('lafise_consumo_ubereats'), date: h.date(2026, 9, 2), id: 'old' }), {}, h.ctx.newParseStats())).items;
-  assert.deepEqual(old.map(t => [t.merchant, t.amount, t.txRef]), [['UBER EATS-W*UBER EATS- SANTO DOMINGO DOM', 297.25, '']]);
+  assert.deepEqual(old.map(t => [t.merchant, t.amount, t.txRef]), [['UBER EATS-W*UBER EATS- SANTO DOMINGO DOM', 312.40, '']]);
   const detail = h.plain(h.ctx.parseEmailMessage(h.fakeMessage({ subject: 'Detalle de Transaccion Tarjeta de Crédito',
     from: 'notificacioneslafisedo@lafise.com.do', body: fixture('lafise_consumo_detalle_tc'), date: h.date(2026, 9, 29), id: 'det' }),
   {}, h.ctx.newParseStats())).items;

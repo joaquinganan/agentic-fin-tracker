@@ -23,22 +23,22 @@ const type = (sheet, cells) => sheet.getRange(sheet.getLastRow() + 1, 1, 1, 6).s
 
 test('a transfer SENT typed by hand in Bank Transfers is saved (positive), keeps your category, only once (requested)', () => {
   const { h, tx, bt } = book();
-  type(bt(), ['2026-01-10', 'popular', 'MB a 0837271691 LA CASITA DE B', 'Groceries', '8745', '']);
+  type(bt(), ['2026-02-11', 'popular', 'MB a 0123456789 TIENDA EJEMPLO', 'Groceries', '6400', '']);
   h.ctx.recategorizeAllTransactions('user@example.com');
-  const saved = tx().filter(r => r[2] === 'MB a 0837271691 LA CASITA DE B');
+  const saved = tx().filter(r => r[2] === 'MB a 0123456789 TIENDA EJEMPLO');
   assert.equal(saved.length, 1);
-  assert.deepEqual([saved[0][1], saved[0][3], saved[0][4], saved[0][5], saved[0][11], saved[0][9]], ['POPULAR', 8745, 'DOP', 'Groceries', 'Transfer', 'NO']);
+  assert.deepEqual([saved[0][1], saved[0][3], saved[0][4], saved[0][5], saved[0][11], saved[0][9]], ['POPULAR', 6400, 'DOP', 'Groceries', 'Transfer', 'NO']);
   assert.match(saved[0][12], /^manual:\d+:out:/);
   h.ctx.recategorizeAllTransactions('user@example.com');
-  assert.equal(tx().filter(r => r[2] === 'MB a 0837271691 LA CASITA DE B').length, 1, 'not twice');
-  assert.equal(tx().find(r => r[2] === 'MB a 0837271691 LA CASITA DE B')[5], 'Groceries', 'kept by recategorizing');
+  assert.equal(tx().filter(r => r[2] === 'MB a 0123456789 TIENDA EJEMPLO').length, 1, 'not twice');
+  assert.equal(tx().find(r => r[2] === 'MB a 0123456789 TIENDA EJEMPLO')[5], 'Groceries', 'kept by recategorizing');
 });
 
 test('typed without a category, a Custom Rule categorizes it like any transfer', () => {
-  const { h, tx, bt } = book([['Pharmacy', 'FARMA VALUE']]);
-  type(bt(), ['2026-01-03', 'POPULAR', 'MB a 0796973725 FARMA VALUE RD', '', '4,569.17', 'DOP']);
+  const { h, tx, bt } = book([['Pharmacy', 'BOTICA EJEMPLO']]);
+  type(bt(), ['2026-02-05', 'POPULAR', 'MB a 0987654321 BOTICA EJEMPLO', '', '3,210.50', 'DOP']);
   h.ctx.recategorizeAllTransactions('user@example.com');
-  assert.equal(tx().find(r => /FARMA VALUE/.test(r[2]))[5], 'Pharmacy');
+  assert.equal(tx().find(r => /BOTICA EJEMPLO/.test(r[2]))[5], 'Pharmacy');
 });
 
 test('rows of a Bank Transfers sheet from before v1.1.39 (no Ids) are not taken for typed ones — nothing is duplicated', () => {

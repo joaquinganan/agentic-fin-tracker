@@ -12,7 +12,7 @@ function book() {
   h.ctx.getOrCreateLedgerSheet().getRange(2, 1, 4, 12).setValues([
     [h.date(2026, 9, 1), 'HAPI', 'Snapshot', 'GOOGL', 2, 300, 500, '', 'USD', 'manual', '', ''],
     [h.date(2026, 9, 1), 'HAPI', 'Snapshot', 'CASH', '', '', 10, '', 'USD', 'manual', '', ''],
-    [h.date(2026, 9, 27), 'Liquidity fund', 'Valuation', '', 50, 2277.6, '', '', 'DOP', 'manual', '', ''],
+    [h.date(2026, 9, 27), 'Liquidity fund', 'Valuation', '', 50, 2150.4, '', '', 'DOP', 'manual', '', ''],
     [h.date(2026, 9, 8), 'Pension fund', 'Valuation', '', '', '', 800000, '', 'DOP', 'manual', '', '']]);
   return { h, mock };
 }
@@ -34,7 +34,7 @@ test('the cards in whole dollars, 18 pt; Other accounts\' units across E:I, the 
   assert.equal(fmt(2), '"US$"#,##0');
   assert.equal(fmt(9), '"US$"#,##0');
   assert.ok(sheet.styles.some(s => s.m === 'setFontSize' && s.v === 18 && s.rect.r1 === 5));
-  const units = [...sheet.cells.entries()].find(([, v]) => /^50 × 2,277\.60/.test(String(v)));
+  const units = [...sheet.cells.entries()].find(([, v]) => /^50 × 2,150\.40/.test(String(v)));
   const r = +units[0].split(',')[0];
   assert.ok(sheet.merges.some(m => m.r1 === r && m.c1 === 5 && m.c2 === 9), 'E:I');
   assert.equal(sheet.getRange(r, 19).getValue(), 'DOP');

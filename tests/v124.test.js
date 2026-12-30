@@ -114,7 +114,7 @@ test('columns widen to fit the data after a run; hidden columns and wider manual
   const tx = mock.ss.getSheetByName('Transactions');
   tx.setColumnWidth(8, 500);                                      // user widened Email Subject by hand
   const msg = h.fakeMessage({ subject: 'Alerta de Consumo Banesco RD', from: 'notificaciones@banesco.com.do',
-    body: 'consumo de RD$ 946.08, en SM NACIONAL METRO PLAZA ARROYO HONDO SANTO DOMINGO y su estado es aprobada',
+    body: 'consumo de RD$ 815.40, en SM NACIONAL METRO PLAZA ARROYO HONDO SANTO DOMINGO y su estado es aprobada',
     date: h.date(2026, 9, 20), id: 'fit-1' });
   mock.gmail.threads.push(fakeThread('t-fit', [msg]));
   h.ctx.runGmailMonitorForDateRange('2026-09-20', '2026-09-20');

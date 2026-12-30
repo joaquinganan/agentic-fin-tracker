@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.199** (30 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.200** (30 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.199)
+## 2. Estado actual (v1.1.200)
 
-- **1093 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **1129 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -65,7 +65,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | BANESCO | Consumos (reversada, anulada o pendiente: a Unrecognized, v1.1.186; igual en POPULAR), transferencias enviadas y recibidas (el correo no nombra al remitente; dos plantillas, la nueva desde `canalesdigitales@`), **estado de cuenta de ahorros en PDF** (créditos y débitos; el impuesto de 0.15 % en una fila por mes) y **de la tarjeta** (`cardStatement`) | notificaciones@banesco.com.do, estadodecuenta@banesco.com.do, canalesdigitales@banesco.com.do (solo asuntos con "transferencia") |
 | BHD | Consumos (tabla con varias filas; "Denegada- …" es rechazada), transferencias («entre mis productos», Exclude: v1.1.186), **estado de la tarjeta en PDF** (con contraseña; "AHORRO MI PAIS" es el cashback) | Alertas@bhd.com.do, servicios@bhd.com.do (solo el estado de la tarjeta) |
 | POPULAR | Consumos (el comercio puede caer en la línea siguiente: el texto se corta a ~76 columnas), Código Cash, **estado de la cuenta corriente en PDF** (con contraseña) | notificaciones@popularenlinea.com, estados@popularenlinea.com (solo "Cuenta: XXXX-…") |
-| BDI | Consumos (filas APROBADA; DEVOLUCION, en negativo, v1.1.184; un estado desconocido va a Unrecognized), transferencias interbancarias enviadas y recibidas, pago de tarjeta desde la cuenta, transferencia a otra cuenta BDI (a menudo un cambio de moneda), **estados de la tarjeta y de las cuentas en PDF** (con contraseña; los de las cuentas, también enviados a mano por el banco, v1.1.180: `byHand`, todos los PDF del correo, con "Fecha Hasta" como corte) | bdi.com.do |
+| BDI | Consumos (filas APROBADA; DEVOLUCION, en negativo, v1.1.184; un estado desconocido va a Unrecognized), transferencias interbancarias enviadas (con dos avisos si el correo del beneficiario es el tuyo: los une el No. Referencia, `BDI:OUT:<n>`, v1.1.200) y recibidas, pago de tarjeta desde la cuenta, transferencia a otra cuenta BDI (a menudo un cambio de moneda), **estados de la tarjeta y de las cuentas en PDF** (con contraseña; los de las cuentas, también enviados a mano por el banco, v1.1.180: `byHand`, todos los PDF del correo, con "Fecha Hasta" como corte) | bdi.com.do |
 | SCOTIABANK | Autorizaciones con tarjeta, Pagos al Instante recibidos, transferencias enviadas (a cuentas propias: a la tarjeta, pago de tarjeta; a un préstamo, gasto; a otra cuenta, Exclude) | alertas@scotiabank.com |
 | QIK | Consumos con tarjeta de crédito, retiros con Código CASH, **estado de cuenta de la tarjeta en PDF** | notificaciones@qik.do, no-reply-qik@qik.com.do |
 | BANRESERVAS | Transferencias enviadas (impuesto aparte) y recibidas (la app manda el mismo recibo a los dos: `holderName()` dice cuál eres, v1.1.192), retiros TuEfectivo, pagos de préstamo desde la app, depósitos en oficina | NotificacionesTuBancoApp@banreservas.com, notificaciones@banreservas.com |
@@ -138,6 +138,8 @@ git push
   usuario real. Los fixtures conservan la estructura del correo real con **datos inventados**.
 - **Escanear antes de cada patch** con `grep` de los datos reales que se hayan visto en la conversación (nombres,
   números de cuenta, montos). Ese escaneo atrapó, por ejemplo, montos reales que habían quedado en comentarios.
+  En una regresión, al revés: todos los nombres, cuentas y montos de la hoja real contra todos los archivos (v1.1.200: dos transferencias
+  reales llevaban tres meses en una prueba). Lo que ya se subió sigue en el historial de git.
 - Nunca subir `.eml`, estados de cuenta, ni archivos `.tsv` con datos de un usuario.
 - `tests/v124.test.js` acepta en el código solo remitentes de dominios de bancos; al agregar un banco, agregar su
   dominio a esa lista.
@@ -181,10 +183,14 @@ git push
   El registro toma las acciones de Portfolio History, que guarda el precio de la primera corrida del día (`keepFirstMarketData`: a las 6 AM, el cierre
   anterior): el del 1 de enero es el cierre del 31 de diciembre. Por eso, mientras el año es *preliminary*, difiere un poco de *By year*, que va en vivo.
   Desde v1.1.194, *Status* y las tasas van solo en la fila TOTAL, y las cuentas en orden (`yearAccountRank`: brokers, fondos, pensión) con un color
-  por su lugar en Investment Accounts (`ACCOUNT_TINTS`; nunca verde, rojo ni amarillo, que ya significan algo).
+  por su lugar en Investment Accounts (`ACCOUNT_TINTS`; las de ahorro, los suyos: `SAVINGS_TINTS`, para no mover los demás; nunca verde, rojo ni amarillo, que ya significan algo).
+  La última columna visible de una hoja no tiene una celda al lado que corte su texto: con ajuste de línea (`notesWidth`) o recorte (`subject` en `dataSheetLayout`; v1.1.200).
   Una lista desplegable (`setDataValidation`) va solo en las filas que la usan: en toda la columna, Sheets dibuja una flecha en cada fila vacía.
 - **Cuentas de ahorro (v1.1.165):** Kind *Savings* en Investment Accounts. Su saldo es una fila Valuation del ledger, pero `computeHoldings` la
-  aparta (`opts.savings` → `h.savings`): no entra en totales, rendimientos, aportes, efectivo ni Portfolio History. Quien lea las Valuation
+  aparta (`opts.savings` → `h.savings`; una fuera de Investment Accounts, por `unlistedSavings`: v1.1.200): no entra en totales, rendimientos, aportes, efectivo ni Portfolio History.
+  En *Investment Years* (v1.1.200) va debajo del TOTAL, con Status *savings* (`yearSavings`): esa marca es lo que la aparta al releer la hoja (`readYearRecords`), de donde *By year* toma los años cerrados. No retienen el cierre
+  del año: en uno *final*, `completedYear` completa solo esas filas y la suma hasta el 31 de marzo, con las tasas del registro. Su
+  interés sale de Transactions (`savingsInterest`: el nombre exacto de la fila del estado; otro banco con otro nombre se agrega ahí). Quien lea las Valuation
   por su cuenta debe apartarlas también. BDI las llena desde el estado (`parsed.savings`); otro banco, devolviendo lo mismo.
 - **Estados recibidos (v1.1.167):** cada estado leído que cuadra se anota en la propiedad `STATEMENT_LOG` (`noteStatements`), el último por
   tarjeta o cuenta; el correo diario lo compara con el último resumen enviado (`statementNotices`). Un lector nuevo no tiene que hacer nada
@@ -221,6 +227,8 @@ git push
   altura fija: mueve el botón que se está pulsando y el clic se pierde.
 - **Una compra dividida es una (v1.1.189):** quien cuente compras o comercios en un recorrido de Transactions usa `splitIndex` / `joinSplitParts`
   (`11_split.gs`), y quien sume por comercio salta la fila *Split*: sus partes ya están (`cardRows`).
+- **Comparar comercios (v1.1.200):** nunca por el texto exacto, que el banco cambia de un mes a otro: `storeKey` y `sameStore` (`04_sheetsWriter.gs`); para sumar,
+  `storeEntry` y `storeList` (`06_monthlySummary.gs`). A una persona (transferencias), por su nombre exacto: dos pueden empezar igual.
 - **Un solo *usual month* (v1.1.191):** `Year!P` y `usualMonth()` (`05_dailySummary.gs`, los dos correos) son la misma regla escrita dos veces: un cambio va en
   ambas (`tests/v291.test.js` las compara). Solo cuentan meses terminados. El ritmo de fin de mes no la usa: lo que falta por pagar es el promedio de
   los tres meses anteriores (`Year!W`, `pendingFixed`).
@@ -239,6 +247,8 @@ git push
 - **Las hojas derivadas** (Bank Transfers, Incoming Transfers, Raw_<BANCO>) **se reconstruyen desde Transactions** en
   cada actualización. Cualquier lista de hojas en el código debe incluir a todas (un olvido dejó Incoming Transfers
   sin formato). Mejor aún: derivar las listas de una sola fuente, como `BANK_ORDER`.
+- **La categoría de una transferencia está en dos hojas (v1.1.200):** Transactions y su hoja de transferencias. *Category written* (oculta, después del Id) guarda la que escribió el tracker:
+  solo si la celda difiere de ella se editó ahí (`syncCategoryEditsFrom`). Una diferencia entre dos copias no dice cuál cambió: antes se deshacía lo cambiado en Transactions.
 - **Las categorías (v1.1.70)** viven en `DEFAULT_CATEGORIES` con su grupo y si son fijas (`fixed`): el Dashboard y los
   dos resúmenes leen eso (antes cada uno tenía su lista y se separaron). El **orden en que se prueban las palabras
   clave es `CATEGORY_MATCH_ORDER`**, no el orden de la tabla: varias correcciones dependen de que una categoría se pruebe
@@ -252,7 +262,7 @@ git push
   que busque avisos o compras originales debe saltarse las partes (`isSplitPart`).
 - **Lo aprendido de las categorías a mano (v1.1.199):** `learnedCategories` (`04_sheetsWriter.gs`), solo en Recategorize y solo donde el tracker da *Unclassified*. No se guarda aparte: sale de las filas
   puestas a mano, que conservan en *Auto Category* la del tracker (si guardaran la aprendida dejarían de ser tuyas, y se perdería). Los nombres se comparan con `storeKey` (sin ciudad ni país);
-  uno genérico (`STORE_COMMON_WORD_RE`) no se aprende. Se descartó buscar cada tienda en la web: sin clave no hay un servicio que lo haga solo.
+  uno genérico o el nombre solo de una procesadora de pagos (`STORE_COMMON_WORD_RE`) no se aprende, y los códigos que cambian en cada cobro no cuentan (`withoutStoreCodes`, v1.1.200). Se descartó buscar cada tienda en la web: sin clave no hay un servicio que lo haga solo. 📘 Start here las lista (`learnedStores`).
 - **Una configuración vieja debe seguir funcionando** sin abrir el Wizard (ejemplo: el ingreso adicional único se migra
   a la lista nueva y el Dashboard lo muestra sin quedar en 0).
 
@@ -388,8 +398,8 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   `tools/promotions-update.md`; la tarea programada abre un PR, nunca escribe en `main`). Popular y BHD rechazan las
   lecturas automáticas (403): no se rodea el bloqueo; van a mano en la hoja. Falta: los reglamentos PDF de LAFISE
   (tarjetas y topes; usan *object streams*, que `09_pdfText.gs` no lee) y usarlas en "Which card for what".
-- **Tarea de promociones:** lee los tres bancos desde el 23 dic. (sus sitios se permiten en la red del entorno, en claude.ai/code). Nada avisa si la lista
-  está vieja. Una categoría más nueva que alguna versión en uso va en `alsoCategories` (v1.1.190), nunca en `categories`. Su PR cambia solo `data/promotions.json`: las pruebas usan una copia fija (v1.1.189). `bdi.com.do/tarjetas-de-credito/` da 404.
+- **Tarea de promociones:** lee los tres bancos desde el 23 dic. (sus sitios se permiten en la red del entorno, en claude.ai/code). El correo diario avisa si la
+  lista no tiene nada vigente (`promotionsGap`, desde el día 6 y los lunes; v1.1.200). Una categoría más nueva que alguna versión en uso va en `alsoCategories` (v1.1.190), nunca en `categories`. Su PR cambia solo `data/promotions.json`: las pruebas usan una copia fija (v1.1.189). `bdi.com.do/tarjetas-de-credito/` da 404.
 - **Retiros de efectivo (v1.1.169):** son gasto, pero no compras con tarjeta: `isCashWithdrawal` los saca de millas, cashback y promociones.
 - **Programas de tarjeta (v1.1.105):** una tarjeta nueva del catálogo con cashback necesita su entrada en `CARD_PROGRAMS`
   (y, si paga un tipo de gasto nuevo, una fila en `SPENDING_KINDS`): de ahí salen la tabla y los cálculos de los resúmenes.
@@ -424,6 +434,8 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
 - **IBKR:** un dividendo con su retención y una venta reales (v1.1.80; hoy según la documentación).
 - **BDI, estado de la tarjeta:** uno con un pago, cashback o consumos en US$ (v1.1.97; el texto no dice en qué columna va
   cada monto: los créditos se reconocen por el concepto y, si no cuadra, va a Unrecognized).
+- **BDI, transferencia de otro cliente de BDI a tu cuenta en otro banco (v1.1.200):** si pone tu correo, llega solo el aviso al beneficiario ("Pagado Por" otra
+  persona) y hoy se guarda como enviada, a tu nombre. Con uno real, leerlo como recibo ajeno (`:RCPT:`, `holderName()`).
 - **BDI, consumos (v1.1.184):** un correo con estado REVERSADA o ANULADA (solo, va a Unrecognized; junto a otra fila, se omite): si anula una
   compra ya guardada, debe restarla como DEVOLUCION.
 - **BANESCO y POPULAR, consumos (v1.1.186):** uno con estado Reversada, Anulada o Pendiente: ver si resta una compra ya guardada.

@@ -35,18 +35,18 @@ test('dedup: messageId, legacy rows and same-run repeats (E1)', () => {
   };
   const existing = [
     new Array(COLS).fill('header'),
-    row(h.date(2026, 9, 2), 'LAFISE', 297.25, 'm1_0'),
+    row(h.date(2026, 9, 2), 'LAFISE', 312.40, 'm1_0'),
     row(h.date(2026, 3, 1), 'BHD', 500, ''),         // legacy row, no MessageId
     row(h.date(2026, 9, 5), 'BANESCO', 1000, 'g1_0', 'BANESCO:E000000.A0000001')
   ];
   const index = h.ctx.buildExistingIndex(existing);
   const tx = (id, date, bank, amount, txRef) => ({ messageId: id, date, bank, amount, txRef });
   const incoming = [
-    tx('m1_0', h.date(2026, 9, 2), 'LAFISE', 297.25),   // same id → dup
+    tx('m1_0', h.date(2026, 9, 2), 'LAFISE', 312.40),   // same id → dup
     tx('m9_0', h.date(2026, 3, 1), 'BHD', 500),         // matches legacy row → dup
-    tx('m2_0', h.date(2026, 9, 5), 'LAFISE', 189.19),   // new
-    tx('m3_0', h.date(2026, 9, 5), 'LAFISE', 189.19),   // same day + amount, DIFFERENT email → new (v1.1.13)
-    tx('m2_0', h.date(2026, 9, 5), 'LAFISE', 189.19),   // repeated within this run → dup
+    tx('m2_0', h.date(2026, 9, 5), 'LAFISE', 204.60),   // new
+    tx('m3_0', h.date(2026, 9, 5), 'LAFISE', 204.60),   // same day + amount, DIFFERENT email → new (v1.1.13)
+    tx('m2_0', h.date(2026, 9, 5), 'LAFISE', 204.60),   // repeated within this run → dup
     tx('g2_0', h.date(2026, 9, 5), 'BANESCO', 1000, 'BANESCO:E000000.A0000001'), // same bank id, 2nd email → dup (v1.1.23)
     tx('g3_0', h.date(2026, 9, 6), 'BHD', 250, 'BHD:M1'),
     tx('g4_0', h.date(2026, 9, 6), 'BHD', 250, 'BHD:M1')  // same bank id twice in one run → dup

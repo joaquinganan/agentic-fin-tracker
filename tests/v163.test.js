@@ -11,7 +11,7 @@ const LAFISE_BANK = 'bancanet@notificaciones.lafise.com';
 test('an authorization code starting with "US" doesn\'t make a DOP purchase dollars (reported: Uber Eats DOP 390 saved as USD)', () => {
   const h = load();
   const r = parse(h, 'Servicio de Alerta - Nuevo Consumo', LAFISE_CARD, fixture('lafise_consumo_ubereats').replace('Autorización:\n000000', 'Autorización:\nUS34K7'));
-  assert.deepEqual(r.items.map(t => [t.currency, t.amount]), [['DOP', 297.25]]);
+  assert.deepEqual(r.items.map(t => [t.currency, t.amount]), [['DOP', 312.40]]);
   const cur = s => h.ctx.detectCurrencyFromMatch(s);
   assert.deepEqual([cur('Autorización: US34K7 Monto: 390'), cur('US$ 25.00'), cur('USD 25.00'), cur('RD$ 1,000.00')], ['DOP', 'USD', 'USD', 'DOP']);
 });
@@ -62,5 +62,5 @@ test('a real purchase whose footer mentions Bancanet is still read', () => {
   const r = parse(h, 'Servicio de Alerta - Nuevo Consumo', LAFISE_CARD,
     fixture('lafise_consumo_ubereats') + '\nRecuerda tu usuario de Bancanet. Si olvidaste tu contraseña temporal, recupérala en Bancanet.\n');
   assert.equal(r.status, 'ok');
-  assert.deepEqual(r.items.map(t => [t.currency, t.amount]), [['DOP', 297.25]]);
+  assert.deepEqual(r.items.map(t => [t.currency, t.amount]), [['DOP', 312.40]]);
 });

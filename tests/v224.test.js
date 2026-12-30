@@ -17,7 +17,7 @@ function book(size) {
     [h.date(2026, 9, 1), 'HAPI', 'Snapshot', 'GOOGL', 2, 300, 500, '', 'USD', 'manual', '', ''],
     [h.date(2026, 9, 1), 'HAPI', 'Snapshot', 'MSFT', 1, 400, 380, '', 'USD', 'manual', '', ''],
     [h.date(2026, 9, 1), 'HAPI', 'Snapshot', 'CASH', '', '', 25, '', 'USD', 'manual', '', ''],
-    [h.date(2026, 9, 27), 'Liquidity fund', 'Valuation', '', 50, 2277.6, '', '', 'DOP', 'manual', '', ''],
+    [h.date(2026, 9, 27), 'Liquidity fund', 'Valuation', '', 50, 2150.4, '', '', 'DOP', 'manual', '', ''],
     [h.date(2026, 9, 8), 'Pension fund', 'Valuation', '', '', '', 800000, '', 'DOP', 'manual', '', '']]);
   return { h, mock };
 }

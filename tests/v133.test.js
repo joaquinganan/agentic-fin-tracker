@@ -40,14 +40,14 @@ test('no action leaves a progress toast open — when it finishes, and when it f
 
 test('balance entries: validated, then saved as a Valuation row', () => {
   const h = load();
-  const ok = { account: 'Liquidity fund', kind: 'Fund', date: '2026-08-31', mode: 'units', units: '50.5', unitPrice: '2277.6', currency: 'DOP' };
+  const ok = { account: 'Liquidity fund', kind: 'Fund', date: '2026-08-31', mode: 'units', units: '50.5', unitPrice: '2150.4', currency: 'DOP' };
   assert.equal(h.ctx.validateValuationEntry(ok, '2026-09-26'), null);
   assert.match(h.ctx.validateValuationEntry(Object.assign({}, ok, { account: ' ' }), '2026-09-26'), /name/);
   assert.match(h.ctx.validateValuationEntry(Object.assign({}, ok, { date: '2026-10-02' }), '2026-09-26'), /future/);
   assert.match(h.ctx.validateValuationEntry(Object.assign({}, ok, { unitPrice: '0' }), '2026-09-26'), /greater than 0/);
   assert.match(h.ctx.validateValuationEntry({ account: 'Pension', date: '2026-08-31', mode: 'amount', amount: '', currency: 'DOP' }, '2026-09-26'), /balance must be/);
   const row = h.plain(h.ctx.valuationRow(ok));
-  assert.deepEqual(row.slice(1), ['Liquidity fund', 'Valuation', '', 50.5, 2277.6, '', '', 'DOP', 'manual', '', '']);
+  assert.deepEqual(row.slice(1), ['Liquidity fund', 'Valuation', '', 50.5, 2150.4, '', '', 'DOP', 'manual', '', '']);
   assert.equal(h.ctx.normalizeDateForCompare(h.ctx.valuationRow(ok)[0]), '2026-08-31');
   const pension = h.plain(h.ctx.valuationRow({ account: 'Pension', date: '2026-08-31', mode: 'amount', amount: '800000', currency: 'DOP' }));
   assert.deepEqual([pension[4], pension[5], pension[6]], ['', '', 800000]);
@@ -58,7 +58,7 @@ test('Add Fund / Pension Balance: a new row every statement, the account is list
   h.ctx.buildOrRefreshDashboard();
   const entry = (date, units, price) => ({ account: 'Liquidity fund', kind: 'Fund', date, mode: 'units', units, unitPrice: price, currency: 'DOP', notes: '' });
   assert.equal(h.addBalance(entry('2026-07-31', '50', '2262.1')), true);
-  assert.equal(h.addBalance(entry('2026-08-31', '50', '2277.6')), true);
+  assert.equal(h.addBalance(entry('2026-08-31', '50', '2150.4')), true);
   assert.equal(h.addBalance({ account: 'Pension fund', kind: 'Pension', date: '2026-08-31', mode: 'amount', amount: '800000', currency: 'DOP' }), true);
   const ledger = mock.ss.getSheetByName('Investment Ledger')._rows(12);
   assert.equal(ledger.filter(r => r[2] === 'Valuation').length, 3, 'rows are added, never overwritten');
@@ -67,7 +67,7 @@ test('Add Fund / Pension Balance: a new row every statement, the account is list
   // v1.1.117: Other accounts — the account in B, its value in D
   const holdings = holdingRows(h, mock.ss.getSheetByName('Holdings'));
   const fund = holdings.find(r => r.ticker === 'Liquidity fund');
-  assert.equal(fund.weightBar, 50 * 2277.6, 'the latest statement');
+  assert.equal(fund.weightBar, 50 * 2150.4, 'the latest statement');
   assert.ok(holdings.find(r => r.ticker === 'Pension fund'));
   assert.notEqual(lastToast(mock).timeout, -1);
   assert.match(mock.ui.alerts[mock.ui.alerts.length - 1], /Balance saved[\s\S]*Pension fund — DOP 800,000.00 as of 2026-08-31/);

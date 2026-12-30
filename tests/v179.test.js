@@ -139,7 +139,7 @@ test('a whole run: a LAFISE alert and the statement in the same search; a second
   mock.ss.insertSheet('Custom Rules').appendRow(['UserEmail', 'Category', 'Keyword', 'Timestamp']);
   h.ctx.statementPdfText = () => STMT();
   const consumo = { getId: () => 'a1', getFrom: () => 'LAFISE CF <notificaciones@bancolafise.com>', getSubject: () => 'Servicio de Alerta - Nuevo Consumo',
-    getDate: () => h.date(2026, 9, 12, 20), getPlainBody: () => fixture('lafise_consumo_ubereats').replace('02/09/2026', '12/09/2026').replace('DOP 297.25', 'DOP 650.00'),
+    getDate: () => h.date(2026, 9, 12, 20), getPlainBody: () => fixture('lafise_consumo_ubereats').replace('02/09/2026', '12/09/2026').replace('DOP 312.40', 'DOP 650.00'),
     getBody: () => '', getThread: () => null };
   mock.gmail.threads.push(fakeThread('t-alert', [consumo]));
   mock.gmail.threads.push(fakeThread('t-stmt', [statementMessage(h, 'm-stmt')]));

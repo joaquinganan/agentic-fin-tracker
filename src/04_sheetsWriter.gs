@@ -198,6 +198,20 @@ function getOrCreateRawBankSheet(bank) {
  * sheet where you review transfers didn't show which ones still had none.
  */
 const TRANSFERS_HEADERS = ["Date", "Bank", "Beneficiary / Description", "Category", "Amount", "Currency", "Email Subject", "Id"];   // v1.1.39: Id (hidden)
+// v1.1.200: right after the Id, hidden too: the category the tracker wrote in the row. Only one that differs from it was typed in that sheet
+const TRANSFERS_WRITTEN = "Category written";
+const TRANSFERS_WRITTEN_COL = TRANSFERS_HEADERS.length + 1;
+
+function hasWrittenColumn(sheet) { return sheet.getLastColumn() >= TRANSFERS_WRITTEN_COL && sheet.getRange(1, TRANSFERS_WRITTEN_COL).getValue() === TRANSFERS_WRITTEN; }
+/** v1.1.200: gives a transfer sheet that column, inside its filter (sorted from its menu, a column outside stays behind). Something of yours there moves right. */
+function ensureWrittenColumn(sheet) {
+  if (hasWrittenColumn(sheet)) return;
+  if (sheet.getLastColumn() >= TRANSFERS_WRITTEN_COL) sheet.insertColumnsAfter(TRANSFERS_HEADERS.length, 1);
+  ensureColumnCapacity(sheet, TRANSFERS_WRITTEN_COL);
+  sheet.getRange(1, TRANSFERS_WRITTEN_COL).setValue(TRANSFERS_WRITTEN);
+  sheet.hideColumns(TRANSFERS_WRITTEN_COL);
+  ensureAutoFilter(sheet, TRANSFERS_WRITTEN_COL, 2000);
+}
 
 /**
  * v1.1.2: dedicated sheet for Type = "Transfer" rows.
@@ -226,7 +240,9 @@ function getOrCreateTransfersSheet(name) {
  * v1.1.24: widens each visible column to fit its content, never narrower
  * than it is now (so a width you set by hand is kept) and never wider than
  * `max`. autoResizeColumns() fits text tightly, so `pad` leaves room for the
- * filter button in the header. Hidden columns are left alone.
+ * filter button in the header. Hidden columns are left alone. v1.1.200
+ * (reported): no cell at its right cuts the last visible column's text, which
+ * ran past the table; that one may reach `edge`.
  */
 // v1.1.80: the sheets whose styling sets every column back to a base width on every run (styleLedgerSheet,
 // styleHistorySheet, styleAccountsSheet): they get the fitted widths back after it. A test checks this list against
@@ -234,7 +250,7 @@ function getOrCreateTransfersSheet(name) {
 function widthsResetByStyle() { return [INVESTMENT_LEDGER_SHEET, HISTORY_SHEET, INVESTMENT_ACCOUNTS_SHEET]; }
 
 function autoFitColumns(sheet, options) {
-  const o = Object.assign({ min: 60, max: 420, pad: 24 }, options || {});
+  const o = Object.assign({ min: 60, max: 420, pad: 24, edge: 0 }, options || {});
   const lastCol = sheet.getLastColumn();
   const lastRow = sheet.getLastRow();
   if (lastCol < 1 || lastRow < 1) return;
@@ -254,14 +270,16 @@ function autoFitColumns(sheet, options) {
   try { last = JSON.parse(props.getProperty(key) || 'null'); } catch (error) { last = null; }
   const known = last && last.id === sheet.getSheetId() && last.cols;
   const grown = known ? lens.findIndex((n, c) => c >= 1 && !(last.cols[c] && n <= last.cols[c].len)) : -1;
-  if (known && grown === -1) {
+  // v1.1.200: one fitted before `edge` existed, with that column at the old limit, is fitted once more
+  const outer = known ? Object.keys(last.cols).filter(c => last.cols[c].width).pop() : '', cutShort = !!outer && o.edge > o.max && !last.edge && last.cols[outer].width >= o.max;
+  if (known && grown === -1 && !cutShort) {
     // nothing wider: only a sheet whose styling just set its base widths gets the fitted ones back (writes, no reads)
     if (STYLED_NOT_FITTED[sheet.getName()]) {   // v1.1.173: only when this run styled it
       Object.keys(last.cols).forEach(c => { if (last.cols[c].width) sheet.setColumnWidth(Number(c), last.cols[c].width); });
     }
     return;
   }
-  Logger.log('↔ Column widths fitted: ' + sheet.getName() + ' (' + (!last ? 'first fit' : !known ? 'a new sheet' : 'longer text') + ')');
+  Logger.log('↔ Column widths fitted: ' + sheet.getName() + ' (' + (!last ? 'first fit' : !known ? 'a new sheet' : grown === -1 ? 'its last column was cut short' : 'longer text') + ')');
   // in one pass: every width read first, one fit per run of visible columns, then every width set — each read after a
   // write makes Sheets apply the pending changes
   const cols = [];
@@ -274,10 +292,11 @@ function autoFitColumns(sheet, options) {
   }
   cols.forEach(x => { x.fitted = sheet.getColumnWidth(x.c) + o.pad; });
   const seen = { id: sheet.getSheetId(), cols: {} };
+  if (o.edge) seen.edge = true;
   for (let c = 1; c <= lastCol; c++) seen.cols[c] = { len: lens[c] };   // hidden columns too: no width of theirs is set
   // the cap only limits automatic growth — a width you set by hand is never reduced
-  cols.forEach(x => {
-    const width = Math.max(x.before, Math.min(o.max, Math.max(o.min, x.fitted)));
+  cols.forEach((x, i) => {
+    const width = Math.max(x.before, Math.min(i === cols.length - 1 ? Math.max(o.max, o.edge) : o.max, Math.max(o.min, x.fitted)));
     sheet.setColumnWidth(x.c, width);
     seen.cols[x.c].width = width;
   });
@@ -308,8 +327,8 @@ function dataSheetLayout(name) {
     return { cols: TX_NUM_COLS, merchant: TX_COL.MERCHANT + 1, category: TX_COL.CATEGORY + 1, amount: TX_COL.AMOUNT + 1,
       currency: TX_COL.CURRENCY + 1, type: TX_COL.TYPE + 1, transfersOnlyWhenType: true };
   }
-  if (name === 'Bank Transfers' || name === INCOMING_SHEET) return { cols: TRANSFERS_HEADERS.length, merchant: 3, category: 4, amount: 5, currency: 6, allTransfers: true };
-  if (name.indexOf('Raw_') === 0) return { cols: 8, merchant: 3, category: 4, amount: 5, currency: 6, type: 2 };
+  if (name === 'Bank Transfers' || name === INCOMING_SHEET) return { cols: TRANSFERS_HEADERS.length, merchant: 3, category: 4, amount: 5, currency: 6, subject: 7, allTransfers: true };
+  if (name.indexOf('Raw_') === 0) return { cols: 8, merchant: 3, category: 4, amount: 5, currency: 6, subject: 8, type: 2 };
   return null;
 }
 
@@ -359,6 +378,7 @@ function styleDataSheet(sheet, L, palette) {
   sheet.getRange(2, L.amount, rows, 1).setNumberFormat('#,##0.00').setHorizontalAlignment('right');
   sheet.getRange(2, L.currency, rows, 1).setHorizontalAlignment('center');
   if (L.type) sheet.getRange(2, L.type, rows, 1).setHorizontalAlignment('center');
+  if (L.subject) sheet.getRange(2, L.subject, rows, 1).setWrapStrategy(SpreadsheetApp.WrapStrategy.CLIP);   // v1.1.200: the last one in sight
   sheet.setConditionalFormatRules(dataSheetRules(sheet, L, palette));
 }
 
@@ -484,7 +504,7 @@ function autoFitDataSheets(only) {   // v1.1.193: `only`, name → whether to fi
       name === HISTORY_SHEET;
     if (!isData) return;
     try {
-      autoFitColumns(sheet);
+      autoFitColumns(sheet, dataSheetLayout(name) ? { edge: 560 } : {});
       if (STYLED_NOT_FITTED[name]) { rememberSheetStyle(name, STYLED_NOT_FITTED[name]); delete STYLED_NOT_FITTED[name]; }   // v1.1.173
     } catch (error) { Logger.log("Could not fit columns on " + name + ": " + error); }
   });
@@ -791,6 +811,22 @@ function findReceiptPair(index, e) {
   return best;
 }
 
+/**
+ * v1.1.200: BDI's transfers to another bank saved before their number was read (no TxRef), by day and amount: how many notices as the sender more
+ * than copies as the beneficiary (extractBDITransferTransactions). A copy you delete is read again by the next run: it must not come back. Pure.
+ */
+function bdiNotice(bank, type, subject) {   // 1 the sender's, -1 the copy, 0 anything else
+  const m = bank === 'BDI' && type === 'Transfer' && /Interbancaria( Beneficiario)?\s*$/i.exec(String(subject || ''));
+  return m ? (m[1] ? -1 : 1) : 0;
+}
+function bdiNoticeKey(date, currency, amount) { return normalizeDateForCompare(date) + '|' + incomingKey('BDI', currency, amount); }
+function savedWithoutNumber(index, t) {
+  const kind = bdiNotice(t.bank, t.type, t.subject), key = kind && bdiNoticeKey(t.date, t.currency, t.amount), extra = (index.unnumbered || {})[key] || 0;
+  if (!(extra * kind < 0)) return false;
+  index.unnumbered[key] += kind;
+  return true;
+}
+
 function buildExistingIndex(values) {
   const messageIds = new Set();
   const legacyKeys = new Set();
@@ -800,6 +836,7 @@ function buildExistingIndex(values) {
   const received = {};   // v1.1.192
   const accounts = {};   // v1.1.195
   const card = {};
+  const unnumbered = {};   // v1.1.200
   for (let i = 1; i < values.length; i++) {
     const row = values[i];
     const id = row[TX_COL.MESSAGE_ID];
@@ -817,6 +854,8 @@ function buildExistingIndex(values) {
       learnReceiptAccount(accounts, e.ref, e.bank, e.day);
     }
     const type = row[TX_COL.TYPE] || 'Transaction';
+    const notice = row[TX_COL.TX_REF] || !row[TX_COL.DATE] ? 0 : bdiNotice(row[TX_COL.BANK], type, row[TX_COL.SUBJECT]);
+    if (notice) { const key = bdiNoticeKey(row[TX_COL.DATE], row[TX_COL.CURRENCY], row[TX_COL.AMOUNT]); unnumbered[key] = (unnumbered[key] || 0) + notice; }
     if (row[TX_COL.DATE] && isOutgoingPairRow(type, row[TX_COL.AMOUNT], row[TX_COL.TX_REF])) {   // v1.1.80
       const key = incomingKey(row[TX_COL.BANK], row[TX_COL.CURRENCY], row[TX_COL.AMOUNT]);
       (outgoing[key] = outgoing[key] || []).push({ day: dayNumber(row[TX_COL.DATE]), statement: isStatementOutRef(row[TX_COL.TX_REF]), paired: false });
@@ -826,7 +865,7 @@ function buildExistingIndex(values) {
       addCardEntry({ card: card }, cardPairKey(row[TX_COL.BANK], type, row[TX_COL.AMOUNT]), entry);
     }
   }
-  const index = { messageIds: messageIds, legacyKeys: legacyKeys, refs: refs, incoming: incoming, outgoing: outgoing, received: received, accounts: accounts, card: card };
+  const index = { messageIds: messageIds, legacyKeys: legacyKeys, refs: refs, incoming: incoming, outgoing: outgoing, received: received, accounts: accounts, card: card, unnumbered: unnumbered };
   // both copies saved before v1.1.66: paired now, so neither is taken as the copy of a later credit
   Object.keys(incoming).forEach(key => incoming[key].forEach(e => {
     if (!e.statement || e.paired) return;
@@ -857,7 +896,7 @@ function selectNewTransactions(transactions, index) {
     const ref = t.txRef ? String(t.txRef) : '';
     // v1.1.23: the bank's own transaction id wins — the same BANESCO transfer notice
     // arrived twice (identical content, two Gmail messages, so two message ids).
-    if ((id && index.messageIds.has(id)) || index.legacyKeys.has(key) || (ref && index.refs.has(ref))) {
+    if ((id && index.messageIds.has(id)) || index.legacyKeys.has(key) || (ref && index.refs.has(ref)) || savedWithoutNumber(index, t)) {
       duplicates++;
       continue;
     }
@@ -1011,21 +1050,38 @@ function isManualCategory(row, computedCategory) {
 }
 
 /**
+ * v1.1.200: a name without the codes some stores add, others at each charge ("MUSICAPP*P47A284D4A", "TELEFONO PAGO 8095550123"): five digits in a
+ * row, or eight letters and digits or more with a letter between two digits. "FD05" is a branch, "2026" a year; the first word is the name. Pure.
+ */
+function withoutStoreCodes(name) {
+  let words = 0;
+  return String(name === null || name === undefined ? '' : name).replace(/[A-Za-z0-9]+/g, w => (words++ && (/\d{5}/.test(w) || (w.length >= 8 && /\d[A-Za-z]+\d/.test(w))) ? ' ' : w));
+}
+
+/**
  * v1.1.199: a store's name without its city and country, which each bank writes its own way ("X SANTO DOMINGO DOM", "X Santo Domingododom",
- * "X DISTRITO NACI"). A single word keeps its city unless the country follows it: "HOTEL SANTIAGO" is not "HOTEL". Pure.
+ * "X DISTRITO NACI"). A single word keeps its city unless the country follows it: "HOTEL SANTIAGO" is not "HOTEL". v1.1.200: nor its codes. Pure.
  */
 const STORE_CITY_RE = /^(.+?) (?:SANTO DOMIN[A-Z]*|DISTRITO NACI[A-Z]*|SANTIAGO|PUNTA CANA)(?: (?:ESTE|OESTE|NORTE|DE GUZ[A-Z]*|REP[A-Z]*))*( DOM)?$/;
 function storeKey(name) {
-  const text = String(name === null || name === undefined ? '' : name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+  const text = withoutStoreCodes(name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
   const m = text.match(STORE_CITY_RE);
   if (m && (m[2] || /DODOM$|SDDOM$/.test(text) || m[1].indexOf(' ') !== -1)) return m[1];
   return text.replace(/(.) DOM$/, '$1');
 }
+/** v1.1.200: whether two storeKeys are one store: the same, or two words or more of one and the other goes on ("X COM CITY", "X COM CITY USA"),
+ *  unless those words are any company's ("OPERADORA DE"). Pure. */
+function sameStore(a, b) {
+  const [less, more] = a.length <= b.length ? [a, b] : [b, a];
+  return less === more || (less.indexOf(' ') !== -1 && more.indexOf(less + ' ') === 0 && !less.split(' ').every(w => STORE_COMMON_WORD_RE.test(w)));
+}
 
-// v1.1.199: words that don't tell one store from another. Banks cut names short: "INVERSIONES" or "OPERADORA DE" can be any company
+// v1.1.199: words that don't tell one store from another. Banks cut names short: "INVERSIONES" or "OPERADORA DE" can be any company.
+// v1.1.200: nor does the payment company's name alone ("PAYPAL", "CARDNET"), or a word of the charge itself ("PAGO", "VENTAS ONLINE")
 const STORE_COMMON_WORD_RE = new RegExp('^(?:[A-Z]|INVERSION[A-Z]*|OPERADOR[A-Z]*|COMERCIAL[A-Z]*|DISTRIBUID[A-Z]*|IMPORTAD[A-Z]*|CORPORACI[A-Z]*|CORP|' +
   'EMPRESA[A-Z]*|SERVICIO[A-Z]*|SOLUCION[A-Z]*|NEGOCIO[A-Z]*|GRUPO|COMPANIA|CIA|CONSORCIO|TIENDAS?|PLAZA|CENTRO|SRL|SA|EIRL|DE|DEL|LA|EL|LOS|LAS|EN|' +
-  'SANTO|DOMINGO|ESTE|OESTE|NORTE|DISTRITO|NACIONAL|SANTIAGO|PUNTA|CANA|DOM|RD)$');
+  'PAYPAL|CARDNET|AZUL|VISANET|SQ|SUMUP|STRIPE|MERCADOPAGO|PAYU|EBANX|DLO|DLOCAL|PAGOS?|COMPRAS?|POS|CONSUMOS?|ECOMM[A-Z]*|INTERNET|ONLINE|WEB|VENTAS?|SUCURSAL|OFICINA|' +
+  'PRODUCTOS?|INDUSTRIAS?|VARIOS|\\d+|SANTO|DOMINGO|ESTE|OESTE|NORTE|DISTRITO|NACIONAL|SANTIAGO|PUNTA|CANA|DOM|RD)$');
 
 /** v1.1.199: the store of a purchase the tracker has no category for ('' for anything else). `computed`: computeRecategorization's. */
 function unknownStore(row, computed) {
@@ -1040,26 +1096,38 @@ function unknownStore(row, computed) {
  * v1.1.199 (asked: a store categorized by hand was Unclassified again at its next purchase): what your categories teach. One set by hand
  * on a purchase of a store the tracker doesn't know is that store's: { by: { store: category }, mixed: [stores given more than one] }, and
  * a mixed one is not guessed. Exclude, Split and Investments & savings are about one purchase, not its store. Nothing is stored: it is
- * read from Transactions each time, so clearing or changing the category you set undoes or corrects the rest. Pure.
+ * read from Transactions each time, so clearing or changing the category you set undoes or corrects the rest. v1.1.200: `from`, the row that taught it. Pure.
  */
 function learnedCategories(values, computed) {
-  const by = {}, mixed = {};
+  const by = {}, mixed = {}, from = {};
   values.forEach((row, i) => {
     const store = unknownStore(row, computed[i]);
     if (!store || !isManualCategory(row, computed[i].category)) return;
     const category = canonicalCategory(legacyCategoryFor(row[TX_COL.CATEGORY], FALLBACK_CATEGORY) || row[TX_COL.CATEGORY]);
     if (category === FALLBACK_CATEGORY || !isSpendingCategory(category)) return;
     if (by[store] && by[store] !== category) mixed[store] = true;
-    by[store] = category;
+    by[store] = category; from[store] = row;
   });
   Object.keys(mixed).forEach(store => { delete by[store]; });
-  return { by: by, mixed: Object.keys(mixed) };
+  return { by: by, mixed: Object.keys(mixed), from: from };
+}
+/** v1.1.200: the same, from what Transactions says now, to show it: { stores: [{ store, category, day, more }], mixed }. Pure. */
+function learnedStores(values) {
+  const said = values.map(r => ({ type: r[TX_COL.TYPE] || 'Transaction', category: String(r[TX_COL.AUTO_CATEGORY] || '') })), learned = learnedCategories(values, said), more = {};
+  values.forEach((r, i) => {   // what it gave to others: its category, by the tracker
+    const store = unknownStore(r, { type: said[i].type, category: FALLBACK_CATEGORY });
+    if (learned.by[store] === said[i].category && String(r[TX_COL.CATEGORY]) === said[i].category) more[store] = (more[store] || 0) + 1;
+  });
+  return { mixed: learned.mixed.sort(), stores: Object.keys(learned.by).sort().map(s => ({ store: s, category: learned.by[s], more: more[s] || 0,
+    day: learned.from[s][TX_COL.DATE] ? normalizeDateForCompare(learned.from[s][TX_COL.DATE]) : '' })) };
 }
 
 /**
  * v1.1.39: Bank Transfers is rebuilt from Transactions on every run, so a category typed THERE was lost. Before
  * recategorizing, a Bank Transfers category that differs from its Transactions row is copied back as your own.
  * Rows are matched by the hidden Id (Gmail message id), or — on a sheet from before it — by date, beneficiary and amount.
+ * v1.1.200 (reported: one cleared or changed in Transactions came back): a difference is an edit made there only if it isn't
+ * the category the tracker wrote (TRANSFERS_WRITTEN); otherwise the one that changed is Transactions, and it stays.
  */
 function syncTransferCategoryEdits(txValues) {
   // v1.1.51: Bank Transfers and Incoming Transfers alike
@@ -1072,7 +1140,9 @@ function syncCategoryEditsFrom(sheetName, rowType, txValues) {
   const width = Math.max(sheet.getLastColumn(), TRANSFERS_HEADERS.length);
   const header = sheet.getRange(1, 1, 1, width).getValues()[0];
   if (header[3] !== 'Category') return [];
-  const idCol = header.indexOf('Id');
+  const idCol = header.indexOf('Id'), written = header.indexOf(TRANSFERS_WRITTEN);
+  // a sheet from v1.1.54 to v1.1.199: what is typed there reaches Transactions at once (onEditTransferCategory), so the difference is Transactions'
+  if (idCol !== -1 && written === -1) return [];
   const keyOf = (date, merchant, amount) => normalizeDateForCompare(date) + '|' + String(merchant).trim() + '|' + Number(amount);
   const byId = {}, byKey = {};
   txValues.forEach((r, i) => {
@@ -1086,6 +1156,7 @@ function syncCategoryEditsFrom(sheetName, rowType, txValues) {
     const i = idCol !== -1 && b[idCol] && byId[String(b[idCol])] !== undefined ? byId[String(b[idCol])] : byKey[keyOf(b[0], b[2], Math.abs(Number(b[4]) || 0))];
     if (i === undefined) return;
     const edited = String(b[3] || '').trim();
+    if (written !== -1 && edited === String(b[written] || '').trim()) return;
     if (edited && edited !== String(txValues[i][TX_COL.CATEGORY] || '').trim()) {
       txValues[i][TX_COL.CATEGORY] = edited;
       changed.push(i);
@@ -1433,7 +1504,8 @@ function rebuildDerivedSheets(notImported) {
   });
 
   const fill = (sheet, rows) => {
-    replaceRows(sheet, rows, TRANSFERS_HEADERS.length);   // v1.1.187
+    ensureWrittenColumn(sheet);   // v1.1.200
+    replaceRows(sheet, rows.map(r => r.concat([r[3]])), TRANSFERS_WRITTEN_COL);   // v1.1.187: one write
     if (!rows.length) return;
     sheet.getRange(2, 1, rows.length, 1).setNumberFormat('yyyy-MM-dd');
     sheet.getRange(2, 5, rows.length, 1).setNumberFormat('#,##0.00');
@@ -3168,12 +3240,20 @@ function onEditTransferCategory(e) {
   const tx = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(TRANSACTIONS_SHEET);
   if (!tx || tx.getLastRow() < 2) return;
   const ids = tx.getRange(2, TX_COL.MESSAGE_ID + 1, tx.getLastRow() - 1, 1).getValues().map(r => String(r[0]));
-  rows.forEach(r => {
+  const byCategory = {}, column = columnLetter(TX_COL.CATEGORY + 1), written = hasWrittenColumn(sheet) ? sheet.getRange(first, TRANSFERS_WRITTEN_COL, n, 1).getValues() : null;
+  rows.forEach((r, i) => {
     const id = String(r[ID - 1] || '').trim();
     if (!id) return;                                   // typed by hand: saved at the next update
     const at = ids.indexOf(id);
-    if (at !== -1) tx.getRange(at + 2, TX_COL.CATEGORY + 1).setValue(String(r[CAT - 1] || '').trim());
+    if (at === -1) return;
+    const category = String(r[CAT - 1] || '').trim();
+    (byCategory[category] = byCategory[category] || []).push(column + (at + 2));
+    if (written) written[i][0] = category;
   });
+  // v1.1.200: a write per category, not one per row: a paste of 100 rows made 200, and Google cuts onEdit at 30 seconds
+  const pasted = Object.keys(byCategory);
+  pasted.forEach(category => tx.getRangeList(byCategory[category]).setValue(category));
+  if (written && pasted.length) sheet.getRange(first, TRANSFERS_WRITTEN_COL, n, 1).setValues(written);   // it got there: one set later in Transactions wins
 }
 
 /** Rows typed by hand in Incoming Transfers → Transactions (Type Incoming, negative, your category kept). */
@@ -3274,13 +3354,15 @@ function importTypedTransferRows(sheetName, type, now) {
       amount: incoming ? -amount : amount, currency: VALID_CURRENCIES.has(cur) ? cur : 'DOP', category: String(r[3] || '').trim(),
       autoCategory: AUTO_NONE, type: type, description: merchant, reversal: false, timeKey: '', txRef: '',
       subject: 'Added by hand in ' + sheetName, timestamp: now.toISOString(), messageId: id, isCredit: incoming, isCashback: false });
-    ids.push([i + 2, id]);
+    ids.push([i + 2, id, r[3]]);
   });
   if (add.length) {
     if (saveTransactions(add).failed) throw new Error('Transactions could not be written');
     // never imported twice, even if the rebuild doesn't follow. v1.1.187: after saving — a run cut in between left rows
     // that looked saved and were not, and the next one erased them
-    ids.forEach(([row, id]) => sheet.getRange(row, W).setValue(id));
+    // v1.1.200: with the category it was saved with, in the same write: cut here, one changed in Transactions was undone by this row's
+    const tracked = hasWrittenColumn(sheet);
+    ids.forEach(([row, id, category]) => sheet.getRange(row, W, 1, tracked ? 2 : 1).setValues([tracked ? [id, category] : [id]]));
     // v1.1.58: read back what was saved — a row without its date is dated now, and the log says so
     const want = {};
     add.forEach(t => { want[t.messageId] = t.date; });

@@ -66,7 +66,7 @@ test('positions: latest snapshot is the base, later movements apply, average cos
     [[2026, 9, 10], 'HAPI', 'Sell', 'UNH', 0.4, 410.5, 164.2, 0.15, 'USD'],
     [[2026, 9, 20], 'IBKR', 'Buy', 'VOO', 1, 500, 500, 0, 'USD'],            // an account with no snapshot starts from zero
     [[2026, 7, 31], 'BHD Fondo', 'Valuation', '', 40, 2262.1, '', '', 'DOP'],
-    [[2026, 8, 31], 'BHD Fondo', 'Valuation', '', 40, 2277.6, '', '', 'DOP'],
+    [[2026, 8, 31], 'BHD Fondo', 'Valuation', '', 40, 2150.4, '', '', 'DOP'],
   ]);
   const r = h.plain(h.ctx.computeHoldings(rows, { usdRate: 59.5, year: 2026 }));
   const p = Object.fromEntries(r.positions.map(x => [x.account + ' ' + x.ticker, x]));
@@ -79,7 +79,7 @@ test('positions: latest snapshot is the base, later movements apply, average cos
   const cash = Object.fromEntries(r.cash.map(c => [c.account, c]));
   assert.equal(cash.HAPI.amount, +(10 + 5950 / 59.5 - 400.15 + 164.05).toFixed(2));
   assert.equal(cash.HAPI.estimated, true, 'a DOP deposit makes the cash an estimate');
-  assert.deepEqual(r.valuations.map(v => [v.account, +v.value.toFixed(2), v.day]), [['BHD Fondo', 91104, '2026-08-31']]);
+  assert.deepEqual(r.valuations.map(v => [v.account, +v.value.toFixed(2), v.day]), [['BHD Fondo', 86016, '2026-08-31']]);
   assert.equal(+r.totals.dividendsYtd.toFixed(2), 1.95);
   assert.equal(+r.totals.feesYtd.toFixed(2), 0.6, 'every order fee of the year, before or after the snapshot');
   assert.equal(r.totals.contributionsYtd.DOP, 5950);

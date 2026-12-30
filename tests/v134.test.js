@@ -48,7 +48,7 @@ function holdingsBook() {
     [h.date(2026, 9, 1), 'HAPI', 'Snapshot', 'GOOGL', 2, 300, 500, '', 'USD', 'manual', '', ''],
     [h.date(2026, 9, 1), 'HAPI', 'Snapshot', 'ETHUSD', 0.5, 2600, 1100, '', 'USD', 'manual', '', ''],
     [h.date(2026, 9, 1), 'HAPI', 'Snapshot', 'CASH', '', '', 10, '', 'USD', 'manual', '', ''],
-    [h.date(2026, 9, 27), 'Liquidity fund', 'Valuation', '', 50, 2277.6, '', '', 'DOP', 'manual', '', ''],   // units × price
+    [h.date(2026, 9, 27), 'Liquidity fund', 'Valuation', '', 50, 2150.4, '', '', 'DOP', 'manual', '', ''],   // units × price
     [h.date(2026, 9, 8), 'Pension fund', 'Valuation', '', '', '', 800000, '', 'DOP', 'manual', '', '']]);     // a balance
   return { h, mock };
 }
@@ -62,7 +62,7 @@ test('Holdings: dates are real dates with one format — units and balance entri
   const fund = rows.find(r => r.ticker === 'Liquidity fund'), pension = rows.find(r => r.ticker === 'Pension fund');
   for (const r of [fund, pension]) assert.equal(typeof r.sourceRaw.getFullYear, 'function', r.ticker + ': As of is a Date, not text');
   assert.ok(sheet.styles.some(s => s.m === 'setNumberFormat' && s.v === 'yyyy-mm-dd' && s.rect.c1 === 18 && s.rect.r1 === fund.row));
-  assert.match(String(fund.weight), /^50 × 2,277.60 {2}· {2}Sep 27$/);
+  assert.match(String(fund.weight), /^50 × 2,150.40 {2}· {2}Sep 27$/);
   const perf = rows.find(r => r.value === 'All accounts');   // Performance: account in K, since in L
   assert.equal(typeof perf.day.getFullYear, 'function', 'Tracked since is a Date too');
 });

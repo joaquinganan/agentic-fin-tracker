@@ -40,20 +40,20 @@ test('LAFISE second template as Gmail gives it ("*COMERCIO: *…"): read in DOP 
   const usd = parseBody(h, ...F.lafiseDetail, fixture('lafise_consumo_detalle_tc_usd'));
   assert.deepEqual(usd.items.map(x => row(x).slice(0, 5)), [['LAFISE', 'Transaction', 'USD', 12.34, 'TIENDA*DIGITAL EJEMPLO Stockholm SE']], 'the * inside a name stays');
   const first = parseBody(h, 'Servicio de Alerta - Nuevo Consumo', 'LAFISE CF <notificaciones@bancolafise.com>', fixture('lafise_consumo_ubereats'));
-  assert.deepEqual(first.items.map(x => row(x).slice(0, 5)), [['LAFISE', 'Transaction', 'DOP', 297.25, 'UBER EATS-W*UBER EATS- SANTO DOMINGO DOM']]);
+  assert.deepEqual(first.items.map(x => row(x).slice(0, 5)), [['LAFISE', 'Transaction', 'DOP', 312.40, 'UBER EATS-W*UBER EATS- SANTO DOMINGO DOM']]);
 });
 
 test('LAFISE first template: the currency written next to the amount wins over anything else in the email', () => {
   const h = load();
   const withNoise = fixture('lafise_consumo_ubereats').replace('Autorización:\n000000', 'Autorización:\nUS 4000123');
-  assert.deepEqual(h.plain(h.ctx.extractLAFISETransactions(withNoise)).map(x => [x.currency, x.amount]), [['DOP', 297.25]],
+  assert.deepEqual(h.plain(h.ctx.extractLAFISETransactions(withNoise)).map(x => [x.currency, x.amount]), [['DOP', 312.40]],
     'the context alone said USD: the first currency-like token anywhere between the merchant and the amount');
-  assert.deepEqual(h.plain(h.ctx.extractLAFISETransactions(fixture('lafise_consumo_ubereats').replace('DOP 297.25', 'USD 6.50'))).map(x => x.currency), ['USD']);
+  assert.deepEqual(h.plain(h.ctx.extractLAFISETransactions(fixture('lafise_consumo_ubereats').replace('DOP 312.40', 'USD 6.50'))).map(x => x.currency), ['USD']);
   // v1.1.63: with no currency next to the amount, an authorization code like "US 4000123" is not dollars (reported: a
   // DOP purchase saved as USD) — a real "US$" in the context still is
-  assert.deepEqual(h.plain(h.ctx.extractLAFISETransactions(withNoise.replace('DOP 297.25', '297.25'))).map(x => x.currency), ['DOP'],
+  assert.deepEqual(h.plain(h.ctx.extractLAFISETransactions(withNoise.replace('DOP 312.40', '312.40'))).map(x => x.currency), ['DOP'],
     'no currency next to the amount: an authorization code is not a currency');
-  assert.deepEqual(h.plain(h.ctx.extractLAFISETransactions(withNoise.replace('US 4000123', 'US$ 4000123').replace('DOP 297.25', '297.25'))).map(x => x.currency), ['USD']);
+  assert.deepEqual(h.plain(h.ctx.extractLAFISETransactions(withNoise.replace('US 4000123', 'US$ 4000123').replace('DOP 312.40', '312.40'))).map(x => x.currency), ['USD']);
 });
 
 test('Gmail bold never changes what the newer extractors read: every fixture, each line in *…*, gives the same rows', () => {

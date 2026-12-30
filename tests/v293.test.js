@@ -166,10 +166,12 @@ test('no value near January 1: the account says so, the year has no total, and i
   assert.deepEqual([...new Set(positions.slice(1).map(x => x.account))], ['My fund', 'My pension']);
 });
 
-test('money in a broker and nothing bought yet: its cash is its value; a savings account is left out', () => {
+test('money in a broker and nothing bought yet: its cash is its value; a savings account counts in nothing', () => {
   const { of, positions } = record({ held: HELD.concat([['NEW', 'CASH', '', '', 500]]), opts: { savings: ['My savings'] },
     rows: r => ledger2026(r).concat(DECEMBER(r), [r(2026, 12, 1, 'NEW', 'Deposit', { amount: 500 }), r(2026, 12, 1, 'My savings', 'Valuation', { amount: 9999 })]) });
-  assert.deepEqual([of('NEW').end, of('NEW').gain, of('My savings')], [500, 0, undefined]);
+  assert.deepEqual([of('NEW').end, of('NEW').gain], [500, 0]);
+  // v1.1.200 (asked): it has its row, apart (it had none): the TOTAL is still the investments alone
+  assert.equal(of('My savings').status, 'savings'); near(of('TOTAL').end, positions[0].value); near(of('INVESTED + SAVINGS').end, of('TOTAL').end + 9999);
   assert.ok(!positions.some(x => x.account === 'My savings'));
 });
 

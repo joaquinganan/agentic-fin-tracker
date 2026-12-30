@@ -19,6 +19,24 @@ const MONTHLY_HEAT_PERCENTILE = 0.9; // v1.1.141: the calendar's darkest shade s
 const MONTHLY_WAS_RATIO = 2;         // v1.1.141: a category at 2× (or ½) last month's says "was RD$…", not "+900%"
 
 
+/**
+ * v1.1.200: spending added up by store, not by the text the bank wrote: storeEntry gives the entry to add to, storeList one per store with the
+ * shortest of its names, the highest first. Someone you sent money to goes by their exact name: two people can begin alike. Pure.
+ */
+function storeEntry(by, merchant, purchase) {
+  const k = (purchase && storeKey(merchant)) || merchant, e = by[k] || (by[k] = { key: k, merchant: merchant, store: false, total: 0, count: 0 });
+  if (purchase) e.store = true;
+  return e;
+}
+function storeList(by) {
+  const out = [];
+  Object.keys(by).sort((a, b) => a.length - b.length).forEach(k => {
+    const e = by[k], same = e.store && out.filter(x => x.store && sameStore(x.key, k))[0];
+    if (same) { same.total += e.total; same.count += e.count; } else out.push(Object.assign({}, e));
+  });
+  return out.sort((a, b) => b.total - a.total);
+}
+
 /** Everything the monthly email needs. Pure — see tests/. opts as computeDailySummary() plus optional `month` (a Date in it). */
 function computeMonthlySummary(values, opts) {
   const rates = opts.rates;
@@ -49,6 +67,7 @@ function computeMonthlySummary(values, opts) {
   const monthRows = [], recentRows = [];   // v1.1.104: for the cashback left on the table and the recurring charges
   // v1.1.189: a split purchase is one: its merchant without the "↳", one payment, one purchase of all its parts
   const splits = splitIndex(values), paid = {}, bought = {};
+  const subscribed = {};   // v1.1.200
   const first = (seen, id) => { if (!id) return 1; if (seen[id]) return 0; seen[id] = true; return 1; };
   for (let i = 1; i < values.length; i++) {
     const r = values[i];
@@ -78,10 +97,10 @@ function computeMonthlySummary(values, opts) {
           const d = Number(key.slice(8, 10));
           m.byDayToDay[d] += amt;
           const dm = m.dayMerchants[d] || (m.dayMerchants[d] = {});   // v1.1.141: what made a day high
-          dm[merchant] = (dm[merchant] || 0) + amt;
+          storeEntry(dm, merchant, type === 'Transaction').total += amt;
         }
         m.byBank[bank] = (m.byBank[bank] || 0) + amt;
-        const g = m.merchants[merchant] || (m.merchants[merchant] = { merchant: merchant, total: 0, count: 0 });
+        const g = storeEntry(m.merchants, merchant, type === 'Transaction');
         g.total += amt; g.count += first(paid, part.purchase);
         if (isFixedCategory(cat)) m.fixed += amt; else if (!open) m.variable += amt;   // v1.1.70: one list of fixed categories
         if (amt > 0 && type === 'Transaction') {
@@ -91,8 +110,8 @@ function computeMonthlySummary(values, opts) {
           if (!m.biggest || sum > m.biggest.amount) m.biggest = { merchant: merchant, amount: sum, bank: bank, date: key };
         }
         if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) {
-          const sg = m.subs[merchant] || (m.subs[merchant] = { merchant: merchant, total: 0 });
-          sg.total += amt;
+          const sg = storeEntry(m.subs, merchant, true);
+          sg.total += amt; if (amt > 0) sg.count += first(subscribed, part.purchase);
         }
         if (!open) monthRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type, whole: whole });   // v1.1.104
       }
@@ -103,7 +122,7 @@ function computeMonthlySummary(values, opts) {
     }
     if (spend && mk === prevKey) {
       m.prevByCategory[cat] = (m.prevByCategory[cat] || 0) + amt;
-      if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) m.prevSubs[merchant] = true;
+      if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) storeEntry(m.prevSubs, merchant, true);
     }
     if (spend && !open && (mk === monthKey || lastKeys.indexOf(mk) !== -1)) recentRows.push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type, purchase: part.purchase });
   }
@@ -125,9 +144,8 @@ function computeMonthlySummary(values, opts) {
   // v1.1.141: the highest days, each with what weighed most that day (an email has no hover to tell)
   m.topDays = m.byDayToDay.map((v, d) => ({ day: d, amount: v })).filter(x => x.day > 0 && x.amount > 0)
     .sort((a, b) => b.amount - a.amount || a.day - b.day).slice(0, MONTHLY_TOP_DAYS).map(x => {
-      const dm = m.dayMerchants[x.day] || {};
-      const top = Object.keys(dm).sort((a, b) => dm[b] - dm[a])[0] || '';
-      return { day: x.day, amount: x.amount, merchant: top, merchantAmount: dm[top] || 0 };
+      const top = storeList(m.dayMerchants[x.day] || {})[0] || { merchant: '', total: 0 };
+      return { day: x.day, amount: x.amount, merchant: top.merchant, merchantAmount: top.total };
     });
 
   m.categories = Object.keys(m.byCategory).map(c => ({
@@ -135,9 +153,11 @@ function computeMonthlySummary(values, opts) {
     prev: m.prevByCategory[c] || 0, usual: usual.byCategory[c] || 0,
     fixed: isFixedCategory(c)
   })).sort((a, b) => b.amount - a.amount);
-  m.topMerchants = Object.keys(m.merchants).map(k => m.merchants[k]).sort((a, b) => b.total - a.total).slice(0, 8);
-  m.subscriptions = Object.keys(m.subs).map(k => Object.assign({ recurring: !!m.prevSubs[k] }, m.subs[k]))
-    .sort((a, b) => b.total - a.total);
+  m.topMerchants = storeList(m.merchants).slice(0, 8);
+  // v1.1.200: by store, not by the text of its name: banks write it another way each month (capitals, the country, a code), and one paid
+  // every month was "new this month" each time
+  const before = Object.keys(m.prevSubs);
+  m.subscriptions = storeList(m.subs).map(x => Object.assign({ recurring: before.some(k => sameStore(k, x.key)) }, x));
   m.subscriptionsTotal = m.subscriptions.reduce((a, x) => a + x.total, 0);
   m.banks = Object.keys(m.byBank).map(b => ({ bank: b, amount: m.byBank[b] })).sort((a, b) => b.amount - a.amount);
   // v1.1.104: each purchase against the best of your cards that day — its program's rules and the day's promotions
@@ -151,6 +171,7 @@ function computeMonthlySummary(values, opts) {
   const nextStart = rewardsDayKey(new Date(month.getFullYear(), month.getMonth() + 1, 1, 12));
   m.monthPromotions = periodPromotions(opts.promotions || [], nextStart, promoMonthEnd(nextStart), opts.cards || []);
   m.nextMonth = new Date(month.getFullYear(), month.getMonth() + 1, 1, 12);
+  m.noPromotions = banksWithoutPromotions(opts.sharedBanks || {}, opts.promotions || [], nextStart, opts.cards || []);   // v1.1.200
 
   // year to date (same year, up to this month)
   const year = String(month.getFullYear());
@@ -339,7 +360,7 @@ function buildMonthlySummaryEmail(m, opts) {
   }
   if (m.subscriptions.length) {
     rows.push(ekSection('Subscriptions', ekList(m.subscriptions.map(x => ({
-      title: x.merchant, meta: x.recurring ? 'also last month' : 'new this month', right: summaryMoney(x.total) }))) +
+      title: x.merchant, meta: (x.count > 1 ? x.count + ' charges · ' : '') + (x.recurring ? 'also last month' : 'new this month'), right: summaryMoney(x.total) }))) +
       '<div style="font-size:12px;color:' + EK.muted + ';padding-top:6px">≈ ' + summaryEscape(summaryMoney(m.subscriptionsTotal * 12)) +
       ' a year at this rate.</div>'));
     T.push('', 'Subscriptions: ' + summaryMoney(m.subscriptionsTotal) + ' (' + m.subscriptions.map(x => x.merchant).join(', ') + ')');
@@ -352,6 +373,11 @@ function buildMonthlySummaryEmail(m, opts) {
     const title = 'Promotions in ' + SUMMARY_MONTHS_FULL[m.nextMonth.getMonth()];
     rows.push(ekSection(title, ekPromotionGroups(groups)));
     T.push('', title + ':', ...promotionGroupsText(groups));
+  } else if ((m.noPromotions || []).length) {   // v1.1.200: the section was missing, without a word
+    const title = 'Promotions in ' + SUMMARY_MONTHS_FULL[m.nextMonth.getMonth()];
+    const text = 'None yet in the shared list for ' + m.noPromotions.join(', ') + ': the banks publish them in the first days of the month, and the daily summary says when they are in.';
+    rows.push(ekSection(title, ekNotes([{ tone: 'info', text: text }])));
+    T.push('', title + ':', '  • ' + text);
   }
 
   // v1.1.104: charges that repeat every month (any category), new ones and price changes marked
@@ -461,7 +487,8 @@ function deliverMonthlySummary(now) {
   const summary = computeMonthlySummary(values, {
     today: ref, rates: rates, netIncomeDop: computeNetIncomeDop(config, rates),
     cards: readDashboardCards(ss), lastRun: readLastRun(), now: ref, investments: investments,
-    promotions: (() => { try { return allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); return []; } })()   // v1.1.104
+    promotions: (() => { try { return allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); return []; } })(),   // v1.1.104
+    sharedBanks: fetchSharedList().banks   // v1.1.200 (the list is fetched once)
   });
   const mail = buildMonthlySummaryEmail(summary, { sheetName: ss.getName(), links: summaryLinks(ss) });
   const to = config.notifyEmail || config.email;

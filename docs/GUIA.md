@@ -126,7 +126,8 @@ Para ver otro año, elígelo en su celda; al correr **📊 Dashboard** vuelve a 
 - **Aprende de ti (v1.1.199):** ponle la categoría a una compra *Unclassified* en Transactions, una sola vez, y las demás compras *Unclassified* de esa tienda,
   guardadas y nuevas, la toman desde la siguiente corrida. Si la cambias en la fila donde la pusiste, las demás la siguen; si la borras, vuelven atrás. No
   se aplica a las tiendas que el tracker ya conoce, a una tienda con dos categorías tuyas (no adivina), a *Exclude*, a las transferencias ni a un nombre
-  que el banco cortó demasiado ("INVERSIONES"). Para esos casos, una Custom Rule.
+  que el banco cortó demasiado ("INVERSIONES") o que solo dice la empresa de pagos ("PAYPAL"). Para esos casos, una Custom Rule.
+  **📘 Start here** lista las tiendas aprendidas, con la fecha de la compra donde pusiste la categoría (v1.1.200).
 - Hay 26 categorías en 8 grupos (desde v1.1.70; *Couriers & shipping*, desde v1.1.183). El Dashboard muestra cada grupo con su subtotal y sus categorías debajo:
 
   | Grupo | Categorías (★ = fija: una factura de cada mes) |
@@ -146,8 +147,9 @@ Para ver otro año, elígelo en su celda; al correr **📊 Dashboard** vuelve a 
 - Si venías de una versión anterior, **🔁 Recategorize** pasa solo las filas y las Custom Rules a los nombres nuevos
   (*Rent* → *Rent & housing*, *Electricity* → *Utilities*…). Una Custom Rule con un nombre viejo que juntaba varias
   categorías (como *Groceries + Barbershop*) se queda como está y el panel 📘 Start here te pide elegir la nueva.
-- **Puedes cambiarla a mano** en **Transactions** o en **Bank Transfers**: el tracker respeta lo que pusiste y no lo
-  vuelve a cambiar. Para volver a la categoría automática, **borra la celda**.
+- **Puedes cambiarla a mano** en **Transactions**, **Bank Transfers** o **Incoming Transfers**: el tracker respeta lo que pusiste y no lo
+  vuelve a cambiar. Para volver a la categoría automática, **borra la celda**. En una transferencia sirve cualquiera de las dos hojas: gana el
+  último cambio (v1.1.200).
 - Para que algo se categorice siempre igual (un comercio, una persona a la que le transfieres), agrega una regla en
   **Custom Rules**: tu correo, la categoría y una palabra que aparezca en el comercio o beneficiario. Puedes crear
   categorías nuevas escribiendo su nombre.
@@ -239,14 +241,15 @@ revisada antes de publicarse, y solo usa las que aplican a tu tarjeta (las de BA
 Cashback). Las de Popular y BHD se escriben a mano. Van **por mes** (desde v1.1.106): el resumen mensual del día 1
 trae las del mes que empieza, el diario avisa una vez cuando un banco publica el mes siguiente, y la hoja **Cards** las
 muestra hasta fin de mes, o hasta el mes siguiente si ya está publicado. Un courier cuenta para los miércoles de BDI por su
-categoría, *Couriers & shipping*, tenga el nombre que tenga (v1.1.190).
+categoría, *Couriers & shipping*, tenga el nombre que tenga (v1.1.190). Si desde el día 6 la lista sigue sin nada vigente para uno de tus bancos, el diario
+lo avisa (v1.1.200).
 
 **Tus tarjetas en los resúmenes** (desde v1.1.104): el diario avisa los **pagos de tarjeta** que vencen en 3 días (con
 el monto del estado de cuenta de BDI, Banesco y BHD; de los demás, el día del Setup Wizard), cuánto te falta para el
 **mínimo** de cada categoría en el mes calendario (LAFISE no paga nada por debajo) o qué **tope** ya alcanzaste, los **consejos de tarjeta** (una compra que otra de tus tarjetas paga mejor según su programa, v1.1.129) y los lunes las
 promociones de la semana. Las **tasas de cambio** del Dashboard siguen a Google mientras no edites una; si la editas,
 quedan tuyas (borra la fecha de "rates edited" para que vuelvan a seguir a Google). Cuando un estado de cuenta trae cashback abonado, el diario siguiente lo dice en **Cashback credited** (desde v1.1.149); el cuadro "Cashback (est.)" es una estimación según tus compras, no lo que pagó el banco: el mínimo de cada tarjeta cuenta solo lo pagado con ella (v1.1.186). El mensual calcula el **cashback que dejaste de ganar** compra por compra y lista los **cobros
-recurrentes**, con los nuevos y los que subieron de precio.
+recurrentes**, con los nuevos y los que subieron de precio. Una suscripción se reconoce aunque el banco escriba su nombre de otra forma cada mes (v1.1.200).
 
 **Estados de cuenta en el resumen diario** (desde v1.1.167): cuando llega el estado de una tarjeta, una cuenta, un fondo o la pensión, el
 correo siguiente lo dice en **Statements received**, con la fecha de corte, el monto y la fecha de pago o el saldo, y cuántos movimientos
@@ -361,6 +364,9 @@ inversiones y los ahorros.
 - **El registro de cada año** (v1.1.193): dos hojas guardan los resultados de cada año en cifras fijas, desde 2026.
   - **Investment Years:** un TOTAL y una fila por cuenta, en su moneda y en US$, con las fechas y de dónde salió cada valor (el estado del año y las tasas, en
     la fila TOTAL). Cada cuenta tiene su color, el mismo en las dos hojas; en gris, lo que en una cuenta en dólares se repite.
+    Tus **cuentas de ahorro** (v1.1.200) van debajo del TOTAL y no cuentan en él, con *savings* en Status: su resultado es el interés, ya sin la
+    retención. *INVESTED + SAVINGS* es la suma de todo. El primer año empieza en el primer saldo que tiene el tracker. Un saldo escrito a mano no dice su interés.
+    No retienen el cierre del año: si el estado de diciembre de una llega después, se completan solo su fila y la suma, hasta el 31 de marzo.
   - **Year-end Positions:** en qué estaba el dinero al cierre (acciones, ETF, cripto, efectivo, fondos y pensión) y qué hizo cada cosa en
     el año, también lo que vendiste entero. Primero los brokers, luego los fondos y la pensión; en cada cuenta, el efectivo, las acciones y ETF, y las cripto. Suma lo mismo que el *End US$* de Investment Years.
   - Un año aparece el 25 de diciembre como *preliminary* y se recalcula en cada actualización. Pasa a *final* desde el 8 de enero, cuando

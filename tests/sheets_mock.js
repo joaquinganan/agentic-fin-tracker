@@ -44,6 +44,13 @@ class FakeFilter {
   setColumnFilterCriteria(col, c) { this.criteria[col] = c; return this; }
 }
 
+// v1.1.200: Sheet.getRangeList(a1Notations) → RangeList, and its setValue (developers.google.com/apps-script/reference/spreadsheet/range-list)
+class FakeRangeList {
+  constructor(ranges) { this.ranges = ranges; }
+  getRanges() { return this.ranges.slice(); }
+  setValue(v) { this.ranges.forEach(range => range._each((r, c) => range.sheet._write(r, c, v))); return this; }   // one call, however many cells
+}
+
 class FakeRange {
   constructor(sheet, row, col, numRows, numCols) {
     if (row < 1 || col < 1 || numRows < 1 || numCols < 1) throw new Error('Mock: invalid range');
@@ -237,7 +244,17 @@ class FakeSheet {
   getName() { return this.name; }
   getMaxRows() { return this.maxRows; }
   getMaxColumns() { return this.maxCols; }
-  insertColumnsAfter(after, n) { if (after !== this.maxCols) throw new Error('Mock only supports appending columns at the end'); this.maxCols += n; return this; }
+  // v1.1.200: like Sheets, also in the middle: what is to the right moves
+  insertColumnsAfter(after, n) {
+    if (!(after >= 1 && after <= this.maxCols)) throw new Error('Mock: insertColumnsAfter outside the sheet');
+    if (after !== this.maxCols) {
+      const cells = new Map(), widths = {};
+      for (const [k, v] of this.cells) { const [r, c] = k.split(',').map(Number); cells.set(this._key(r, c > after ? c + n : c), v); }
+      Object.keys(this.widths).forEach(c => { widths[Number(c) > after ? Number(c) + n : c] = this.widths[c]; });
+      this.cells = cells; this.widths = widths; this.hidden = this.hidden.map(c => c > after ? c + n : c);
+    }
+    this.maxCols += n; return this;
+  }
   insertRowsAfter(after, n) { if (after !== this.maxRows) throw new Error('Mock only supports appending rows at the end'); this.maxRows += n; return this; }
   // v1.1.80: like Sheets, the rows below move up one
   deleteRow(r) {
@@ -258,6 +275,10 @@ class FakeSheet {
   getRange(a, b, c, d) {
     if (typeof a === 'string') { const [r, col, nr, nc] = parseA1(a); return new FakeRange(this, r, col, nr, nc); }
     return new FakeRange(this, a, b, c || 1, d || 1);
+  }
+  getRangeList(list) {
+    if (!Array.isArray(list) || !list.length) throw new Error('Mock: getRangeList needs a non-empty list');
+    return new FakeRangeList(list.map(a => this.getRange(a)));
   }
   getDataRange() { return new FakeRange(this, 1, 1, Math.max(this.getLastRow(), 1), Math.max(this.getLastColumn(), 1)); }
   appendRow(row) {
