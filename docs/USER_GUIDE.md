@@ -335,8 +335,12 @@ it. A protection you set yourself on one of those sheets is never touched.
 ## Categories you set by hand
 
 You can set or change a category directly in **Transactions** or **Bank Transfers**: the tracker keeps it — recategorizing
-and the daily run no longer overwrite it. To go back to the automatic category, clear the cell. For something that should
-apply to every future transaction too, add a Custom Rule instead. (Edits in the Raw_ sheets aren't kept: those are copies.)
+and the daily run no longer overwrite it. To go back to the automatic category, clear the cell.
+
+**It also learns from it (v1.1.199).** Set the category of an *Unclassified* purchase in Transactions once, and the store's other *Unclassified* purchases,
+saved and new, take it from the next run. Change it where you set it and they follow; clear it and they go back. It doesn't apply to stores the
+tracker already knows, to a store you gave two categories (it doesn't guess), to *Exclude*, to transfers, or to a name the bank cut too short to tell
+("INVERSIONES"). For those, and for a name that changes at each purchase, add a Custom Rule. (Edits in the Raw_ sheets aren't kept: those are copies.)
 
 ## Deposits and the return
 

@@ -846,7 +846,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
       const isReversal = !!item.reversal;
       const isRefund = !!item.refund;   // v1.1.184: negative too, but it names its merchant: nothing to look for
       if (isReversal || isRefund) stats.reversals++;
-      const merchant = isReversal ? REVERSAL_UNMATCHED : (String(item.merchant || '').trim() || 'Unknown Merchant');
+      const merchant = isReversal ? REVERSAL_UNMATCHED : (String(item.merchant || '').trim() || UNKNOWN_MERCHANT);
       // v1.1.62: an item can carry its own type (the tax row of a card payment is a Transfer, not the payment itself)
       const type = item.type || emailType;
       let category = findCustomRuleOverride(merchant, rawCustomRules);
@@ -1197,6 +1197,7 @@ function extractBHDConsumoTransactions(text) {
  * sufficient. 'ACABAS DE' alone was already redundant with those too but
  * is left as-is (harmless, no known false-positive risk).
  */
+const UNKNOWN_MERCHANT = 'Unknown Merchant';   // v1.1.199: named, as it is not a store to learn from
 const GARBLED_PLACEHOLDER = '(unparsed — see Email Subject)'; // v1.1.19: moved here from 04_sheetsWriter.gs
 
 const REVERSAL_UNMATCHED = 'Reversal (original purchase not found)'; // v1.1.23
@@ -1406,7 +1407,7 @@ function extractMerchantFromContext(context, bankPattern) {
     if (words && words.length > 0) {
       return words[0];
     }
-    return "Unknown Merchant";
+    return UNKNOWN_MERCHANT;
   } catch (error) {
     Logger.log("Error extracting merchant: " + error);
     return "Unknown";

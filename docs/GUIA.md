@@ -123,6 +123,10 @@ Para ver otro año, elígelo en su celda; al correr **📊 Dashboard** vuelve a 
 
 - Cada consumo recibe una categoría automática según el nombre del comercio. Si ninguna palabra lo reconoce, queda en
   **Unclassified**, a la vista, para que le pongas la categoría o una Custom Rule.
+- **Aprende de ti (v1.1.199):** ponle la categoría a una compra *Unclassified* en Transactions, una sola vez, y las demás compras *Unclassified* de esa tienda,
+  guardadas y nuevas, la toman desde la siguiente corrida. Si la cambias en la fila donde la pusiste, las demás la siguen; si la borras, vuelven atrás. No
+  se aplica a las tiendas que el tracker ya conoce, a una tienda con dos categorías tuyas (no adivina), a *Exclude*, a las transferencias ni a un nombre
+  que el banco cortó demasiado ("INVERSIONES"). Para esos casos, una Custom Rule.
 - Hay 26 categorías en 8 grupos (desde v1.1.70; *Couriers & shipping*, desde v1.1.183). El Dashboard muestra cada grupo con su subtotal y sus categorías debajo:
 
   | Grupo | Categorías (★ = fija: una factura de cada mes) |

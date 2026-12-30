@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.198 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.199 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.198"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.199"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -3346,7 +3346,7 @@ function parseEmailMessage(message, rawCustomRules, stats) {
       const isReversal = !!item.reversal;
       const isRefund = !!item.refund;   // v1.1.184: negative too, but it names its merchant: nothing to look for
       if (isReversal || isRefund) stats.reversals++;
-      const merchant = isReversal ? REVERSAL_UNMATCHED : (String(item.merchant || '').trim() || 'Unknown Merchant');
+      const merchant = isReversal ? REVERSAL_UNMATCHED : (String(item.merchant || '').trim() || UNKNOWN_MERCHANT);
       // v1.1.62: an item can carry its own type (the tax row of a card payment is a Transfer, not the payment itself)
       const type = item.type || emailType;
       let category = findCustomRuleOverride(merchant, rawCustomRules);
@@ -3697,6 +3697,7 @@ function extractBHDConsumoTransactions(text) {
  * sufficient. 'ACABAS DE' alone was already redundant with those too but
  * is left as-is (harmless, no known false-positive risk).
  */
+const UNKNOWN_MERCHANT = 'Unknown Merchant';   // v1.1.199: named, as it is not a store to learn from
 const GARBLED_PLACEHOLDER = '(unparsed — see Email Subject)'; // v1.1.19: moved here from 04_sheetsWriter.gs
 
 const REVERSAL_UNMATCHED = 'Reversal (original purchase not found)'; // v1.1.23
@@ -3906,7 +3907,7 @@ function extractMerchantFromContext(context, bankPattern) {
     if (words && words.length > 0) {
       return words[0];
     }
-    return "Unknown Merchant";
+    return UNKNOWN_MERCHANT;
   } catch (error) {
     Logger.log("Error extracting merchant: " + error);
     return "Unknown";
@@ -6535,6 +6536,52 @@ function isManualCategory(row, computedCategory) {
 }
 
 /**
+ * v1.1.199: a store's name without its city and country, which each bank writes its own way ("X SANTO DOMINGO DOM", "X Santo Domingododom",
+ * "X DISTRITO NACI"). A single word keeps its city unless the country follows it: "HOTEL SANTIAGO" is not "HOTEL". Pure.
+ */
+const STORE_CITY_RE = /^(.+?) (?:SANTO DOMIN[A-Z]*|DISTRITO NACI[A-Z]*|SANTIAGO|PUNTA CANA)(?: (?:ESTE|OESTE|NORTE|DE GUZ[A-Z]*|REP[A-Z]*))*( DOM)?$/;
+function storeKey(name) {
+  const text = String(name === null || name === undefined ? '' : name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
+  const m = text.match(STORE_CITY_RE);
+  if (m && (m[2] || /DODOM$|SDDOM$/.test(text) || m[1].indexOf(' ') !== -1)) return m[1];
+  return text.replace(/(.) DOM$/, '$1');
+}
+
+// v1.1.199: words that don't tell one store from another. Banks cut names short: "INVERSIONES" or "OPERADORA DE" can be any company
+const STORE_COMMON_WORD_RE = new RegExp('^(?:[A-Z]|INVERSION[A-Z]*|OPERADOR[A-Z]*|COMERCIAL[A-Z]*|DISTRIBUID[A-Z]*|IMPORTAD[A-Z]*|CORPORACI[A-Z]*|CORP|' +
+  'EMPRESA[A-Z]*|SERVICIO[A-Z]*|SOLUCION[A-Z]*|NEGOCIO[A-Z]*|GRUPO|COMPANIA|CIA|CONSORCIO|TIENDAS?|PLAZA|CENTRO|SRL|SA|EIRL|DE|DEL|LA|EL|LOS|LAS|EN|' +
+  'SANTO|DOMINGO|ESTE|OESTE|NORTE|DISTRITO|NACIONAL|SANTIAGO|PUNTA|CANA|DOM|RD)$');
+
+/** v1.1.199: the store of a purchase the tracker has no category for ('' for anything else). `computed`: computeRecategorization's. */
+function unknownStore(row, computed) {
+  if (computed.type !== 'Transaction' || computed.category !== FALLBACK_CATEGORY || isSplitPart(row[TX_COL.MESSAGE_ID])) return '';
+  const name = String(row[TX_COL.DESCRIPTION] || '') || String(row[TX_COL.MERCHANT] || '');
+  if ([UNKNOWN_MERCHANT, GARBLED_PLACEHOLDER, REVERSAL_UNMATCHED].indexOf(name) !== -1) return '';
+  const store = storeKey(name);
+  return store.split(' ').every(word => STORE_COMMON_WORD_RE.test(word)) ? '' : store;
+}
+
+/**
+ * v1.1.199 (asked: a store categorized by hand was Unclassified again at its next purchase): what your categories teach. One set by hand
+ * on a purchase of a store the tracker doesn't know is that store's: { by: { store: category }, mixed: [stores given more than one] }, and
+ * a mixed one is not guessed. Exclude, Split and Investments & savings are about one purchase, not its store. Nothing is stored: it is
+ * read from Transactions each time, so clearing or changing the category you set undoes or corrects the rest. Pure.
+ */
+function learnedCategories(values, computed) {
+  const by = {}, mixed = {};
+  values.forEach((row, i) => {
+    const store = unknownStore(row, computed[i]);
+    if (!store || !isManualCategory(row, computed[i].category)) return;
+    const category = canonicalCategory(legacyCategoryFor(row[TX_COL.CATEGORY], FALLBACK_CATEGORY) || row[TX_COL.CATEGORY]);
+    if (category === FALLBACK_CATEGORY || !isSpendingCategory(category)) return;
+    if (by[store] && by[store] !== category) mixed[store] = true;
+    by[store] = category;
+  });
+  Object.keys(mixed).forEach(store => { delete by[store]; });
+  return { by: by, mixed: Object.keys(mixed) };
+}
+
+/**
  * v1.1.39: Bank Transfers is rebuilt from Transactions on every run, so a category typed THERE was lost. Before
  * recategorizing, a Bank Transfers category that differs from its Transactions row is copied back as your own.
  * Rows are matched by the hidden Id (Gmail message id), or — on a sheet from before it — by date, beneficiary and amount.
@@ -6725,9 +6772,9 @@ function recategorizeAllTransactions(userEmail, opts) {   // v1.1.173: opts.rest
       totalChanged += fromTransfers.length;
       Logger.log('✍️ Categories set in Bank Transfers kept: ' + fromTransfers.length);
     }
-    let keptManual = 0;
+    let keptManual = 0, taughtRows = 0;
 
-    values.forEach(row => {
+    const computed = values.map(row => {
       // v1.1.34: the ONE merchant repair recategorize makes, kept outside computeRecategorization (which must never
       // rewrite merchants — C5): a merchant that is exactly a status word ("Aprobada") was never a merchant.
       const fixed = fixStatusAsMerchant(row[TX_COL.MERCHANT], row[TX_COL.SUBJECT], '');
@@ -6740,7 +6787,11 @@ function recategorizeAllTransactions(userEmail, opts) {   // v1.1.173: opts.rest
         changedCols.add(TX_COL.MERCHANT);
         totalChanged++;
       }
-      const r = computeRecategorization(row, rawCustomRules, investmentKeywords);
+      return computeRecategorization(row, rawCustomRules, investmentKeywords);
+    });
+    const learned = learnedCategories(values, computed);   // v1.1.199
+    values.forEach((row, i) => {
+      const r = computed[i], taught = learned.by[unknownStore(row, r)] || '';
       // v1.1.39: a category you set by hand is kept; the tracker's own category is recorded either way
       const manual = isManualCategory(row, r.category);
       if (manual) {
@@ -6752,9 +6803,13 @@ function recategorizeAllTransactions(userEmail, opts) {   // v1.1.173: opts.rest
             ? INVESTMENT_CATEGORY : '');
         if (moved) { row[TX_COL.CATEGORY] = moved; changedCols.add(TX_COL.CATEGORY); totalChanged++; renamed++; }
       }
-      const auto = r.category || AUTO_NONE;
+      const category = manual ? row[TX_COL.CATEGORY] : taught || r.category;
+      if (!manual && taught && asText(row[TX_COL.CATEGORY]) !== taught) taughtRows++;
+      // v1.1.199: the row that teaches keeps the tracker's own (it would stop being yours); one you put back to Unclassified, what was
+      // learned, for the same reason
+      const auto = (manual && row[TX_COL.CATEGORY] !== r.category ? r.category : taught || r.category) || AUTO_NONE;
       if (asText(row[TX_COL.AUTO_CATEGORY]) !== auto) { row[TX_COL.AUTO_CATEGORY] = auto; changedCols.add(TX_COL.AUTO_CATEGORY); }
-      [[TX_COL.TYPE, r.type], [TX_COL.CATEGORY, manual ? row[TX_COL.CATEGORY] : r.category], [TX_COL.CURRENCY, r.currency],
+      [[TX_COL.TYPE, r.type], [TX_COL.CATEGORY, category], [TX_COL.CURRENCY, r.currency],
        [TX_COL.IS_CREDIT, r.isCredit], [TX_COL.IS_CASHBACK, r.isCashback], [TX_COL.AMOUNT, r.amount]].forEach(pair => {
         const c = pair[0], v = pair[1];
         if (asText(row[c]) !== asText(v)) {
@@ -6770,6 +6825,9 @@ function recategorizeAllTransactions(userEmail, opts) {   // v1.1.173: opts.rest
     });
     if (keptManual) Logger.log('✍️ Categories you set by hand, kept: ' + keptManual);
     if (renamed) Logger.log('🏷️ Categories set by hand moved to their v1.1.70 names: ' + renamed);
+    const stores = Object.keys(learned.by).length;   // v1.1.199
+    if (stores) Logger.log('🧠 Learned from the categories you set by hand: ' + stores + ' store(s), ' + taughtRows + ' purchase(s) changed');
+    if (learned.mixed.length) Logger.log('🧠 Given more than one category by hand, so not guessed: ' + learned.mixed.join(', '));
   }
 
   timeLap('categories');

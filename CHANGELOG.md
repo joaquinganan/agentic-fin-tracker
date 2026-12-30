@@ -2,6 +2,22 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.199 (Dec 30, 2026) — the tracker learns from the categories you set by hand
+- **Asked: could a run look each store up on the web to categorize it?** Not by itself: Sheets' `=AI()` needs a paid plan and a click on
+  *Generate and insert*, Google's search for programs takes no new customers, Places and Gemini need a key, and the map service Apps
+  Script includes is made for complete addresses. And a category set by hand stayed in its row: the store's next purchase was *Unclassified* again.
+- **Now one is enough.** A category set by hand in Transactions on a purchase of a store the tracker doesn't know is also that of its other
+  *Unclassified* purchases, saved and new, from the next run (or 🔁 Recategorize Saved Transactions).
+- **Only where it doesn't know:** Custom Rules and the keywords come first, so an exception in a known store changes nothing else.
+- **It doesn't guess:** a store given two categories by hand stays *Unclassified*, and the log names it. *Exclude*, *Split* and *Investments & savings*
+  are about one purchase and teach nothing. Neither does a name banks cut down to what any company has ("INVERSIONES", "OPERADORA DE"),
+  seen when trying it on real rows, nor "Unknown Merchant", nor a transfer.
+- Each bank ends a name its own way ("X SANTO DOMINGO DOM", "X Santo Domingododom", "X DISTRITO NACI"): city and country are left out to
+  compare. A single word keeps its city: "HOTEL SANTIAGO" is not "HOTEL".
+- **Undone the same way:** nothing is stored apart. Change the category where you set it and the others follow; clear it and they go back.
+- The log says how many stores and purchases ("🧠 Learned from the categories you set by hand: …").
+- Tests: `tests/v299.test.js`.
+
 ### v1.1.198 (Dec 30, 2026) — three more shops categorized
 - **Portatil Shop** (computers) and **Vals Paper** (gift wrap) → *Shopping & home*, and dessert shops with **SWEETSHOP** or **SWEET SHOP** in
   their name → *Restaurants & cafés*, like `DESSERT`. They were Unclassified. Never a bare `SWEET`, `PAPER` or `PORTATIL`: too many other names have them.
