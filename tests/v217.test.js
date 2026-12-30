@@ -38,7 +38,8 @@ test('positions: the source\'s own text hidden (the price wait reads it); shown 
   assert.equal(eth.sourceRaw, 'last known (Coinbase unavailable)');
   const r = eth.row;
   // v1.1.119: "✓ Coinbase" without its time (that stays in the hidden text); v1.1.153: ⚠ without "last known — ", which didn't fit
-  assert.equal(eth.source, '=IF(R' + r + '="live","✓ live",IF(LEFT(R' + r + ',8)="Coinbase","✓ Coinbase",IF(R' + r + '="","","⚠ "&SUBSTITUTE(R' + r + ',"last known — ",""))))');
+  // v1.1.196 (deliberate): ✓ with the time of the price (worked out in v296), in place of "✓ live" and "✓ Coinbase"
+  assert.ok(eth.source.startsWith('=IF(LEFT(R' + r + ',8)="Coinbase",IFERROR("✓ "&') && eth.source.endsWith(',"✓ Coinbase"),IF(R' + r + '="","","⚠ "&SUBSTITUTE(R' + r + ',"last known — ","")))'), eth.source);
   assert.ok(sheet.hidden.includes(HC.sourceRaw));
   assert.match(String(eth.weightBar), /^=SPARKLINE\(E\d+,\{"charttype","bar";"max",MAX\(E\d+:E\d+\)/, 'the weight as a bar');
   assert.equal(h.ctx.waitForLivePrices.toString().includes('opts.col || HC.sourceRaw'), true);

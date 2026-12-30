@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.195"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.196"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -128,7 +128,8 @@ function lapTimer(prefix) {
 
 function withRunLock(fn, opts) {
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(1000)) {
+  // v1.1.196: a turn of the live prices is over in seconds: waited for, or the 6 AM run could be skipped because of it
+  if (!lock.tryLock(1000) && !(livePricesBusy() && lock.tryLock(LIVE_PRICES_WAIT_MS))) {
     Logger.log("Another run is in progress — skipped.");
     // v1.1.188: opts.busy — what to say instead; '' when a window is open and says it itself (an alert could close it)
     const busy = opts && opts.busy !== undefined ? opts.busy : "⏳ Another run is already in progress. Wait for its summary before starting a new one.";
@@ -1640,7 +1641,7 @@ function resetSystem() {
     '⚠️ This will delete everything the system created: Configuration, Transactions, every ' +
     'Raw_<BANK> sheet, Bank Transfers, Incoming Transfers, Dashboard, Year, Cards, Categories, Pivot, monthly summaries, Custom Rules and ' +
     'Promotions (with what you typed in them), Unrecognized, the record of emails already read, the statements\' password, the IBKR ' +
-    'connection (its token) and the daily triggers (update and summary email). It cannot be undone.\n\n' +
+    'connection (its token) and the triggers (daily update, summary emails and live prices). It cannot be undone.\n\n' +
     'Kept: the investment tabs (Investment Ledger, Holdings, Investment Years, Year-end Positions, Portfolio History, Investment Accounts) — ' +
     'they hold what you typed, which no email can bring back. Continue?',
     ui.ButtonSet.YES_NO);
@@ -1668,7 +1669,8 @@ function resetSystem() {
       forgetIbkrConnection();   // v1.1.188, with the rest of what the script kept (v1.1.49: only the "last update").
       // Not DISPLAY_SIZE (your screen) nor SAVINGS_BALANCES (on their way to the Investment Ledger, which stays)
       const props = PropertiesService.getScriptProperties();
-      [LAST_RUN_PROPERTY, SUMMARY_RUN_PROPERTY, STATEMENT_LOG_PROPERTY, CARD_DUE_PROPERTY, PUBLISHED_SEEN_PROPERTY, DASH_EDITS_PROPERTY].forEach(p => props.deleteProperty(p));
+      [LAST_RUN_PROPERTY, SUMMARY_RUN_PROPERTY, STATEMENT_LOG_PROPERTY, CARD_DUE_PROPERTY, PUBLISHED_SEEN_PROPERTY, DASH_EDITS_PROPERTY,
+        LIVE_PRICES_PROPERTY, LIVE_PRICES_BUSY_PROPERTY].forEach(p => props.deleteProperty(p));
       forgetSheets(gone);
       safeAlert("✅ System reset (" + gone.length + " sheet(s) deleted). Run Setup Wizard to start again.");
     } catch (error) {
@@ -1818,11 +1820,12 @@ function createTrigger() {
     ScriptApp.newTrigger("sendMonthlySummary").timeBased().onMonthDay(1).atHour(config.notifyHour).create();
     Logger.log("✅ Monthly summary trigger created for the 1st at " + config.notifyHour + ":00");
   }
+  ensureLivePricesTrigger();   // v1.1.196
 }
 
-const SYSTEM_TRIGGER_HANDLERS = ["runGmailMonitor", "sendDailySummary", "sendMonthlySummary"];
+const SYSTEM_TRIGGER_HANDLERS = ["runGmailMonitor", "sendDailySummary", "sendMonthlySummary", "updateLivePrices"];
 
-/** v1.1.19 (M12) / v1.1.24: removes only this system's triggers (monitor + daily summary). */
+/** v1.1.19 (M12) / v1.1.24: removes only this system's triggers (monitor, summaries and, v1.1.196, live prices). */
 function deleteSystemTriggers() {
   ScriptApp.getProjectTriggers()
     .filter(t => SYSTEM_TRIGGER_HANDLERS.indexOf(t.getHandlerFunction()) !== -1)

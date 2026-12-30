@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.195 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.196 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.195"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.196"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -141,7 +141,8 @@ function lapTimer(prefix) {
 
 function withRunLock(fn, opts) {
   const lock = LockService.getScriptLock();
-  if (!lock.tryLock(1000)) {
+  // v1.1.196: a turn of the live prices is over in seconds: waited for, or the 6 AM run could be skipped because of it
+  if (!lock.tryLock(1000) && !(livePricesBusy() && lock.tryLock(LIVE_PRICES_WAIT_MS))) {
     Logger.log("Another run is in progress — skipped.");
     // v1.1.188: opts.busy — what to say instead; '' when a window is open and says it itself (an alert could close it)
     const busy = opts && opts.busy !== undefined ? opts.busy : "⏳ Another run is already in progress. Wait for its summary before starting a new one.";
@@ -1653,7 +1654,7 @@ function resetSystem() {
     '⚠️ This will delete everything the system created: Configuration, Transactions, every ' +
     'Raw_<BANK> sheet, Bank Transfers, Incoming Transfers, Dashboard, Year, Cards, Categories, Pivot, monthly summaries, Custom Rules and ' +
     'Promotions (with what you typed in them), Unrecognized, the record of emails already read, the statements\' password, the IBKR ' +
-    'connection (its token) and the daily triggers (update and summary email). It cannot be undone.\n\n' +
+    'connection (its token) and the triggers (daily update, summary emails and live prices). It cannot be undone.\n\n' +
     'Kept: the investment tabs (Investment Ledger, Holdings, Investment Years, Year-end Positions, Portfolio History, Investment Accounts) — ' +
     'they hold what you typed, which no email can bring back. Continue?',
     ui.ButtonSet.YES_NO);
@@ -1681,7 +1682,8 @@ function resetSystem() {
       forgetIbkrConnection();   // v1.1.188, with the rest of what the script kept (v1.1.49: only the "last update").
       // Not DISPLAY_SIZE (your screen) nor SAVINGS_BALANCES (on their way to the Investment Ledger, which stays)
       const props = PropertiesService.getScriptProperties();
-      [LAST_RUN_PROPERTY, SUMMARY_RUN_PROPERTY, STATEMENT_LOG_PROPERTY, CARD_DUE_PROPERTY, PUBLISHED_SEEN_PROPERTY, DASH_EDITS_PROPERTY].forEach(p => props.deleteProperty(p));
+      [LAST_RUN_PROPERTY, SUMMARY_RUN_PROPERTY, STATEMENT_LOG_PROPERTY, CARD_DUE_PROPERTY, PUBLISHED_SEEN_PROPERTY, DASH_EDITS_PROPERTY,
+        LIVE_PRICES_PROPERTY, LIVE_PRICES_BUSY_PROPERTY].forEach(p => props.deleteProperty(p));
       forgetSheets(gone);
       safeAlert("✅ System reset (" + gone.length + " sheet(s) deleted). Run Setup Wizard to start again.");
     } catch (error) {
@@ -1831,11 +1833,12 @@ function createTrigger() {
     ScriptApp.newTrigger("sendMonthlySummary").timeBased().onMonthDay(1).atHour(config.notifyHour).create();
     Logger.log("✅ Monthly summary trigger created for the 1st at " + config.notifyHour + ":00");
   }
+  ensureLivePricesTrigger();   // v1.1.196
 }
 
-const SYSTEM_TRIGGER_HANDLERS = ["runGmailMonitor", "sendDailySummary", "sendMonthlySummary"];
+const SYSTEM_TRIGGER_HANDLERS = ["runGmailMonitor", "sendDailySummary", "sendMonthlySummary", "updateLivePrices"];
 
-/** v1.1.19 (M12) / v1.1.24: removes only this system's triggers (monitor + daily summary). */
+/** v1.1.19 (M12) / v1.1.24: removes only this system's triggers (monitor, summaries and, v1.1.196, live prices). */
 function deleteSystemTriggers() {
   ScriptApp.getProjectTriggers()
     .filter(t => SYSTEM_TRIGGER_HANDLERS.indexOf(t.getHandlerFunction()) !== -1)
@@ -11315,6 +11318,8 @@ const HC = {
 // their formulas from the start, and nothing writes in a merged card once Sheets has drawn it
 const HOLDINGS_LATE = { whereValue: 3, whereNote: 4, returnValue: 5, returnNote: 6 };
 const HOLDINGS_SESSION_ROW = 7;   // v1.1.168: in the same hidden column, the day of the stocks' last trade
+const sessionDayFormula = ticker => '=IFERROR(INT(GOOGLEFINANCE("' + priceSymbol(ticker) + '","tradetime")),"")';
+const HOLDINGS_POSITIONS_ROW = 8;   // the title of the positions, their headers under it, then one row each
 
 /**
  * v1.1.168 (reported: before the market opened, TODAY showed the day before's change): GOOGLEFINANCE's changepct is the last
@@ -11356,7 +11361,9 @@ function writeHoldingPositions(sheet, h, prices, R) {
   // v1.1.168: the day of the last trade, of the largest stock (the rows are written again by weight): one in another market,
   // open hours before, doesn't make the rest today's
   const stock = h.positions.find(p => !isCryptoPair(p.ticker)), session = sheet.getRange(HOLDINGS_SESSION_ROW, HC.returnNum);
-  if (stock) session.setFormula('=IFERROR(INT(GOOGLEFINANCE("' + priceSymbol(stock.ticker) + '","tradetime")),"")'); else session.clearContent();
+  // v1.1.196: this refresh's spelling of the quotes, so Google is really asked again (17_livePrices.gs)
+  const ask = x => (typeof x === 'string' && x.charAt(0) === '=' ? respellQuotes(x, prices.ask || 0) : x);
+  if (stock) session.setFormula(ask(sessionDayFormula(stock.ticker))); else session.clearContent();
   // v1.1.173: the whole table in four writes, not some 16 a row — at 6 AM each call is slow (48 s for 18 rows, and 19 s more to
   // write them again by weight; 7 s and 1 s the afternoon before). A "=…" in setValues is a formula
   const names = [], cells = [], raws = [], days = [];
@@ -11374,10 +11381,8 @@ function writeHoldingPositions(sheet, h, prices, R) {
     row[HC.pl] = '=' + at(HC.value) + '-' + at(HC.cost);
     row[HC.plPct] = '=IF(' + at(HC.cost) + '>0,' + at(HC.pl) + '/' + at(HC.cost) + ',"")';
     row[HC.sourceRaw] = f.source;
-    // the source with its sign: ✓ a live price, ⚠ anything else (its own text stays in the hidden column for the run)
-    const raw = at(HC.sourceRaw);
-    // v1.1.119: "✓ Coinbase" (its time is in the hidden text) — the whole of it overflowed the table
-    row[HC.source] = '=IF(' + raw + '="live","✓ live",IF(LEFT(' + raw + ',8)="Coinbase","✓ Coinbase",IF(' + raw + '="","","⚠ "&SUBSTITUTE(' + raw + ',"last known — ",""))))';   // v1.1.153: "⚠ check symbol" — the whole ran under the next panel
+    // the source with its sign: ✓ and the time of the price (v1.1.196), ⚠ anything else (its own text stays in the hidden column for the run)
+    row[HC.source] = priceSourceFormula(p.ticker, at(HC.sourceRaw), quoteShift((prices.zones || {})[p.ticker], prices.now || new Date()));
     row[HC.day] = '=IF(T' + r + '="","",T' + r + ')';
     // v1.1.56: each stock's change in the last session, in a hidden helper column — the "biggest moves" of the daily report
     // v1.1.134: crypto — from Coinbase; v1.1.185: since its last daily close, 00:00 UTC, as TradingView
@@ -11392,6 +11397,7 @@ function writeHoldingPositions(sheet, h, prices, R) {
     } else row[HC.spark] = '=IFERROR(SPARKLINE(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","close",TODAY()-30,TODAY())' +
       ',{"charttype","line";"color",IF(' + at(HC.plPct) + '<0,"' + DASH_THEME.bad + '","' + DASH_THEME.accent + '");"linewidth",1.5}),"")';
     const from = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => row[a + k] === undefined ? '' : row[a + k]);
+    [HC.price, HC.source, HC.sourceRaw, DAY_CHANGE_COL].forEach(c => { row[c] = ask(row[c]); });
     names.push(from(HC.ticker, HC.account));
     cells.push(from(HC.weight, HC.source));
     raws.push([row[HC.sourceRaw]]);
@@ -11567,7 +11573,7 @@ function buildHoldingsSheet(h, prices, paper) {
   const L = columnLetter;
   const nPos = Math.max(h.positions.length, 1), nCash = h.cash.length, nVal = Math.max(h.valuations.length, 1);
   const brokers = h.positions.concat(h.cash).map(x => x.account).filter((a, i, all) => all.indexOf(a) === i);   // v1.1.164
-  const R = { kpiLabel: 4, kpiValue: 5, kpiNote: 6, posHead: 8, posCols: 9, posFirst: 10 };
+  const R = { kpiLabel: 4, kpiValue: 5, kpiNote: 6, posHead: HOLDINGS_POSITIONS_ROW, posCols: HOLDINGS_POSITIONS_ROW + 1, posFirst: HOLDINGS_POSITIONS_ROW + 2 };
   R.posLast = R.posFirst + nPos - 1; R.cashFirst = R.posLast + 1; R.posTotal = R.cashFirst + nCash;
   R.lower = R.posTotal + 2;                                            // the two columns below the positions
   R.valHead = HL.wide ? R.posHead : R.lower;                           // v1.1.124: wide — at the top of the right panel
@@ -11691,7 +11697,7 @@ function buildHoldingsSheet(h, prices, paper) {
   tableHead(R.posCols, [[HC.ticker, 'Ticker'], [HC.account, 'Account'], [HC.weightBar, 'Weight', 2], [HC.avg, 'Avg cost', 1, 'right'],
     [HC.cost, 'Cost basis', 1, 'right'], [HC.div, 'Dividends', 1, 'right'], [HC.qty, 'Shares', 1, 'right'], [HC.price, 'Price', 1, 'right'],
     [HC.value, 'Market value', 1, 'right'], [HC.day, 'Day', 1, 'right'], [HC.pl, 'Unrealized P/L', 1, 'right'], [HC.plPct, 'P/L %', 1, 'right'],
-    [HC.spark, '30 days'], [HC.source, 'Price']]);
+    [HC.spark, '30 days'], [HC.source, 'Price as of']]);
   sheet.getRange(1, DAY_CHANGE_COL, sheet.getMaxRows(), 1).clearContent();
   writeHoldingPositions(sheet, h, prices, R);
   h.cash.forEach((c, i) => {
@@ -12015,6 +12021,7 @@ function runInvestmentsStep(range, opts) {
     timeLap('IBKR check');
   }
   const holdings = refreshHoldings(timeLap, { redraw: opts.redraw });
+  ensureLivePricesTrigger();   // v1.1.196
   return { parsed: capture.parsed, skipped: capture.skipped, unparsed: capture.unparsed, deposits: deposits.length,
     unreadIds: capture.unrecognized.concat(funds.unrecognized).map(e => e.id),   // v1.1.148
     saved: saved.saved, duplicates: saved.duplicates, positions: holdings.positions.length, warnings: ibkrWarnings.concat(holdings.warnings),
@@ -12060,7 +12067,8 @@ function refreshHoldings(timeLap, opts) {
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
   const priceOpts = { today: todayKey, fetched: fetched, fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'),
     // v1.1.134: crypto's day and its 30 days, from Coinbase; v1.1.185: both from the daily candles
-    cryptoDaily: fetchCryptoDaily(h.positions.map(p => p.ticker), now.getTime()) };
+    cryptoDaily: fetchCryptoDaily(h.positions.map(p => p.ticker), now.getTime()),
+    ask: nextQuoteAsk(), zones: readLivePrices().zones, now: now };   // v1.1.196
   timeLap('holdings and crypto prices');
   const seenWithDay = latestHistoryPrices(readHistory(names), todayKey, true), prevPrices = splitAdjustedPrices(seenWithDay, h.positions);
   priceOpts.seen = {};
@@ -12103,6 +12111,7 @@ function refreshHoldings(timeLap, opts) {
       writeHoldingPositions(built.sheet, h, priceOpts, built.rows);
     }
     timeLap('order by weight');
+    try { fixQuoteTimes(built.sheet, now); } catch (error) { Logger.log('⚠️ The time of the prices: ' + error); }   // v1.1.196
   }
   const valueRows = holdingsValueRows(h, marketValues, { fetched: fetched, usdRate: usdRate, live: live, dayChange: dayChange,
     prevPrices: prevPrices });
@@ -13844,6 +13853,13 @@ function startHereStatus(now) {
         fromStart ? null : { label: 'Add a balance', fn: 'openValuationDialog' });
     });
     connectIbkr();
+    // v1.1.196: the prices between runs. Without positions there is nothing to schedule
+    if (holdingPriceRows(ss.getSheetByName(HOLDINGS_SHEET)).length) {
+      const live = handlers.indexOf(LIVE_PRICES_HANDLER) !== -1;
+      add('Investments (optional)', 'livePrices', live ? 'Prices updated every ' + LIVE_PRICES_MINUTES + ' minutes' : 'Prices only move with a run', live ? 'done' : 'warn',
+        live ? 'Holdings says the time of each one. Stocks and ETFs can be some 20 minutes behind: Google gives them with that delay.' : 'Refresh Investments schedules them every ' + LIVE_PRICES_MINUTES + ' minutes.',
+        live ? null : { label: 'Refresh Investments', fn: 'refreshInvestmentsNow' });
+    }
     // v1.1.161: a price that looks like a split (Holdings sets it aside until the Split row is there)
     const splits = startHereSplitHints(ss);
     if (splits.length) {
@@ -17320,4 +17336,203 @@ function styleYearPositionsSheet(sheet, tints) {
     widths: [50, 140, 86, 86, 120, 96, 96, 100, 100, 66, 106, 80, 96, 96, 86, 106, 106, 400],
     notes: [[YP.value, 'Everything here is in US$, funds and pension too: what they were in pesos is in Notes.'], [YP.bought, 'Purchases of the year; for a fund or a pension, what you put in less what you took out.'],
       [YP.gain, 'What it gave in the year: value + sold + dividends − bought − what it was worth when the year started. Empty for one "Held before" the year: nobody knows what it was worth that day. Fees are in Investment Years, by account.']] });
+}
+
+// ====================================================================================================
+// 17_livePrices.gs
+// ====================================================================================================
+
+/**
+ * LIVE PRICES — v1.1.196
+ *
+ * Reported: Holdings' prices stood still. Read three times in ten minutes with the market open, not one of them had moved, and all of
+ * them said "✓ live". Sheets doesn't ask Google for a price again by itself while nothing changes. And a refresh brought prices five
+ * minutes old, when a formula in a new sheet gets them seconds to three minutes old. Crypto only moved with a run.
+ *
+ * So every LIVE_PRICES_MINUTES a trigger writes the crypto from Coinbase and asks for the stocks and ETFs again, each time with other
+ * capitals ("nVDA", "Price"), another formula for Sheets. That alone brings no newer price: in the real sheet, Google repeated its answer
+ * for over 10 minutes, and the prices ran up to some 20 behind. The formulas stay in Holdings: without the trigger all works as before. Next to each price, the time of its last trade in place of "✓ live", which said nothing of its age.
+ */
+const LIVE_PRICES_HANDLER = 'updateLivePrices';
+const LIVE_PRICES_MINUTES = 5;          // ClockTriggerBuilder.everyMinutes takes 1, 5, 10, 15 or 30
+const LIVE_PRICES_PROPERTY = 'LIVE_PRICES';             // { ask: the spelling of the last request, zones: { TICKER: index in QUOTE_ZONES } }
+const LIVE_PRICES_BUSY_PROPERTY = 'LIVE_PRICES_BUSY';   // when the turn that holds the run lock started (a run waits for it: withRunLock)
+const LIVE_PRICES_BUSY_MS = 60 * 1000;  // a mark older than this is of a turn that was cut off
+const LIVE_PRICES_WAIT_MS = 30 * 1000;  // how long a run waits for a turn, which takes a few seconds
+const QUOTE_SPELLINGS = 32;             // 5 letters, capital or not
+// "tradetime" comes in the time of its exchange, whatever the sheet's. A US one until its trades turn out to be in the future
+const QUOTE_ZONES = ['America/New_York', 'Europe/London', 'Europe/Berlin'];
+const QUOTE_HOURS = { from: 3 * 60, to: 16 * 60 + 30 };   // New York time: from the opening in Europe to the closing prices in the US
+
+function readLivePrices() {
+  try { return Object.assign({ ask: -1, zones: {} }, JSON.parse(PropertiesService.getScriptProperties().getProperty(LIVE_PRICES_PROPERTY) || '{}')); }
+  catch (error) { return { ask: -1, zones: {} }; }
+}
+function saveLivePrices(state) {
+  try { PropertiesService.getScriptProperties().setProperty(LIVE_PRICES_PROPERTY, JSON.stringify(state)); }
+  catch (error) { Logger.log('Could not keep the live prices\' state: ' + error); }
+}
+/** The spelling of the next request → 0 (as always: "NVDA", "price") the first time. */
+function nextQuoteAsk() {
+  const state = readLivePrices();
+  state.ask = (Number(state.ask) + 1) % QUOTE_SPELLINGS || 0;
+  saveLivePrices(state);
+  return state.ask;
+}
+
+/** A formula with its quotes asked in spelling `n`: each of the first letters of the symbol and the attribute turned or not. Pure. */
+function respellQuotes(formula, n) {
+  const turn = word => word.split('').map((c, i) => (i < 5 && (n >> i) & 1 ? (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase()) : c)).join('');
+  return String(formula).replace(/GOOGLEFINANCE\("([^"]+)","(price|changepct|tradetime)"/gi, (all, symbol, attribute) =>
+    'GOOGLEFINANCE("' + turn(symbol.toUpperCase()) + '","' + turn(attribute.toLowerCase()) + '"');
+}
+
+/** What a price formula shows until its quote loads: the figure it shows now, not this morning's. Pure. */
+function withFallback(formula, shown) {
+  return typeof shown === 'number' && isFinite(shown) ? String(formula).replace(/,(?:""|-?[\d.]+)\)$/, ',' + formulaNumber(shown) + ')') : formula;
+}
+
+/** Hours to add to an exchange's time to have the sheet's, on that day (summer time included). */
+function quoteShift(zoneIndex, now) {
+  const hours = zone => { const m = /^([+-])(\d\d)(\d\d)$/.exec(Utilities.formatDate(now, zone, 'Z')); return m ? (m[1] === '-' ? -1 : 1) * (Number(m[2]) + Number(m[3]) / 60) : NaN; };
+  return hours(Session.getScriptTimeZone()) - hours(QUOTE_ZONES[zoneIndex] || QUOTE_ZONES[0]) || 0;
+}
+
+/**
+ * The visible source of a price (HC.source): "✓ 10:35", its last trade in the sheet's time, or "✓ Dec 29" when it wasn't today;
+ * a crypto's, when it was read from Coinbase. ⚠ and the reason for anything else. `shift`: quoteShift. Pure.
+ */
+function priceSourceFormula(ticker, rawCell, shift) {
+  const when = (day, date, time) => '"✓ "&IF(' + day + '<TODAY(),TEXT(' + date + ',"mmm d"),TEXT(' + time + ',"HH:mm"))';
+  const trade = 'GOOGLEFINANCE("' + priceSymbol(ticker) + '","tradetime")' + (shift ? (shift > 0 ? '+' : '-') + Math.abs(shift) + '/24' : '');
+  const read = 'DATEVALUE(MID(' + rawCell + ',12,10))';   // "Coinbase · 2026-12-30 10:41"
+  const good = isCryptoPair(ticker) ? 'IF(LEFT(' + rawCell + ',8)="Coinbase",IFERROR(' + when(read, read, 'TIMEVALUE(RIGHT(' + rawCell + ',5))') + ',"✓ Coinbase")'
+    : 'IF(' + rawCell + '="live",IFERROR(' + when('INT(' + trade + ')', trade, trade) + ',"✓ live")';
+  // v1.1.153: "⚠ check symbol" — the whole ran under the next panel
+  return '=' + good + ',IF(' + rawCell + '="","","⚠ "&SUBSTITUTE(' + rawCell + ',"last known — ","")))';
+}
+
+/** The positions as Holdings shows them now → [{ row, ticker, price, change, source, raw }], in its order; [] without any. */
+function holdingPriceRows(sheet) {
+  if (!sheet || sheet.getMaxColumns() < HC.returnNum || sheet.getLastRow() < HOLDINGS_POSITIONS_ROW + 2) return [];
+  const values = sheet.getRange(HOLDINGS_POSITIONS_ROW, 1, sheet.getLastRow() - HOLDINGS_POSITIONS_ROW + 1, HC.returnNum).getValues();
+  if (!/Positions/.test(String(values[0][HC.ticker - 1]))) return [];   // not the sheet this version draws
+  const out = [];
+  for (let i = 2; i < values.length; i++) {
+    const v = values[i], raw = String(v[HC.sourceRaw - 1]);
+    if (!raw) break;   // the cash, or the total: the positions ended
+    out.push({ row: HOLDINGS_POSITIONS_ROW + i, ticker: String(v[HC.ticker - 1]), price: v[HC.price - 1], change: v[DAY_CHANGE_COL - 1],
+      source: String(v[HC.source - 1]), raw: raw });
+  }
+  return out;
+}
+
+/**
+ * The zone of each stock, from what the sheet shows: a trade still to come ("✓ 16:01" at 11:01) is of an exchange further east.
+ * Changes `zones` → the tickers it changed. Kept: once that market closes, nothing tells the two apart. Pure.
+ */
+function learnQuoteZones(rows, zones, nowMinutes) {
+  return rows.filter(r => {
+    const m = r.raw === 'live' && !isCryptoPair(r.ticker) && /^✓ (\d\d):(\d\d)$/.exec(r.source), zone = Number(zones[r.ticker]) || 0;
+    if (!m || Number(m[1]) * 60 + Number(m[2]) <= nowMinutes + 10 || zone >= QUOTE_ZONES.length - 1) return false;
+    zones[r.ticker] = zone + 1;
+    return true;
+  }).map(r => r.ticker);
+}
+function minutesOfDay(now, zone) { const p = Utilities.formatDate(now, zone, 'HH:mm').split(':').map(Number); return p[0] * 60 + p[1]; }
+
+/** After a refresh: the times shown in the future, put right at once (the next turn would do it too). */
+function fixQuoteTimes(sheet, now) {
+  const state = readLivePrices(), rows = holdingPriceRows(sheet);
+  const wrong = learnQuoteZones(rows, state.zones, minutesOfDay(now, Session.getScriptTimeZone()));
+  if (!wrong.length) return;
+  saveLivePrices(state);
+  rows.filter(r => wrong.indexOf(r.ticker) !== -1).forEach(r => sheet.getRange(r.row, HC.source).setFormula(
+    respellQuotes(priceSourceFormula(r.ticker, columnLetter(HC.sourceRaw) + r.row, quoteShift(state.zones[r.ticker], now)), state.ask)));
+}
+
+/** Whether a stock's price can have changed: a weekday, from the opening in Europe to the close in New York. */
+function stocksMayMove(now) {
+  const at = minutesOfDay(now, QUOTE_ZONES[0]);
+  return !/^(Sat|Sun)/.test(Utilities.formatDate(now, QUOTE_ZONES[0], 'EEE')) && at >= QUOTE_HOURS.from && at <= QUOTE_HOURS.to;
+}
+
+/** One turn: Holdings' crypto from Coinbase, and its stocks and ETFs asked again. Everything else there is a formula over them. */
+function refreshPrices(now) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOLDINGS_SHEET), rows = holdingPriceRows(sheet);
+  if (!rows.length) return;
+  const cryptos = rows.filter(r => isCryptoPair(r.ticker)), stocks = rows.filter(r => !isCryptoPair(r.ticker));
+  const said = [], fresh = {};
+  if (cryptos.length) {
+    const tickers = cryptos.map(r => r.ticker), spot = fetchCryptoPrices(tickers), daily = fetchCryptoDaily(tickers, now.getTime());
+    const source = 'Coinbase · ' + Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm');
+    cryptos.forEach(r => {
+      const price = spot[r.ticker], was = Number(r.price);
+      // no answer, or a jump no crypto makes in a few minutes: it stays as it is, with its time (the daily run checks it against the last known)
+      if (!(price > 0) || r.raw.indexOf('check') !== -1 || (was > 0 && Math.abs(price / was - 1) > PRICE_SANITY)) return;
+      const change = cryptoDayChange(price, (daily[r.ticker] || {}).prevClose);
+      fresh[r.row] = { price: price, source: source, change: change === '' ? r.change : change };
+    });
+    said.push(Object.keys(fresh).length + ' of ' + cryptos.length + ' crypto from Coinbase');
+  }
+  const first = rows[0].row, n = rows.length;
+  if (stocks.length && stocksMayMove(now)) {
+    const state = readLivePrices();
+    learnQuoteZones(rows, state.zones, minutesOfDay(now, Session.getScriptTimeZone()));
+    state.ask = (Number(state.ask) + 1) % QUOTE_SPELLINGS || 0;
+    saveLivePrices(state);
+    const formulas = sheet.getRange(first, HC.price, n, DAY_CHANGE_COL - HC.price + 1).getFormulas();
+    // a whole column in one write; a crypto, or a cell without a formula, keeps its value
+    const write = (col, cell) => sheet.getRange(first, col, n, 1).setValues(rows.map((r, i) => [cell(r, formulas[i][col - HC.price] || '')]));
+    const ask = (formula, shown) => (formula ? respellQuotes(withFallback(formula, shown), state.ask) : shown);
+    write(HC.price, (r, f) => (fresh[r.row] ? fresh[r.row].price : ask(f, r.price)));
+    write(DAY_CHANGE_COL, (r, f) => (fresh[r.row] ? fresh[r.row].change : ask(f, r.change)));
+    write(HC.sourceRaw, (r, f) => (fresh[r.row] ? fresh[r.row].source : ask(f, r.raw)));
+    write(HC.source, r => respellQuotes(priceSourceFormula(r.ticker, columnLetter(HC.sourceRaw) + r.row, quoteShift(state.zones[r.ticker], now)), state.ask));
+    sheet.getRange(HOLDINGS_SESSION_ROW, HC.returnNum).setFormula(respellQuotes(sessionDayFormula(stocks[0].ticker), state.ask));
+    // the age of the last answer, in the log: whether Google really gives a new one each time can only be seen in a real sheet
+    said.push(stocks.length + ' stock(s) and ETF(s) asked again (' + stocks[0].ticker + ' was ' + stocks[0].source + ')');
+  } else {
+    rows.filter(r => fresh[r.row]).forEach(r => {
+      sheet.getRange(r.row, HC.price).setValue(fresh[r.row].price);
+      sheet.getRange(r.row, HC.sourceRaw).setValue(fresh[r.row].source);
+      sheet.getRange(r.row, DAY_CHANGE_COL).setValue(fresh[r.row].change);
+    });
+  }
+  SpreadsheetApp.flush();
+  Logger.log('💹 Prices: ' + (said.join('; ') || 'the markets are closed'));
+}
+
+/** The trigger's function. Never in the way: with a run in progress it leaves the prices for the next turn. */
+function updateLivePrices() {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(100)) { Logger.log('💹 A run is in progress: the prices, at the next turn'); return; }
+  const props = PropertiesService.getScriptProperties();
+  try {
+    props.setProperty(LIVE_PRICES_BUSY_PROPERTY, String(Date.now()));
+    refreshPrices(new Date());
+  } catch (error) {
+    Logger.log('⚠️ Live prices: ' + (error && error.stack || error));   // an error here would be an email from Google every few minutes
+  } finally {
+    try { props.deleteProperty(LIVE_PRICES_BUSY_PROPERTY); } catch (error) { /* it expires by itself */ }
+    lock.releaseLock();
+  }
+}
+
+/** Whether who holds the run lock is a turn of the live prices, over in seconds: a run waits for it instead of being skipped. */
+function livePricesBusy() {
+  try {
+    const since = Number(PropertiesService.getScriptProperties().getProperty(LIVE_PRICES_BUSY_PROPERTY));
+    return since > 0 && Date.now() - since < LIVE_PRICES_BUSY_MS;
+  } catch (error) { return false; }
+}
+
+function livePricesScheduled() { return ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === LIVE_PRICES_HANDLER); }
+/** Schedules the live prices once there are positions: at every investments update, so a new version needs no Setup Wizard. */
+function ensureLivePricesTrigger() {
+  try {
+    if (!holdingPriceRows(SpreadsheetApp.getActiveSpreadsheet().getSheetByName(HOLDINGS_SHEET)).length || livePricesScheduled()) return;
+    ScriptApp.newTrigger(LIVE_PRICES_HANDLER).timeBased().everyMinutes(LIVE_PRICES_MINUTES).create();
+    Logger.log('✅ Live prices scheduled every ' + LIVE_PRICES_MINUTES + ' minutes');
+  } catch (error) { Logger.log('⚠️ The live prices could not be scheduled: ' + error); }
 }

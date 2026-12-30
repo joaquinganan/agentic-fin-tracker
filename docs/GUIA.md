@@ -340,10 +340,15 @@ inversiones y los ahorros.
 
 - **Positions:** cada acción con su precio actual (acciones y ETFs desde Google Finance; cripto desde Coinbase), valor,
   ganancia no realizada y peso.
+- **Price as of** (v1.1.196): la hora del precio, en tu hora: la última operación de cada acción o ETF, o cuándo dio Coinbase el de la cripto. Con
+  fecha ("✓ Dec 29"), el mercado no ha operado hoy. Los precios se actualizan solos: las criptomonedas, cada 5 minutos a
+  toda hora; las acciones y ETFs, de lunes a viernes mientras hay mercado en Europa o Estados Unidos, pero con hasta unos 20 minutos de retraso, que es como los
+  da Google. Por eso pueden no coincidir con la página de Google Finance. *Performance* y
+  *By year* siguen con los precios de la última corrida.
 - **TODAY** (v1.1.168): el cambio del día de tus posiciones. Antes de que abra el mercado, en fines de semana y en feriados dice
   **LAST SESSION** con su fecha, porque la cifra es la de la última sesión; cambia sola a TODAY con la primera operación del día.
   Las criptomonedas cuentan desde el último cierre diario de su mercado (00:00 UTC, 8:00 PM en Santo Domingo), como en TradingView
-  (v1.1.185). Su precio es el de la última actualización: para verlo al momento, **Refresh Investments**.
+  (v1.1.185).
 - **Accounts:** cada cuenta en RD$ y en US$: los brókers con sus posiciones y su efectivo, y los fondos y la pensión con su último
   estado. El total es la suma de todas.
 - **By year:** debajo de las posiciones, una fila por año y otra por cuenta: valor al inicio y al final, depósitos netos, dividendos,
@@ -396,6 +401,7 @@ Tus datos, configuración y corridas programadas no se tocan.
 | **"Exceeded maximum execution time"** | Repite la misma búsqueda: cada vuelta avanza. |
 | **Una fila en rojo en Transactions** | El tracker no pudo leer el comercio de ese correo. Aparece también en Unrecognized. |
 | **Una fila en rojo en el Investment Ledger** | Le falta la fecha y no se está contando. Escríbela en la columna A. |
+| **Los precios de Holdings no se mueven** | Mira la hora en *Price as of*. Las acciones y ETFs van hasta unos 20 minutos atrás. Si pasan más de 30 con el mercado abierto, corre **📈 Refresh Investments**: también vuelve a programar la actualización automática (📘 Start here dice si está programada). |
 | **Un saldo o una cifra no cuadra** | Abre **📘 Start here** y revisa sus advertencias. |
 | **Una línea o un color raro en la hoja** | Recarga la pestaña del navegador primero. Si desaparece, era solo el dibujo de la pantalla: tus datos están bien. |
 | **"Another run is in progress"** en una ventana | Hay otra corrida en curso y todavía no se guardó nada. Deja la ventana abierta y pulsa el botón otra vez en un par de minutos (v1.1.188). |

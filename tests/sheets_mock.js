@@ -127,6 +127,8 @@ class FakeRange {
     return out;
   }
   getValue() { return this.sheet._get(this.row, this.col); }
+  // v1.1.196: Range.getFormulas() → '' for a cell without one
+  getFormulas() { const out = Array.from({ length: this.numRows }, () => new Array(this.numCols).fill('')); this._each((r, c, i, j) => { const v = this.sheet.cells.get(this.sheet._key(r, c)); if (/^=/.test(String(v))) out[i][j] = v; }); return out; }
   _checkShape(arr, what) {
     if (!Array.isArray(arr) || arr.length !== this.numRows || arr.some(r => !Array.isArray(r) || r.length !== this.numCols)) {
       throw new Error(`Mock: ${what} shape does not match range ${this.numRows}x${this.numCols}`);
@@ -229,7 +231,8 @@ class FakeSheet {
   getConditionalFormatRules() { return this.cfRules.slice(); }
   clearConditionalFormatRules() { this.cfRules = []; }
   _key(r, c) { return r + ',' + c; }
-  _get(r, c) { const v = this.cells.get(this._key(r, c)); return v === undefined ? '' : v; }
+  // v1.1.196: nothing is evaluated, but a test can say what Sheets shows for a formula: sheet.shows = (formula, row, col) => value
+  _get(r, c) { const v = this.cells.get(this._key(r, c)); if (this.shows && /^=/.test(String(v))) { const x = this.shows(v, r, c); return x === undefined ? v : x; } return v === undefined ? '' : v; }
   _set(r, c, v) { if (v === '' || v === null || v === undefined) this.cells.delete(this._key(r, c)); else this.cells.set(this._key(r, c), v); }
   getName() { return this.name; }
   getMaxRows() { return this.maxRows; }
@@ -471,6 +474,8 @@ function makeServices(options) {
       newTrigger: handler => {
         const t = { handler, getHandlerFunction: () => handler };
         const b = { timeBased: () => b, atHour: h => { t.hour = h; return b; }, everyDays: () => b,
+                    // v1.1.196: like Apps Script, only these
+                    everyMinutes: n => { if ([1, 5, 10, 15, 30].indexOf(n) === -1) throw new Error('Mock: everyMinutes takes 1, 5, 10, 15 or 30'); t.minutes = n; return b; },
                     onMonthDay: d => { t.monthDay = d; return b; },
                     create: () => { triggers.push(t); return t; } };
         return b;

@@ -782,6 +782,8 @@ const HC = {
 // their formulas from the start, and nothing writes in a merged card once Sheets has drawn it
 const HOLDINGS_LATE = { whereValue: 3, whereNote: 4, returnValue: 5, returnNote: 6 };
 const HOLDINGS_SESSION_ROW = 7;   // v1.1.168: in the same hidden column, the day of the stocks' last trade
+const sessionDayFormula = ticker => '=IFERROR(INT(GOOGLEFINANCE("' + priceSymbol(ticker) + '","tradetime")),"")';
+const HOLDINGS_POSITIONS_ROW = 8;   // the title of the positions, their headers under it, then one row each
 
 /**
  * v1.1.168 (reported: before the market opened, TODAY showed the day before's change): GOOGLEFINANCE's changepct is the last
@@ -823,7 +825,9 @@ function writeHoldingPositions(sheet, h, prices, R) {
   // v1.1.168: the day of the last trade, of the largest stock (the rows are written again by weight): one in another market,
   // open hours before, doesn't make the rest today's
   const stock = h.positions.find(p => !isCryptoPair(p.ticker)), session = sheet.getRange(HOLDINGS_SESSION_ROW, HC.returnNum);
-  if (stock) session.setFormula('=IFERROR(INT(GOOGLEFINANCE("' + priceSymbol(stock.ticker) + '","tradetime")),"")'); else session.clearContent();
+  // v1.1.196: this refresh's spelling of the quotes, so Google is really asked again (17_livePrices.gs)
+  const ask = x => (typeof x === 'string' && x.charAt(0) === '=' ? respellQuotes(x, prices.ask || 0) : x);
+  if (stock) session.setFormula(ask(sessionDayFormula(stock.ticker))); else session.clearContent();
   // v1.1.173: the whole table in four writes, not some 16 a row — at 6 AM each call is slow (48 s for 18 rows, and 19 s more to
   // write them again by weight; 7 s and 1 s the afternoon before). A "=…" in setValues is a formula
   const names = [], cells = [], raws = [], days = [];
@@ -841,10 +845,8 @@ function writeHoldingPositions(sheet, h, prices, R) {
     row[HC.pl] = '=' + at(HC.value) + '-' + at(HC.cost);
     row[HC.plPct] = '=IF(' + at(HC.cost) + '>0,' + at(HC.pl) + '/' + at(HC.cost) + ',"")';
     row[HC.sourceRaw] = f.source;
-    // the source with its sign: ✓ a live price, ⚠ anything else (its own text stays in the hidden column for the run)
-    const raw = at(HC.sourceRaw);
-    // v1.1.119: "✓ Coinbase" (its time is in the hidden text) — the whole of it overflowed the table
-    row[HC.source] = '=IF(' + raw + '="live","✓ live",IF(LEFT(' + raw + ',8)="Coinbase","✓ Coinbase",IF(' + raw + '="","","⚠ "&SUBSTITUTE(' + raw + ',"last known — ",""))))';   // v1.1.153: "⚠ check symbol" — the whole ran under the next panel
+    // the source with its sign: ✓ and the time of the price (v1.1.196), ⚠ anything else (its own text stays in the hidden column for the run)
+    row[HC.source] = priceSourceFormula(p.ticker, at(HC.sourceRaw), quoteShift((prices.zones || {})[p.ticker], prices.now || new Date()));
     row[HC.day] = '=IF(T' + r + '="","",T' + r + ')';
     // v1.1.56: each stock's change in the last session, in a hidden helper column — the "biggest moves" of the daily report
     // v1.1.134: crypto — from Coinbase; v1.1.185: since its last daily close, 00:00 UTC, as TradingView
@@ -859,6 +861,7 @@ function writeHoldingPositions(sheet, h, prices, R) {
     } else row[HC.spark] = '=IFERROR(SPARKLINE(GOOGLEFINANCE("' + priceSymbol(p.ticker) + '","close",TODAY()-30,TODAY())' +
       ',{"charttype","line";"color",IF(' + at(HC.plPct) + '<0,"' + DASH_THEME.bad + '","' + DASH_THEME.accent + '");"linewidth",1.5}),"")';
     const from = (a, b) => Array.from({ length: b - a + 1 }, (_, k) => row[a + k] === undefined ? '' : row[a + k]);
+    [HC.price, HC.source, HC.sourceRaw, DAY_CHANGE_COL].forEach(c => { row[c] = ask(row[c]); });
     names.push(from(HC.ticker, HC.account));
     cells.push(from(HC.weight, HC.source));
     raws.push([row[HC.sourceRaw]]);
@@ -1034,7 +1037,7 @@ function buildHoldingsSheet(h, prices, paper) {
   const L = columnLetter;
   const nPos = Math.max(h.positions.length, 1), nCash = h.cash.length, nVal = Math.max(h.valuations.length, 1);
   const brokers = h.positions.concat(h.cash).map(x => x.account).filter((a, i, all) => all.indexOf(a) === i);   // v1.1.164
-  const R = { kpiLabel: 4, kpiValue: 5, kpiNote: 6, posHead: 8, posCols: 9, posFirst: 10 };
+  const R = { kpiLabel: 4, kpiValue: 5, kpiNote: 6, posHead: HOLDINGS_POSITIONS_ROW, posCols: HOLDINGS_POSITIONS_ROW + 1, posFirst: HOLDINGS_POSITIONS_ROW + 2 };
   R.posLast = R.posFirst + nPos - 1; R.cashFirst = R.posLast + 1; R.posTotal = R.cashFirst + nCash;
   R.lower = R.posTotal + 2;                                            // the two columns below the positions
   R.valHead = HL.wide ? R.posHead : R.lower;                           // v1.1.124: wide — at the top of the right panel
@@ -1158,7 +1161,7 @@ function buildHoldingsSheet(h, prices, paper) {
   tableHead(R.posCols, [[HC.ticker, 'Ticker'], [HC.account, 'Account'], [HC.weightBar, 'Weight', 2], [HC.avg, 'Avg cost', 1, 'right'],
     [HC.cost, 'Cost basis', 1, 'right'], [HC.div, 'Dividends', 1, 'right'], [HC.qty, 'Shares', 1, 'right'], [HC.price, 'Price', 1, 'right'],
     [HC.value, 'Market value', 1, 'right'], [HC.day, 'Day', 1, 'right'], [HC.pl, 'Unrealized P/L', 1, 'right'], [HC.plPct, 'P/L %', 1, 'right'],
-    [HC.spark, '30 days'], [HC.source, 'Price']]);
+    [HC.spark, '30 days'], [HC.source, 'Price as of']]);
   sheet.getRange(1, DAY_CHANGE_COL, sheet.getMaxRows(), 1).clearContent();
   writeHoldingPositions(sheet, h, prices, R);
   h.cash.forEach((c, i) => {
@@ -1482,6 +1485,7 @@ function runInvestmentsStep(range, opts) {
     timeLap('IBKR check');
   }
   const holdings = refreshHoldings(timeLap, { redraw: opts.redraw });
+  ensureLivePricesTrigger();   // v1.1.196
   return { parsed: capture.parsed, skipped: capture.skipped, unparsed: capture.unparsed, deposits: deposits.length,
     unreadIds: capture.unrecognized.concat(funds.unrecognized).map(e => e.id),   // v1.1.148
     saved: saved.saved, duplicates: saved.duplicates, positions: holdings.positions.length, warnings: ibkrWarnings.concat(holdings.warnings),
@@ -1527,7 +1531,8 @@ function refreshHoldings(timeLap, opts) {
   const fetched = fetchCryptoPrices(h.positions.map(p => p.ticker));
   const priceOpts = { today: todayKey, fetched: fetched, fetchedAt: Utilities.formatDate(now, Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'),
     // v1.1.134: crypto's day and its 30 days, from Coinbase; v1.1.185: both from the daily candles
-    cryptoDaily: fetchCryptoDaily(h.positions.map(p => p.ticker), now.getTime()) };
+    cryptoDaily: fetchCryptoDaily(h.positions.map(p => p.ticker), now.getTime()),
+    ask: nextQuoteAsk(), zones: readLivePrices().zones, now: now };   // v1.1.196
   timeLap('holdings and crypto prices');
   const seenWithDay = latestHistoryPrices(readHistory(names), todayKey, true), prevPrices = splitAdjustedPrices(seenWithDay, h.positions);
   priceOpts.seen = {};
@@ -1570,6 +1575,7 @@ function refreshHoldings(timeLap, opts) {
       writeHoldingPositions(built.sheet, h, priceOpts, built.rows);
     }
     timeLap('order by weight');
+    try { fixQuoteTimes(built.sheet, now); } catch (error) { Logger.log('⚠️ The time of the prices: ' + error); }   // v1.1.196
   }
   const valueRows = holdingsValueRows(h, marketValues, { fetched: fetched, usdRate: usdRate, live: live, dayChange: dayChange,
     prevPrices: prevPrices });

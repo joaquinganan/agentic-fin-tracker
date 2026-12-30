@@ -2,6 +2,29 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.196 (Dec 30, 2026) — prices that keep moving between runs, and the time of each one
+- **Reported: a stock's price in Holdings was not Google Finance's.** Read three times in ten minutes with the market open, not one of the
+  stocks and ETFs had moved, and all of them said "✓ live". They were the prices of five minutes *before* the last refresh.
+  - Sheets doesn't ask for a `GOOGLEFINANCE` price again by itself while nothing changes. It is not that Google's come late: formulas
+    written in a new sheet gave prices from seconds to three minutes old;
+  - in a sheet that already asked for it, Google gives the same price again for a while.
+- **Now a trigger updates Holdings' prices every 5 minutes, crypto to the minute and stocks as late as Google gives them:**
+  - **crypto** (asked: in real time) from Coinbase, its price and its change of the day, at any hour. A cell can't follow a price by the
+    second; `IMPORTDATA` would do it once an hour, and only with the sheet open;
+  - **stocks and ETFs**, asked again from the opening in Europe to the close in New York, on weekdays. **They run up to some 20 minutes
+    behind**, the delay Google announces. Each time the symbol goes in other capitals ("nVDA", "Price"), so that it is another formula for
+    Sheets; that alone does not bring a newer price. A refresh does the same. While a quote loads, or if
+    there is none, the last price stays instead of the morning's.
+- **"✓ live" is now the time of the price** ("✓ 10:35"), or its day when it isn't today's ("✓ Dec 29"). Google gives it in the time of each
+  exchange (seen in a test sheet), so it is taken to the sheet's: as New York's, until a trade "in the future" says it is of London or further east.
+- **Never in the way of a run:** with one in progress, the prices wait for the next turn; and a run that finds a turn halfway waits for it
+  instead of being skipped. A turn takes a few seconds, of the 90 minutes a day Google gives the triggers of a personal account.
+- Scheduled by itself at the first investments update, only with positions: no Setup Wizard needed. 📘 Start here says whether it is.
+- **Seen in the real sheet:** after a refresh at 11:19, the crypto was of 11:29 and 11:44 in turn; the stocks were still of 11:19 at 11:29, and of
+  11:26 at 11:44. The log of every turn says the time of the price before it ("💹 Prices: … asked again (XYZ was ✓ 10:35)"). Performance, By year and the emails still take the prices of the last run.
+- Tests: `tests/v296.test.js`, with quotes that come back the same when asked with the same words, as reported; `tests/v290` compares
+  the formulas without their capitals, and `tests/v217` the new source, both on purpose.
+
 ### v1.1.195 (Dec 29, 2026) — money received through a Banreservas receipt goes under your own bank
 - **Reported: BANRESERVAS, with a negative amount, in "By bank" of someone with no account there.** Another person sent them money from
   Banreservas to their account in another bank. Banreservas' app emails the sender's receipt to who receives the money, too (v1.1.192), and

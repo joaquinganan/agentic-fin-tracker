@@ -33,7 +33,9 @@ function shown(sheet) {
   Object.keys(look).forEach(k => { if (!Object.keys(look[k]).length) delete look[k]; });
   const sorted = o => Object.keys(o).sort().map(k => [k, o[k] && typeof o[k] === 'object' && !Array.isArray(o[k]) ? sorted(o[k]) : o[k]]);
   const at = r => [r.row, r.col, r.numRows, r.numCols].join();
-  const value = v => (v && typeof v.getTime === 'function' ? v.getTime() : v);
+  // v1.1.196 (deliberate): each refresh asks for the quotes in other capitals, so the words are compared, not their capitals
+  const value = v => (v && typeof v.getTime === 'function' ? v.getTime() : String(v).replace(/GOOGLEFINANCE\("[^"]+","\w+"/g, q => q.toUpperCase()) === String(v) ? v
+    : String(v).replace(/GOOGLEFINANCE\("[^"]+","\w+"/g, q => q.toUpperCase()));
   return JSON.parse(JSON.stringify({ cells: sorted(Object.fromEntries([...sheet.cells].map(([k, v]) => [k, value(v)]))), notes: sorted(Object.fromEntries(sheet.notes)), look: sorted(look),
     merges: sheet.merges.map(m => [m.r1, m.c1, m.r2, m.c2].join()).sort(), widths: sheet.widths, heights: Object.entries(sheet.rowHeights).filter(([, h]) => h !== 21),
     hidden: [...new Set(sheet.hidden)].sort(), rules: sheet.cfRules.map(r => Object.assign({}, r, { ranges: r.ranges.map(at) })),

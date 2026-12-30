@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.195** (29 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.196** (30 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -26,9 +26,9 @@ envía un resumen diario y otro mensual por correo. También lleva inversiones (
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.195)
+## 2. Estado actual (v1.1.196)
 
-- **1068 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **1081 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -47,6 +47,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | `14_rewards.gs` | Términos de cada programa de tarjeta (`CARD_PROGRAMS`), de los que salen "Which card for what" (v1.1.105) y avance del mes (mes calendario, no ciclo de corte: v1.1.128), pagos que vencen, cashback perdido, cobros recurrentes, promociones de la semana (resúmenes y Dashboard). |
 | `15_fundStatements.gs` | Estados de AFP Popular (balance mensual) y BHD Fondos (cuotas × valor), en PDF con contraseña → Valuation, Deposit y Withdrawal del Investment Ledger. |
 | `16_investmentYears.gs` | El registro de cada año de inversiones (v1.1.193): hojas *Investment Years* y *Year-end Positions*. |
+| `17_livePrices.gs` | Los precios de Holdings cada 5 minutos, entre corridas (v1.1.196): cripto de Coinbase, acciones y ETFs pedidos otra vez a Google, y la hora de cada precio. |
 | `12_pdfDecrypt.gs` | PDF con contraseña: RC4 y AES en JavaScript puro, y la contraseña (cédula) en las *User Properties*. |
 
 ## 3. Instalar y actualizar
@@ -159,7 +160,11 @@ git push
 - **TODAY de Holdings (v1.1.168):** `changepct` es el de la última sesión hasta que abre la siguiente. El título de la tarjeta y el de los
   movers salen de `sessionLabel()`, con el día de la última operación (`tradetime`) de la acción más grande, oculto en W7.
   El de una cripto (v1.1.185) es contra el último cierre diario de Coinbase, 00:00 UTC, como TradingView; el correo diario la valora a las 12:00 AM
-  de aquí, a propósito. Su precio es el de la última actualización, no en vivo.
+  de aquí, a propósito.
+- **Precios entre corridas (v1.1.196):** `updateLivePrices` (disparador, cada 5 min) toma el candado de las corridas solo si está libre; una corrida que lo encuentra a medias
+  lo espera (`livePricesBusy`), porque si no, la de las 6 AM se saltaría. Las fórmulas se quedan en Holdings: solo cambian sus mayúsculas (`respellQuotes`, número en
+  `LIVE_PRICES.ask`) y lo que muestran mientras cargan (`withFallback`); el precio con que se verifican no cambia. Una fórmula nueva de precio en Holdings pasa por `ask` en
+  `writeHoldingPositions`. Un error se registra y nunca se lanza: Google mandaría un correo por cada uno. El disparador se programa solo (`ensureLivePricesTrigger`).
 - **Por año (v1.1.178):** las tarjetas de Holdings cuentan solo el año en curso; *By year* (`investmentYears`, `writeYearsBlock`) tiene una fila por año y otra por cuenta, en B:P sin usar F:H (plegadas en FHD). El valor
   de una cuenta al cambiar el año (`atTurn`): por saldo, su última Valuation (hasta 62 días antes); con posiciones, el día de Portfolio
   History más cercano al 1 de enero (25 dic.–3 ene.). Sin ese valor, el rendimiento es "—" y la nota nombra la cuenta.
@@ -284,6 +289,9 @@ git push
   Aun así salían líneas dentro de dos tarjetas al actualizar, y **desaparecían al recargar la pestaña** (v1.1.155–159): no están en
   la hoja, las dibuja mal el navegador cuando los valores cambian en vivo, aun sin correr nada. Las tarjetas de Holdings **no llevan
   bordes laterales**: se distinguen por el fondo, alternado. Ante una línea rara, primero recargar la pestaña.
+- **GOOGLEFINANCE no se vuelve a pedir solo (v1.1.196):** con el mercado abierto, los precios quedaron fijos más de 10 minutos. Recién pedido, en una hoja nueva, el dato tiene de segundos
+  a 3 minutos; en una hoja que ya lo pidió, Google repite la respuesta más de 10 minutos, aunque la fórmula cambie de mayúsculas (visto el 30 dic.: a las 11:29, precios de las 11:19; a
+  las 11:44, de las 11:26). No prometer menos de ~20 minutos para acciones; menos que eso pide otra fuente. `tradetime` viene en la hora de cada bolsa, no en la de la hoja (`QUOTE_ZONES`).
 - **GOOGLEFINANCE** tarda en cargar después de escribir la fórmula; mientras carga, la fórmula cae al último precio
   conocido. Holdings espera hasta que "Price source" diga *live* (`waitForLivePrices`). Un precio en vivo a más de 50 % del
   último conocido se descarta; ese último es el más nuevo entre la última operación y Portfolio History
@@ -433,6 +441,7 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
   del vencimiento del token (v1.1.89) cuando se acerque la fecha.
 - **TODAY (v1.1.168):** que antes de la apertura diga "LAST SESSION · <fecha>" y cambie a TODAY después (que `tradetime` no traiga ya el
   día de hoy en el *pre-market* es una hipótesis). Si dice "DAY CHANGE", Google no dio la fecha.
+- **Precios entre corridas (v1.1.196):** confirmado que cripto y acciones avanzan solas. Falta ver cuánto dura un turno en *Executions* (límite: 90 min al día entre todos los disparadores).
 - **By year (v1.1.178):** que en enero de 2027 la fila de 2026 tenga rendimiento (necesita una corrida entre el 25 dic. y el 3 ene.).
 - **El registro de cada año (v1.1.193):** 2026 ya sale *preliminary* y toma la tasa escrita (29 dic.). Falta: que con los estados de diciembre pase a
   *final* desde el 8 de enero, que ninguna cifra de 2026 cambie después, y que *By year* lo muestre como quedó.

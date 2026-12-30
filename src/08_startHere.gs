@@ -277,6 +277,13 @@ function startHereStatus(now) {
         fromStart ? null : { label: 'Add a balance', fn: 'openValuationDialog' });
     });
     connectIbkr();
+    // v1.1.196: the prices between runs. Without positions there is nothing to schedule
+    if (holdingPriceRows(ss.getSheetByName(HOLDINGS_SHEET)).length) {
+      const live = handlers.indexOf(LIVE_PRICES_HANDLER) !== -1;
+      add('Investments (optional)', 'livePrices', live ? 'Prices updated every ' + LIVE_PRICES_MINUTES + ' minutes' : 'Prices only move with a run', live ? 'done' : 'warn',
+        live ? 'Holdings says the time of each one. Stocks and ETFs can be some 20 minutes behind: Google gives them with that delay.' : 'Refresh Investments schedules them every ' + LIVE_PRICES_MINUTES + ' minutes.',
+        live ? null : { label: 'Refresh Investments', fn: 'refreshInvestmentsNow' });
+    }
     // v1.1.161: a price that looks like a split (Holdings sets it aside until the Split row is there)
     const splits = startHereSplitHints(ss);
     if (splits.length) {

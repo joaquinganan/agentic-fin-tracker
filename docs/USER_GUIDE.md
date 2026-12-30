@@ -351,8 +351,13 @@ stock no longer held at the Snapshot has nothing to go by: it is left out, and t
 
 **TODAY** (v1.1.168) is the day's change of your positions. Before the market opens, on weekends and on holidays it says **LAST
 SESSION** and its date, since the figure is that session's; it turns into TODAY with the day's first trade. Crypto counts
-from its market's last daily close (00:00 UTC, 8:00 PM in Santo Domingo), as in TradingView (v1.1.185). Its price is the one of the
-last update: for the current one, **Refresh Investments**.
+from its market's last daily close (00:00 UTC, 8:00 PM in Santo Domingo), as in TradingView (v1.1.185).
+
+**Price as of** (v1.1.196) is the time of each price, in yours: the last trade of a stock or ETF, or when Coinbase gave a crypto's. With a date
+("✓ Dec 29"), its market has not traded today. Prices update by themselves: crypto every 5 minutes, at any hour; stocks and ETFs on
+weekdays, while a market is open in Europe or the US, but up to some 20 minutes behind, which is how Google gives them. So they may differ from
+Google Finance's page. *Performance* and *By year* keep the prices of the last run.
+If a stock's time is over 30 minutes old with the market open, run **📈 Refresh Investments**: it also schedules the updates again (📘 Start here says whether they are).
 
 **Performance** takes pesos at each date's US$ rate (v1.1.193, from *Investment Years*): the return is in dollars, what the peso gained or lost
 included, and the same *By year* gives.
