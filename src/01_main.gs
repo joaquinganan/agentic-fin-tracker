@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.196"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.197"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -127,16 +127,17 @@ function lapTimer(prefix) {
 }
 
 function withRunLock(fn, opts) {
-  const lock = LockService.getScriptLock();
+  const lock = LockService.getScriptLock(), began = runClock(), free = lock.tryLock(1000);
   // v1.1.196: a turn of the live prices is over in seconds: waited for, or the 6 AM run could be skipped because of it
-  if (!lock.tryLock(1000) && !(livePricesBusy() && lock.tryLock(LIVE_PRICES_WAIT_MS))) {
+  if (!free && !(livePricesBusy() && lock.tryLock(LIVE_PRICES_WAIT_MS))) {
     Logger.log("Another run is in progress — skipped.");
     // v1.1.188: opts.busy — what to say instead; '' when a window is open and says it itself (an alert could close it)
     const busy = opts && opts.busy !== undefined ? opts.busy : "⏳ Another run is already in progress. Wait for its summary before starting a new one.";
     if (busy) safeAlert(busy);
     return undefined;
   }
-  RUN_STARTED_AT = runClock();   // v1.1.36
+  RUN_STARTED_AT = began;        // v1.1.36; v1.1.197: from before the wait, which Apps Script counts in its 6 minutes
+  if (!free) Logger.log('💹 Waited ' + Math.round((runClock() - began) / 1000) + ' s for the live prices');
   RUN_LOCK_ALERTS = [];          // v1.1.77
   const guarded = !!(opts && opts.protect);   // v1.1.80
   try {

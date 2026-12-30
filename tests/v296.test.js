@@ -163,13 +163,13 @@ test('never in the way: with a run in progress a turn leaves; a run waits for a 
   assert.deepEqual([...m.sheet().cells].map(String), before); assert.match(m.said(), /at the next turn/);
   // the lock is let go by whoever has it only after 1 s
   const waits = [], lock = held => ({ tryLock: ms => { waits.push(ms); if (held.held && ms > 1000) held.held = false; if (held.held) return false; held.held = true; return true; }, releaseLock: () => { held.held = false; } });
-  for (const [mark, ran] of [[0, true], [null, false], [61000, false]]) {
+  for (const [mark, ran] of [[0, true], [null, false], [361000, false]]) {   // v1.1.197: was 61 s
     const r = market(WEDNESDAY, { lock }); r.mock.lock.held = true;
     if (mark !== null) r.mock.props.LIVE_PRICES_BUSY = String(r.clock.now.getTime() - mark);
     let done = false; r.S.withRunLock(() => { done = true; });
     assert.equal(done, ran, String(mark));
   }
-  assert.deepEqual(waits, [1000, 30000, 1000, 1000]);
+  assert.deepEqual(waits, [1000, 120000, 1000, 1000]);   // v1.1.197: was 30 s
 });
 
 test('a turn that fails says so in the log, lets the lock go and never throws (Google would email each failure)', () => {

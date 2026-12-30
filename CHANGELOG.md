@@ -2,6 +2,17 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.197 (Dec 30, 2026) — a run waits longer for the live prices
+- **Seen in a real sheet's Executions:** nine of ten turns of the live prices (v1.1.196) took 4 to 8 seconds, and one 26.6. A run that finds a turn
+  halfway waited for it at most 30 seconds: with a slower one, the 6 AM run would have been skipped, and with it that day's snapshot in
+  Portfolio History, which can only be taken that day. It has not happened. Now it waits up to 2 minutes, and the log says how long it did.
+- A turn is known as one for the 6 minutes an execution can last. Before, after its first minute it was taken for another run, and not waited for.
+- **The wait now counts in the run's time.** The run's clock started after it, so a run that waited thought it had that much more than Apps
+  Script gives it, and could be cut off at 6 minutes instead of stopping in time.
+- Ten turns average 7.5 seconds: about 36 of the 90 minutes a day of triggers. And the times in the log (11:42, 11:55, 12:10) say that
+  Google renews the price of a stock about every 15 minutes.
+- Tests: `tests/v297.test.js`; the wait in `tests/v296` changed on purpose.
+
 ### v1.1.196 (Dec 30, 2026) — prices that keep moving between runs, and the time of each one
 - **Reported: a stock's price in Holdings was not Google Finance's.** Read three times in ten minutes with the market open, not one of the
   stocks and ETFs had moved, and all of them said "✓ live". They were the prices of five minutes *before* the last refresh.

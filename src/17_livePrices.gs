@@ -13,8 +13,8 @@ const LIVE_PRICES_HANDLER = 'updateLivePrices';
 const LIVE_PRICES_MINUTES = 5;          // ClockTriggerBuilder.everyMinutes takes 1, 5, 10, 15 or 30
 const LIVE_PRICES_PROPERTY = 'LIVE_PRICES';             // { ask: the spelling of the last request, zones: { TICKER: index in QUOTE_ZONES } }
 const LIVE_PRICES_BUSY_PROPERTY = 'LIVE_PRICES_BUSY';   // when the turn that holds the run lock started (a run waits for it: withRunLock)
-const LIVE_PRICES_BUSY_MS = 60 * 1000;  // a mark older than this is of a turn that was cut off
-const LIVE_PRICES_WAIT_MS = 30 * 1000;  // how long a run waits for a turn, which takes a few seconds
+const LIVE_PRICES_BUSY_MS = 6 * 60 * 1000;   // a mark older than this is of a turn that was cut off: no execution lasts longer
+const LIVE_PRICES_WAIT_MS = 2 * 60 * 1000;   // how long a run waits for a turn: 4 to 8 s, and one of 26.6 s seen (v1.1.197)
 const QUOTE_SPELLINGS = 32;             // 5 letters, capital or not
 // "tradetime" comes in the time of its exchange, whatever the sheet's. A US one until its trades turn out to be in the future
 const QUOTE_ZONES = ['America/New_York', 'Europe/London', 'Europe/Berlin'];

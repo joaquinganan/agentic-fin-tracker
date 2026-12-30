@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.196 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.197 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.196"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.197"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -140,16 +140,17 @@ function lapTimer(prefix) {
 }
 
 function withRunLock(fn, opts) {
-  const lock = LockService.getScriptLock();
+  const lock = LockService.getScriptLock(), began = runClock(), free = lock.tryLock(1000);
   // v1.1.196: a turn of the live prices is over in seconds: waited for, or the 6 AM run could be skipped because of it
-  if (!lock.tryLock(1000) && !(livePricesBusy() && lock.tryLock(LIVE_PRICES_WAIT_MS))) {
+  if (!free && !(livePricesBusy() && lock.tryLock(LIVE_PRICES_WAIT_MS))) {
     Logger.log("Another run is in progress — skipped.");
     // v1.1.188: opts.busy — what to say instead; '' when a window is open and says it itself (an alert could close it)
     const busy = opts && opts.busy !== undefined ? opts.busy : "⏳ Another run is already in progress. Wait for its summary before starting a new one.";
     if (busy) safeAlert(busy);
     return undefined;
   }
-  RUN_STARTED_AT = runClock();   // v1.1.36
+  RUN_STARTED_AT = began;        // v1.1.36; v1.1.197: from before the wait, which Apps Script counts in its 6 minutes
+  if (!free) Logger.log('💹 Waited ' + Math.round((runClock() - began) / 1000) + ' s for the live prices');
   RUN_LOCK_ALERTS = [];          // v1.1.77
   const guarded = !!(opts && opts.protect);   // v1.1.80
   try {
@@ -17357,8 +17358,8 @@ const LIVE_PRICES_HANDLER = 'updateLivePrices';
 const LIVE_PRICES_MINUTES = 5;          // ClockTriggerBuilder.everyMinutes takes 1, 5, 10, 15 or 30
 const LIVE_PRICES_PROPERTY = 'LIVE_PRICES';             // { ask: the spelling of the last request, zones: { TICKER: index in QUOTE_ZONES } }
 const LIVE_PRICES_BUSY_PROPERTY = 'LIVE_PRICES_BUSY';   // when the turn that holds the run lock started (a run waits for it: withRunLock)
-const LIVE_PRICES_BUSY_MS = 60 * 1000;  // a mark older than this is of a turn that was cut off
-const LIVE_PRICES_WAIT_MS = 30 * 1000;  // how long a run waits for a turn, which takes a few seconds
+const LIVE_PRICES_BUSY_MS = 6 * 60 * 1000;   // a mark older than this is of a turn that was cut off: no execution lasts longer
+const LIVE_PRICES_WAIT_MS = 2 * 60 * 1000;   // how long a run waits for a turn: 4 to 8 s, and one of 26.6 s seen (v1.1.197)
 const QUOTE_SPELLINGS = 32;             // 5 letters, capital or not
 // "tradetime" comes in the time of its exchange, whatever the sheet's. A US one until its trades turn out to be in the future
 const QUOTE_ZONES = ['America/New_York', 'Europe/London', 'Europe/Berlin'];
