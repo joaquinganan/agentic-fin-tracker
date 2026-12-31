@@ -52,9 +52,12 @@ full, deductions taken off your net income.
      Visa Gold) is just this: open the wizard — it opens with your saved setup — change the card and save.
    - Your full name, as your banks write it (optional; needed with Banreservas, v1.1.192): its app emails the same receipt to who sends the money
      and to who receives it, and only the name tells which one you are. Without it, every receipt counts as money you sent.
-   - Optionally, summary emails: daily and/or monthly (on the 1st), recipient, hour, and what the daily one includes.
-     The daily one compares yesterday with a **typical day** (the median of your last 60 days, bills and fixed costs
-     left out; on a day with a fixed cost, such as the rent, the subject says the day-to-day amount compared; money received toward a category, such as a roommate's share of the rent, comes off the month but not off the day's spending), warns only when it was one of your highest days (the top 10%), and names a big one-off purchase, such
+   - Whether your **usual month** starts over each January (*Start it over each January*, not ticked; v1.1.201). It is the average the Dashboard and the
+     emails compare with; from January to March, the last months of the year before complete it. Ticked, January has nothing to compare with and February
+     only January; from April on it is the same. Change it at any time. The bills still to come this month keep counting.
+   - Optionally, summary emails: daily, monthly (on the 1st) and/or yearly (on January 17; v1.1.202), recipient, hour, and what the daily one includes.
+     The daily one compares yesterday with a **typical day** (the median of your last 60 days, bills, fixed costs
+     and transfers left out (v1.1.202): it is about what you buy; on a day with a fixed cost, such as the rent, the subject says the day-to-day amount compared; money received toward a category, such as a roommate's share of the rent, comes off the month but not off the day's spending), warns only when it was one of your highest days (the top 10%), and names a big one-off purchase, such
      as a tank of fuel, on its own
 4. Click **✅ Save Configuration**
 
@@ -179,6 +182,9 @@ In groups since v1.1.161, in this order: emails and movements; sheets; investmen
 *Summaries*
 
 - **📬 Send Daily Summary Now** · **🗓️ Send Monthly Summary Now** — the email at once: yesterday's, or last month's.
+- **🎆 Send Yearly Summary Now** — (v1.1.202) the last complete year or, from December 25, the one ending, so far: where your net income went, each
+  category month by month, what changed, top stores and people, subscriptions, cashback and bank fees, investments and savings. By itself it goes out on
+  January 17, when the statements of December have arrived; if one is missing, it says which.
 
 *Settings*
 
@@ -261,7 +267,8 @@ properties, and the PDFs are opened inside the script.
    want the original back, use Refresh Investments, which draws it whole.
 5. Every run records the day's values in **Portfolio History**. Holdings shows the return of each account since it
    started being tracked, and a chart of the total; the daily and monthly emails include an Investments section
-   (turn it off in the Setup Wizard). Returns are annualized once an account has 180 days of history.
+   (turn it off in the Setup Wizard). A pension or fund kept in pesos moves in dollars with the exchange rate alone: the
+   daily one says how much of the day's change is only that (v1.1.202). Returns are annualized once an account has 180 days of history.
 6. A new account needs no Snapshot if it starts empty: its movements are added from zero. Add it to Investment Accounts
    with the keyword of the transfers that fund it (not IBKR: its deposits come in its report, see below).
 
@@ -379,6 +386,7 @@ gain and return (the cards above count the running year only). A past year with 
   They don't hold the year back: if one's December statement comes later, only its row and the sum are completed, until March 31.
 - **Year-end Positions** — what the money was in at the close (stocks, ETFs, crypto, cash, funds and pension) and what each did in the year, those
   sold in full too. Brokers first, then funds and pension; in each account, its cash, stocks and ETFs, and crypto. It adds up to the *End US$* of Investment Years.
+  The account and its *Kind* are said once, where each group starts (v1.1.202); every row has them (click a cell), so you can filter by them.
 - A year appears on December 25 as *preliminary* and is worked out again at every update. It turns *final* from January 8 on, once each fund
   and pension has its December statement and the rates are known (after March 31, with what there is). A final year does not change again.
 - **You type the US$ rate of January 1, 2026**, once: the yellow *Rate start* of its TOTAL row. The next ones are filled in.

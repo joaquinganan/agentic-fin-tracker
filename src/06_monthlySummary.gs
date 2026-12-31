@@ -86,18 +86,18 @@ function computeMonthlySummary(values, opts) {
       m.monthTotals[mk] = (m.monthTotals[mk] || 0) + amt;
       const sums = byMonth[mk] || (byMonth[mk] = {}); sums[cat] = (sums[cat] || 0) + amt;
     }
-    if (spend && !isBillCategory(cat)) m.dayToDayTotals[mk] = (m.dayToDayTotals[mk] || 0) + amt;   // v1.1.141
+    if (spend && isDayToDay(type, cat)) m.dayToDayTotals[mk] = (m.dayToDayTotals[mk] || 0) + amt;   // v1.1.141
 
     if (mk === monthKey) {
       if (spend) {
         m.spent += amt;
         m.byCategory[cat] = (m.byCategory[cat] || 0) + amt;
         m.byDay[Number(key.slice(8, 10))] += amt;
-        if (!isBillCategory(cat)) {   // calendar colours: no rent/bill spikes
+        if (isDayToDay(type, cat)) {   // calendar colours: no rent/bill spikes; v1.1.202: nor transfers
           const d = Number(key.slice(8, 10));
           m.byDayToDay[d] += amt;
           const dm = m.dayMerchants[d] || (m.dayMerchants[d] = {});   // v1.1.141: what made a day high
-          storeEntry(dm, merchant, type === 'Transaction').total += amt;
+          storeEntry(dm, merchant, true).total += amt;
         }
         m.byBank[bank] = (m.byBank[bank] || 0) + amt;
         const g = storeEntry(m.merchants, merchant, type === 'Transaction');
@@ -129,9 +129,10 @@ function computeMonthlySummary(values, opts) {
 
   // comparisons
   m.prevTotal = m.monthTotals[prevKey] || 0;
-  const usual = usualMonth(byMonth, monthKey, monthKeyOf(ref));   // v1.1.191: the Dashboard's, not the three months before
+  const usual = usualMonth(byMonth, monthKey, monthKeyOf(ref), opts.usualPerYear);   // v1.1.191: the Dashboard's, not the three months before
   m.usualTotal = usual.total;
   m.usualMonths = usual.months.length;
+  m.usualPerYear = !!opts.usualPerYear;   // v1.1.201
   m.vsPrev = m.prevTotal > 0 ? m.spent / m.prevTotal - 1 : null;
   m.vsUsual = m.usualTotal > 0 ? m.spent / m.usualTotal - 1 : null;
   m.leftOver = m.netIncomeDop > 0 ? m.netIncomeDop - m.spent : null;
@@ -300,7 +301,7 @@ function buildMonthlySummaryEmail(m, opts) {
       sub: !m.hasCards ? 'set your cards in the wizard' : m.missed.total >= 50 ? '≈ ' + summaryMoneyShort(m.missed.total) + ' missed' : 'best card each time',
       tone: m.hasCards && m.cashbackEarned > 0 ? 'good' : null },   // v1.1.142: what was earned is good news; the missed part is the line under it
     { label: 'Usual month', value: m.usualTotal ? summaryMoneyShort(m.usualTotal) : '—',
-      sub: m.usualMonths ? 'avg. of ' + summaryCount(m.usualMonths, 'month') : 'no history yet' }
+      sub: m.usualMonths ? 'avg. of ' + summaryCount(m.usualMonths, 'month') : m.usualPerYear ? NO_USUAL_YET : 'no history yet' }
   ];
   let inner = ekKpis(tiles);
   if (m.incomeUsed !== null) {
@@ -328,7 +329,8 @@ function buildMonthlySummaryEmail(m, opts) {
   const dayLine = x => monthShort + ' ' + x.day + ': ' + summaryMoney(x.amount) +
     (x.merchant ? ' — ' + x.merchant + (x.merchantAmount < x.amount - 0.5 ? ' ' + summaryMoney(x.merchantAmount) : '') : '');
   const paceTone = m.usualPerDay && m.perDay > m.usualPerDay * 1.15 ? ekTone('warn').fg : EK.text;
-  rows.push(ekSection('Day by day · day-to-day spending', ekCalendar(m.month, m.byDayToDay) +
+  rows.push(ekSection('Day by day · day-to-day spending', '<div style="font-size:12px;color:' + EK.muted + ';margin:-4px 0 6px">What you bought: bills and transfers are not here.</div>' +
+    ekCalendar(m.month, m.byDayToDay) +
     (m.perDay > 0 ? '<div style="font-size:14px;color:' + paceTone + ';padding:10px 4px 0"><b>' + summaryEscape(pace) + '</b></div>' : '') +
     (m.topDays.length ? '<div style="font-size:13px;color:' + EK.muted + ';padding:4px 4px 0;line-height:1.5">Highest days:<br>' +
       m.topDays.map(x => summaryEscape(dayLine(x))).join('<br>') + '</div>' : '')));
@@ -424,11 +426,11 @@ function buildMonthlySummaryEmail(m, opts) {
   } else if (m.investments) {
     const iv = m.investments;
     let inner = ekKpis([
-      { label: 'Value at month end', value: summaryUsd(iv.endValue), sub: iv.partial ? 'tracking began this month'
-        : iv.added && iv.added.length ? 'added this month: ' + iv.added.join(', ') : 'from ' + summaryUsd(iv.startValue) },
-      { label: 'Gain in ' + SUMMARY_MONTHS[m.month.getMonth()], value: summarySignedUsd(iv.gain),
+      { label: 'Value at month end', value: summaryUsdTile(iv.endValue), sub: iv.partial ? 'tracking began this month'
+        : iv.added && iv.added.length ? 'added this month: ' + iv.added.join(', ') : 'from ' + summaryUsdTile(iv.startValue) },
+      { label: 'Gain in ' + SUMMARY_MONTHS[m.month.getMonth()], value: summaryUsdTile(iv.gain, true),
         sub: (iv.gainPct !== null ? summarySignedPctFine(iv.gainPct) + ' · ' : '') + 'deposits left out', tone: iv.gain > 0 ? 'good' : iv.gain < 0 ? 'bad' : null },
-      { label: 'Deposited', value: summaryUsd(iv.deposits), sub: 'dividends ' + summaryUsd(iv.dividends) + ' · fees ' + summaryUsd(iv.fees) }
+      { label: 'Deposited', value: summaryUsdTile(iv.deposits), sub: 'dividends ' + summaryUsd(iv.dividends) + ' · fees ' + summaryUsd(iv.fees) }
     ]);
     if (iv.allocation.length) {
       inner += '<div style="height:12px;font-size:0">&nbsp;</div>' + iv.allocation.map(a =>
@@ -488,7 +490,8 @@ function deliverMonthlySummary(now) {
     today: ref, rates: rates, netIncomeDop: computeNetIncomeDop(config, rates),
     cards: readDashboardCards(ss), lastRun: readLastRun(), now: ref, investments: investments,
     promotions: (() => { try { return allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); return []; } })(),   // v1.1.104
-    sharedBanks: fetchSharedList().banks   // v1.1.200 (the list is fetched once)
+    sharedBanks: fetchSharedList().banks,   // v1.1.200 (the list is fetched once)
+    usualPerYear: config.usualPerYear   // v1.1.201
   });
   const mail = buildMonthlySummaryEmail(summary, { sheetName: ss.getName(), links: summaryLinks(ss) });
   const to = config.notifyEmail || config.email;

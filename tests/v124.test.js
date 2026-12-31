@@ -160,7 +160,7 @@ test('daily summary: totals, average, pace, open transfers, card tips (pure)', (
   }));
   assert.equal(s.dayKey, '2026-09-24');
   assert.equal(s.spent, 3000 + 25 * 60 + 1500, 'not the card payment; the open transfer, since v1.1.175 (on purpose)');
-  assert.equal(s.purchases, 3);
+  assert.deepEqual([s.purchases, s.transfers], [2, 1], 'v1.1.202, on purpose: the open transfer is counted apart (it was 3 purchases)');
   // v1.1.64: the 30-day average became a typical day (median of up to 60 days); with a steady history both are RD$1,000
   assert.equal(s.historyDays, 23, 'typical day uses only the days that have history');
   assert.equal(s.typicalDay, 1000);

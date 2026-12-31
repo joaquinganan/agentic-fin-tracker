@@ -67,7 +67,7 @@ function monthly(list, today, opts) {
 // each month as banks write them: other capitals, with or without the country, a code of that charge
 const PLANS = [['2026-09-12', 'PELIS.COM Los Valles USA', 800], ['2026-09-12', 'PELIS.COM Los Valles USA', 500], ['2026-10-12', 'PELIS.COM LOS VALLES USA', 500], ['2026-10-12', 'PELIS.COM LOS VALLES USA', 800],
   ['2026-11-12', 'PELIS.COM Los Valles USA', 800], ['2026-11-12', 'PELIS.COM Los Valles USA', 500], ['2026-12-12', 'PELIS.COM LOS VALLES', 500], ['2026-12-12', 'PELIS.COM Los Valles USA', 800]];
-const MUSIC = [['2026-09-04', 'Musicapp Ciudad SWE', 210], ['2026-10-04', 'Musicapp*P47A284D4A Ciudad SWE', 210], ['2026-11-04', 'Musicapp*P48D1A4259 Ciudad SWE', 210], ['2026-12-04', 'Musicapp*P4A1C41D50 Ciudad SWE', 210]];
+const MUSIC = [['2026-09-04', 'Musicapp Ciudad SWE', 210], ['2026-10-04', 'Musicapp*P11A222B3C Ciudad SWE', 210], ['2026-11-04', 'Musicapp*P12C3D4567 Ciudad SWE', 210], ['2026-12-04', 'Musicapp*P1B2D33E44 Ciudad SWE', 210]];
 
 test('a subscription paid every month is not "new this month" because the bank wrote its name another way', () => {
   const { m, text } = monthly(PLANS.concat(MUSIC, [['2026-12-20', 'NUBE EJEMPLO USA', 300]]), '2027-01-01');

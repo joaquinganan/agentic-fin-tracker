@@ -18,7 +18,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.200"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.202"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -51,6 +51,7 @@ function onOpen() {
     .addSeparator()
     .addItem("📬 Send Daily Summary Now", "sendDailySummaryNow")
     .addItem("🗓️ Send Monthly Summary Now", "sendMonthlySummaryNow")
+    .addItem("🎆 Send Yearly Summary Now", "sendYearlySummaryNow")   // v1.1.202
     .addSeparator()
     .addItem("🔧 Setup Wizard", "openSetupWizard")
     .addSubMenu(ui.createMenu("🖥️ Display size")   // v1.1.124
@@ -289,8 +290,8 @@ function openSetupWizard() {
     deductionMode: existing.deductionMode, ARS: existing.deductions.ARS, AFP: existing.deductions.AFP,
     taxRate: existing.deductions.taxRate, ISR: existing.deductions.ISR,
     banksToTrack: existing.banksToTrack || {}, holderName: existing.holderName,   // v1.1.192
-    notifyEnabled: existing.notifyEnabled, notifyMonthly: existing.notifyMonthly, notifyEmail: existing.notifyEmail,
-    notifyHour: existing.notifyHour, notifySections: existing.notifySections,
+    notifyEnabled: existing.notifyEnabled, notifyMonthly: existing.notifyMonthly, notifyYearly: existing.notifyYearly, notifyEmail: existing.notifyEmail,
+    notifyHour: existing.notifyHour, notifySections: existing.notifySections, usualPerYear: existing.usualPerYear,   // v1.1.201
     otherIncomes: existing.otherIncomes, otherDeductions: existing.otherDeductions,   // v1.1.59
     cards: (existing.cards || []).concat(existing.untickedCards || [])   // v1.1.188
   } : { email: defaultEmail };
@@ -466,14 +467,27 @@ function openSetupWizard() {
             ${hasPdfPassword ? '<div class="checkbox-item" style="margin-top:8px"><input type="checkbox" id="pdfPasswordRemove"><label for="pdfPasswordRemove">Delete the saved password</label></div>' : ''}
           </div>
 
+          <div class="section-title">📈 Usual Month</div>
+          <div class="checkbox-item">
+            <input type="checkbox" id="usualPerYear">
+            <label for="usualPerYear">Start it over each January</label>
+          </div>
+          <div class="hint" style="margin-bottom:12px">The Dashboard and the emails compare your spending with the average of the other months of the year.
+            From January to March, the last months of the year before complete it. Ticked, only the new year counts: nothing to compare with in
+            January, one month in February. From April on it is the same. You can change it at any time.</div>
+
           <div class="section-title">📬 Summary Emails</div>
           <div class="checkbox-item" style="margin-bottom:8px">
             <input type="checkbox" id="notifyEnabled" onchange="refresh()">
             <label for="notifyEnabled">Daily — a summary of the previous day, every morning</label>
           </div>
-          <div class="checkbox-item" style="margin-bottom:12px">
+          <div class="checkbox-item" style="margin-bottom:8px">
             <input type="checkbox" id="notifyMonthly" onchange="refresh()">
             <label for="notifyMonthly">Monthly — the previous month, on the 1st</label>
+          </div>
+          <div class="checkbox-item" style="margin-bottom:12px">
+            <input type="checkbox" id="notifyYearly" onchange="refresh()">
+            <label for="notifyYearly">Yearly — the previous year, on January ${YEARLY_SEND_DAY}</label>
           </div>
           <div id="notifyBox">
             <div class="row">
@@ -503,7 +517,8 @@ function openSetupWizard() {
             </div>
             </div>
             <div class="hint">Sent from your own Gmail account after the morning update, with links to this spreadsheet.
-              The monthly email covers the whole previous calendar month.</div>
+              The monthly email covers the whole previous calendar month. The yearly one waits for
+              the statements of December, which arrive until the middle of January.</div>
           </div>
 
           <div class="buttons">
@@ -538,7 +553,7 @@ function openSetupWizard() {
           show('manualBox', mode() === 'manual');
           show('taxRateGroup', !dop);
           show('isrGroup', dop);
-          show('notifyBox', el('notifyEnabled').checked || el('notifyMonthly').checked);
+          show('notifyBox', el('notifyEnabled').checked || el('notifyMonthly').checked || el('notifyYearly').checked);
           show('dailySections', el('notifyEnabled').checked);
           if (dop && mode() === 'auto') { clearTimeout(previewTimer); previewTimer = setTimeout(preview, 350); }
         }
@@ -705,6 +720,8 @@ function openSetupWizard() {
           }
           el('notifyEnabled').checked = !!EXISTING.notifyEnabled;
           el('notifyMonthly').checked = !!EXISTING.notifyMonthly;
+          el('notifyYearly').checked = !!EXISTING.notifyYearly;   // v1.1.202
+          el('usualPerYear').checked = !!EXISTING.usualPerYear;   // v1.1.201
           if (EXISTING.notifyEmail && EXISTING.notifyEmail !== EXISTING.email) setVal('notifyEmail', EXISTING.notifyEmail);
           setVal('notifyHour', EXISTING.notifyHour);
           if (EXISTING.notifySections) {
@@ -752,8 +769,9 @@ function openSetupWizard() {
               ISR: cur === 'DOP' ? num('isrAmount') : 0
             },
             banksToTrack: BANKS.reduce(function (o, b) { o[b] = el('bank_' + b.toLowerCase()).checked; return o; }, {}),
+            usualPerYear: el('usualPerYear').checked,   // v1.1.201
             notify: {
-              enabled: el('notifyEnabled').checked, monthly: el('notifyMonthly').checked, email: el('notifyEmail').value.trim(),
+              enabled: el('notifyEnabled').checked, monthly: el('notifyMonthly').checked, yearly: el('notifyYearly').checked, email: el('notifyEmail').value.trim(),
               hour: parseInt(el('notifyHour').value, 10), sections: sections
             },
             timestamp: new Date().toISOString()
@@ -998,9 +1016,11 @@ function saveSetupConfig(config) {   // → { ok, message }; v1.1.188: only save
       ["setupDate", config.timestamp || new Date().toISOString()],
       ["notifyEnabled", !!n.enabled],
       ["notifyMonthly", !!n.monthly],
+      ["notifyYearly", !!n.yearly],   // v1.1.202
       ["notifyEmail", String(n.email || '').trim()],
       ["notifyHour", Number(n.hour) || 8],
-      ["notifySections", JSON.stringify(Object.assign({}, SUMMARY_SECTIONS_DEFAULT, n.sections || {}))]
+      ["notifySections", JSON.stringify(Object.assign({}, SUMMARY_SECTIONS_DEFAULT, n.sections || {}))],
+      ["usualPerYear", !!config.usualPerYear]   // v1.1.201: the usual month starts over each January
     ]);
     // v1.1.187: written over the one before — it was cleared first, and a cut in between left no configuration at all
     const width = Math.max(2, sheet.getLastColumn());
@@ -1066,6 +1086,7 @@ function setupSavedMessage(config, ss) {
     "🔄 Bank emails are read every morning around 6 AM."];
   if (config.notifyEnabled) lines.push("📬 Daily summary around " + config.notifyHour + ":00.");
   if (config.notifyMonthly) lines.push("🗓️ Monthly summary on the 1st around " + config.notifyHour + ":00.");
+  if (config.notifyYearly) lines.push("🎆 Yearly summary on January " + YEARLY_SEND_DAY + ", around " + config.notifyHour + ":00.");
   const cards = resolveCards(config.cards);
   lines.push("💳 Credit cards: " + (cards.length ? cards.map(c => c.bank + (c.name ? ' ' + c.name : '')).join(', ') : 'none set'));
   lines.push("", "Next: 📊 Tracker › 📘 Start here — a checklist of what's left, checked against your sheet.");   // v1.1.47
@@ -1618,6 +1639,8 @@ Monthly Income: ${config.monthlyIncome} ${config.incomeCurrency}
 
 📬 Daily summary: ${config.notifyEnabled ? 'on — around ' + config.notifyHour + ':00 to ' + (config.notifyEmail || config.email) : 'off'}
 🗓️ Monthly summary: ${config.notifyMonthly ? 'on — the 1st, around ' + config.notifyHour + ':00' : 'off'}
+🎆 Yearly summary: ${config.notifyYearly ? 'on — January ' + YEARLY_SEND_DAY + ', around ' + config.notifyHour + ':00' : 'off'}
+📈 Usual month: ${config.usualPerYear ? 'starts over each January' : 'January to March also count the last months of the year before'}
 
 🏦 Banks Tracked:
 ${BANK_ORDER.map(b => '  ' + b + ': ' + (config.banksToTrack[b] ? '✅' : '❌')).join('\n')}
@@ -1671,7 +1694,7 @@ function resetSystem() {
       // Not DISPLAY_SIZE (your screen) nor SAVINGS_BALANCES (on their way to the Investment Ledger, which stays)
       const props = PropertiesService.getScriptProperties();
       [LAST_RUN_PROPERTY, SUMMARY_RUN_PROPERTY, STATEMENT_LOG_PROPERTY, CARD_DUE_PROPERTY, PUBLISHED_SEEN_PROPERTY, DASH_EDITS_PROPERTY,
-        LIVE_PRICES_PROPERTY, LIVE_PRICES_BUSY_PROPERTY].forEach(p => props.deleteProperty(p));
+        LIVE_PRICES_PROPERTY, LIVE_PRICES_BUSY_PROPERTY, SNAPSHOT_RATES_PROPERTY].forEach(p => props.deleteProperty(p));
       forgetSheets(gone);
       safeAlert("✅ System reset (" + gone.length + " sheet(s) deleted). Run Setup Wizard to start again.");
     } catch (error) {
@@ -1734,6 +1757,10 @@ function getConfig() {
         config.notifyEnabled = asBool(value);
       } else if (key === 'notifyMonthly') {
         config.notifyMonthly = asBool(value);
+      } else if (key === 'notifyYearly') {   // v1.1.202
+        config.notifyYearly = asBool(value);
+      } else if (key === 'usualPerYear') {   // v1.1.201
+        config.usualPerYear = asBool(value);
       } else if (key === 'notifyHour') {
         config.notifyHour = parseInt(value, 10);
       } else if (key === 'notifySections') {
@@ -1760,6 +1787,8 @@ function getConfig() {
     if (config.deductionMode !== 'auto') config.deductionMode = 'manual';
     config.notifyEnabled = !!config.notifyEnabled;
     config.notifyMonthly = !!config.notifyMonthly;
+    config.notifyYearly = !!config.notifyYearly;
+    config.usualPerYear = !!config.usualPerYear;   // v1.1.201: a setup from before it has none
     if (!(config.notifyHour >= 0 && config.notifyHour <= 23)) config.notifyHour = 8;
     config.notifySections = Object.assign({}, SUMMARY_SECTIONS_DEFAULT, config.notifySections || {});
     config.notifyEmail = String(config.notifyEmail || '').trim();
@@ -1821,10 +1850,15 @@ function createTrigger() {
     ScriptApp.newTrigger("sendMonthlySummary").timeBased().onMonthDay(1).atHour(config.notifyHour).create();
     Logger.log("✅ Monthly summary trigger created for the 1st at " + config.notifyHour + ":00");
   }
+  // v1.1.202: every month, the 17th; only January's sends (sendYearlySummary): Apps Script has no yearly trigger
+  if (config && config.notifyYearly) {
+    ScriptApp.newTrigger("sendYearlySummary").timeBased().onMonthDay(YEARLY_SEND_DAY).atHour(config.notifyHour).create();
+    Logger.log("✅ Yearly summary trigger created for January " + YEARLY_SEND_DAY + " at " + config.notifyHour + ":00");
+  }
   ensureLivePricesTrigger();   // v1.1.196
 }
 
-const SYSTEM_TRIGGER_HANDLERS = ["runGmailMonitor", "sendDailySummary", "sendMonthlySummary", "updateLivePrices"];
+const SYSTEM_TRIGGER_HANDLERS = ["runGmailMonitor", "sendDailySummary", "sendMonthlySummary", "sendYearlySummary", "updateLivePrices"];
 
 /** v1.1.19 (M12) / v1.1.24: removes only this system's triggers (monitor, summaries and, v1.1.196, live prices). */
 function deleteSystemTriggers() {

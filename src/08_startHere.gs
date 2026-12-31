@@ -74,6 +74,12 @@ function startHereStatus(now) {
       ok ? 'Sent on the 1st of every month.' : 'Turned on but not scheduled — save the Setup Wizard again.',
       ok ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
   }
+  if (configured && config.notifyYearly) {   // v1.1.202
+    const ok = handlers.indexOf('sendYearlySummary') !== -1;
+    add('Setup', 'yearlyEmail', 'Yearly summary email', ok ? 'done' : 'error',
+      ok ? 'Sent on January ' + YEARLY_SEND_DAY + ', about the year before.' : 'Turned on but not scheduled — save the Setup Wizard again.',
+      ok ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
+  }
 
   // v1.1.161: before the first locked statement arrives, not only after one fails (the 'pdfPassword' step below)
   const lockedBanks = banks.filter(b => START_HERE_LOCKED_PDF_BANKS.indexOf(b) !== -1);

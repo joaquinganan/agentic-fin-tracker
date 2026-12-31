@@ -1050,7 +1050,7 @@ function isManualCategory(row, computedCategory) {
 }
 
 /**
- * v1.1.200: a name without the codes some stores add, others at each charge ("MUSICAPP*P47A284D4A", "TELEFONO PAGO 8095550123"): five digits in a
+ * v1.1.200: a name without the codes some stores add, others at each charge ("MUSICAPP*P11A222B3C", "TELEFONO PAGO 8095550123"): five digits in a
  * row, or eight letters and digits or more with a letter between two digits. "FD05" is a branch, "2026" a year; the first word is the name. Pure.
  */
 function withoutStoreCodes(name) {
@@ -2092,7 +2092,8 @@ function dashboardLines(categories) {
  */
 const YEAR_SHEET = 'Year';
 const USUAL_FIXED_MARGIN = 0.02;   // v1.1.181: how far from their average three months of a fixed cost are still "the same" (dollars move with the rate)
-function buildYearSheet(ss, lines, netRef) {
+const NO_USUAL_YET = 'no other month this year yet';   // v1.1.201
+function buildYearSheet(ss, lines, netRef, perYear) {   // perYear: v1.1.201, the usual month starts over each January (Setup Wizard)
   const T = DASH_THEME, border = SpreadsheetApp.BorderStyle;
   let sheet = ss.getSheetByName(YEAR_SHEET);
   if (!sheet) sheet = ss.insertSheet(YEAR_SHEET);
@@ -2138,7 +2139,8 @@ function buildYearSheet(ss, lines, netRef) {
   sheet.getRange(Y.head, 3, 1, 12).setFormulas([MONTHS12.map(m => `=DATE($D$3,${m + 1},1)`)]).setNumberFormat('mmm');
   sheet.getRange(Y.head, 15, 1, 3).setValues([['Total', 'Usual month', 'Type']]);
   sheet.getRange(Y.head, 16).setNote('The average of the other months: all those of the year that have ended, with spending, without the month chosen in the Dashboard. ' +
-    'With fewer than three, the last months of the year before complete them. ' +
+    (perYear ? 'It starts over each January, as you chose in the Setup Wizard: none in January, and one or two months until April. '
+      : 'With fewer than three, the last months of the year before complete them. ') +
     'A fixed category with about the same amount (within 2%) in the three months before the one chosen: that amount. The bars of the Dashboard and the summary emails compare with this number.');
   sheet.getRange(Y.head, 2, 1, 16).setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
     .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
@@ -2190,7 +2192,8 @@ function buildYearSheet(ss, lines, netRef) {
     });
   }));
   const totals = `$C$${Y.total}:$N$${Y.total}`;
-  const withSpending = n => ['T', 'S', 'R'].map((L, k) => `IF(AND(${n}<=${2 - k},$${L}$${Y.total}>0),1,0)`).join('+');
+  // v1.1.201: starting over each year, those months add nothing here; R:T stay for the bills still to come (W) and "vs. previous month"
+  const withSpending = n => perYear ? '0' : ['T', 'S', 'R'].map((L, k) => `IF(AND(${n}<=${2 - k},$${L}$${Y.total}>0),1,0)`).join('+');
   // v1.1.191: only months that have ended count. With a past month on show, the one running was one more, a few days old: on December 2
   // November's usual month was a twelfth lower. J, the first day of the month running; K, whether the month on show has ended
   const heads = `$C$${Y.head}:$N$${Y.head}`;
@@ -2199,7 +2202,7 @@ function buildYearSheet(ss, lines, netRef) {
     `=COUNTIFS(${totals},">0",${heads},"<"&$J$3)-$K$3*IF(INDEX(${totals},1,$C$3)>0,1,0)`, `=$E$3+${withSpending('$E$3')}`,
     `=COUNTIF(${totals},">0")-IF($D$3=YEAR(TODAY()),IF(INDEX(${totals},1,MONTH(TODAY()))>0,1,0),0)`, `=$G$3+${withSpending('$G$3')}`]]);
   sheet.getRange(Y.first, 21, rowsN, 2).setFormulas(Array.from({ length: rowsN }, (_, i) => ['$E$3', '$G$3'].map(n =>
-    '=' + ['T', 'S', 'R'].map((L, k) => `IF(${n}<=${2 - k},$${L}${Y.first + i},0)`).join('+'))));
+    perYear ? '=0' : '=' + ['T', 'S', 'R'].map((L, k) => `IF(${n}<=${2 - k},$${L}${Y.first + i},0)`).join('+'))));
   // v1.1.176 (asked: where to see each category's average): P, the usual month — it was only in the Dashboard's hidden
   // column M, which now reads it from here: one number for the column, the bars and the cards. v1.1.177: a month below
   // zero (a refund) is subtracted, as both emails do; left out, the categories added up to more than their group
@@ -2217,15 +2220,18 @@ function buildYearSheet(ss, lines, netRef) {
     const average = `IFERROR((SUMIF(${heads},"<"&$J$3,${months})-$K$3*INDEX(${months},1,$C$3)+$U$${r})/$F$3,0)`;
     if (!x || !isFixedCategory(x.category)) return ['=' + average];
     const three = [1, 2, 3].map(k => prior(r, k)), list = three.join(','), mean = `(${three.join('+')})/3`;
-    return [`=IF(AND(MIN(${list})>0,MIN(${list})>=${1 - USUAL_FIXED_MARGIN}*${mean},MAX(${list})<=${1 + USUAL_FIXED_MARGIN}*${mean}),${mean},${average})`];
+    return [`=IF(AND(${perYear ? '$C$3>3,' : ''}MIN(${list})>0,MIN(${list})>=${1 - USUAL_FIXED_MARGIN}*${mean},MAX(${list})<=${1 + USUAL_FIXED_MARGIN}*${mean}),${mean},${average})`];
   }));
   // v1.1.175: W, each fixed category's usual cost not paid yet this month, over the three months before — exactly the daily
   // email's (computeDailySummary, pendingFixed). As one sum, a fixed cost above its usual hid another one still to pay
   const back = (r, k) => `IF(MONTH(TODAY())>${k},INDEX($C$${r}:$N$${r},1,MAX(1,MONTH(TODAY())-${k})),INDEX($R$${r}:$T$${r},1,MIN(3,MAX(1,3+MONTH(TODAY())-${k}))))`;
   sheet.getRange(3, 9).setFormula('=' + [1, 2, 3].map(k => `IF(${back(Y.total, k)}=0,0,1)`).join('+'));
-  sheet.getRange(Y.first, 23, n, 1).setFormulas(lines.map((x, i) => [x.category && isFixedCategory(x.category)
+  // v1.1.202: and for each variable one, what was bought this month (no transfers): the pace multiplies only that, as the email (isDayToDay)
+  const bought = row => '=' + fxSum(`Transactions!$F:$F,$B${row},${spend},Transactions!$L:$L,"<>Transfer",Transactions!$L:$L,"<>Incoming",` +
+    'Transactions!$A:$A,">="&$J$3,Transactions!$A:$A,"<"&EDATE($J$3,1)');
+  sheet.getRange(Y.first, 23, n, 1).setFormulas(lines.map((x, i) => [x.category && !isFixedCategory(x.category) ? bought(Y.first + i) : x.category
     ? `=MAX(0,IFERROR((${[1, 2, 3].map(k => back(Y.first + i, k)).join('+')})/$I$3,0)-INDEX($C$${Y.first + i}:$N$${Y.first + i},1,MONTH(TODAY())))` : '=0']));
-  sheet.getRange(Y.fixed, 23).setFormula(`=SUM(W${Y.first}:W${Y.lastCat})`);
+  sheet.getRange(Y.fixed, 23, 2, 1).setFormulas(['Fixed', 'Variable'].map(kind => [`=SUMPRODUCT((${flags}="${kind}")*(W${Y.first}:W${Y.lastCat}))`]));
   sheet.hideColumns(beforeCol, 6);
   // the look
   sheet.getRange(Y.first, 3, Y.variable - Y.first + 1, 14).setNumberFormat(moneyFmt).setFontSize(9);
@@ -2429,7 +2435,7 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
 
   timeLap('reset and title band');
   // ---- the Year tab: every number below reads from it (built now: its formulas read the names just set)
-  const Y = buildYearSheet(ss, lines, `Dashboard!${NET_DOP}`);
+  const Y = buildYearSheet(ss, lines, `Dashboard!${NET_DOP}`, !!(config && config.usualPerYear));
   const yr = r => `Year!$C$${r}:$N$${r}`;
   const ofMonth = r => `INDEX(${yr(r)},1,${MONTH_NUM})`;
   // v1.1.146: the current calendar month's pace and the usual months without it (hidden row 3: L pace, M the month
@@ -2442,13 +2448,14 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
   const curOf = r => `INDEX(${yr(r)},1,MONTH(TODAY()))`;
   sheet.getRange('N3').setFormula(`=Year!$W$${Y.fixed}`);   // v1.1.175: the fixed costs still to pay, as the email's pace
   sheet.getRange('L3').setFormula(`=IF(${curYear},${curOf(Y.fixed)}+$N$3+${curOf(Y.transfers)}+` +
-    `${curOf(Y.variable)}/DAY(TODAY())*DAY(EOMONTH(TODAY(),0)),"")`);
+    `${curOf(Y.variable)}+Year!$W$${Y.variable}*(DAY(EOMONTH(TODAY(),0))/DAY(TODAY())-1),"")`);   // v1.1.202: only what was bought is extrapolated
   const PACE = '$L$3';
   // v1.1.147 (reported: "Restaurants ▲80%" where the email said about +40%): a usual month is the average of the year's
   // OTHER months with spending — the month on show (half of it, while it runs) lowered it
   // v1.1.163: over every other month with any spending, as the emails do — over the category's own months, a yearly trip was
   // "usual" every month, and the categories' usual months added up to more than the average month
   const usualOf = r => `Year!$P$${r}`;   // v1.1.176: computed and shown in the Year tab
+  const variableUsual = `="Variable in a usual month: "&IF(Year!$F$3=0,"${NO_USUAL_YET}","RD$"&TEXT(${usualOf(Y.variable)},"#,##0"))`;   // v1.1.201: not RD$0
 
   timeLap('Year tab');
   // ---- 7-10 KPI cards: B · C · D:F · H · I:K
@@ -2481,7 +2488,7 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
       value: `=SPARKLINE({${fixedCell},${varCell}},{"charttype","bar";"max",MAX(${fixedCell}+${varCell},1);"color1","${T.navy}";"color2","${T.accent}"})`,
       note: `="Fixed RD$"&TEXT(${fixedCell},"#,##0")&" · "&TEXT(IFERROR(${fixedCell}/(${fixedCell}+${varCell}),0),"0%")&"   ·   Variable RD$"&` +
         `TEXT(${varCell},"#,##0")&" · "&TEXT(IFERROR(${varCell}/(${fixedCell}+${varCell}),0),"0%")`,
-      note2: `="Variable in a usual month: RD$"&TEXT(${usualOf(Y.variable)},"#,##0")` });
+      note2: variableUsual });
     kpis.push({ c1: 22, c2: 24, label: 'INCOME & DEDUCTIONS', fmt: '@',
       value: `="gross "&${DASH_INCOME_PREFIX}&TEXT(CFG_MONTHLY_INCOME,"#,##0")&"  →  net RD$"&TEXT(${NET_DOP},"#,##0")`,   // v1.1.146: currencies
       note: `="ARS "&TEXT(D${R.income + 1},"#,##0")&" · AFP "&TEXT(D${R.income + 2},"#,##0")&" · "&IF(CFG_INCOME_CURRENCY="DOP","ISR","tax")&" "&` +
@@ -2643,7 +2650,7 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
     .setFontWeight('bold').setFontColor(T.navy);
   sheet.getRange(R.fvText, 10, 1, 2).merge().setFormula(`="Variable RD$"&TEXT(${varCell},"#,##0")&"  ·  "&TEXT(IFERROR(${varCell}/(${fixedCell}+${varCell}),0),"0%")`)
     .setFontWeight('bold').setFontColor(T.accent).setHorizontalAlignment('right');
-  sheet.getRange(R.fvUsual, 8, 1, 4).merge().setFormula(`="Variable in a usual month: RD$"&TEXT(${usualOf(Y.variable)},"#,##0")`)
+  sheet.getRange(R.fvUsual, 8, 1, 4).merge().setFormula(variableUsual)
     .setFontSize(8).setFontColor(T.muted);
   sheet.getRange(R.fvBar, 8, 3, 4).setBackground(T.panel);
   }

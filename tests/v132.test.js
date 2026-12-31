@@ -128,15 +128,17 @@ test('emails: an Investments section in the daily and monthly summaries (and it 
     netIncomeDop: 80000, cards: [], investments: brief });
   const decode = x => x.replace(/&#(\d+);/g, (m, n) => String.fromCodePoint(Number(n)));
   const on = decode(h.ctx.buildDailySummaryEmail(s, { sheetName: 'T' }).html);
-  for (const piece of ['Investments', 'US$902.00', '+US$2.00', 'deposits left out', 'NVDA', '−5.00%', '+7.10%', '+0.25%']) assert.ok(on.includes(piece), piece);
+  // v1.1.202, on purpose: no cents in the tiles from US$10 up (wider than a phone); the text version has them
+  assert.ok(h.ctx.buildDailySummaryEmail(s, { sheetName: 'T' }).text.includes('US$902.00'));
+  for (const piece of ['Investments', '>US$902<', '+US$2.00', 'deposits left out', 'NVDA', '−5.00%', '+7.10%', '+0.25%']) assert.ok(on.includes(piece), piece);
   const off = decode(h.ctx.buildDailySummaryEmail(s, { sheetName: 'T', sections: { investments: false } }).html);
-  assert.ok(!off.includes('US$902.00'));
+  assert.ok(!off.includes('US$902'));
   const m = h.ctx.computeMonthlySummary([new Array(14).fill('h')], { today: h.date(2026, 10, 1), rates: { USD: 60, EUR: 64, COP: 0.015 },
     netIncomeDop: 80000, cards: [], investments: { startDay: '2026-08-31', endDay: '2026-09-30', startValue: 600, endValue: 2430, deposits: 1800,
       gain: 30, gainPct: 0.05, dividends: 1.5, fees: 0.15, partial: false, allocation: [{ account: 'Fondo', value: 1500, share: 0.617 }],
       returns: { periodReturn: 0.02, gain: 45, start: '2026-08-31', annualized: null } } });
   const mm = decode(h.ctx.buildMonthlySummaryEmail(m, { sheetName: 'T' }).html);
-  for (const piece of ['Investments', 'US$2,430.00', 'Gain in Sep', '+US$30.00', 'dividends US$1.50', 'Fondo', 'Since tracking began (Aug 31, 2026)']) {   // v1.1.143: a readable date (was 2026-08-31)
+  for (const piece of ['Investments', '>US$2,430<', 'Gain in Sep', '>+US$30<', 'dividends US$1.50', 'Fondo', 'Since tracking began (Aug 31, 2026)']) {   // v1.1.143: a readable date (was 2026-08-31)
     assert.ok(mm.includes(piece), piece);
   }
 });

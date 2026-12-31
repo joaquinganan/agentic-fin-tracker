@@ -24,6 +24,10 @@ const SUMMARY_MIN_HISTORY_DAYS = 7;
 // v1.1.70: the fixed categories of DEFAULT_CATEGORIES (02_categorizer.gs) — one list with the Dashboard's, which had
 // drifted from this one (Electricity was a bill here but variable there)
 function isBillCategory(cat) { return isFixedCategory(cat) || cat === OPEN_TRANSFERS_LABEL; }   // v1.1.175: those count once too
+// v1.1.202 (reported: money sent to someone made the day "one of your highest"): day-to-day spending is what you buy. A transfer, sent or
+// received, counts in the totals and in its category, but once: not in the typical day, the calendar, nor times the days left of the month.
+// The Dashboard's pace follows the same rule (Year!W, buildYearSheet): change both
+function isDayToDay(type, cat) { return (type || 'Transaction') === 'Transaction' && !isBillCategory(cat); }
 const SUMMARY_ABOVE_USUAL = 1.05;   // v1.1.26: only flag a category once it's 5%+ over its usual month
 // v1.1.148 (reported: one RD$250 parking, "above your usual month (RD$83)"): and by at least this many RD$
 const SUMMARY_ABOVE_USUAL_MIN = 500;
@@ -116,22 +120,23 @@ function computeNetIncomeDop(config, rates) {
  * v1.1.191 (the Dashboard and the emails had two usual months): each category's, as the Year tab's *Usual month* computes it: the average
  * of the year's other months that have ended — with fewer than three, the last ones of the year before complete them —, over those with any
  * spending; a fixed category with about the same amount in the three months before `monthKey` has that amount.
+ * v1.1.201: `perYear` (usualPerYear, a tick of the Setup Wizard) — it starts over each January: nothing of the year before, so none in January.
  * `byMonth`: { "yyyy-mm": { category: DOP } }; `runningKey`: the month of today → { byCategory, total, months (the ones averaged) }. Pure.
  */
-function usualMonth(byMonth, monthKey, runningKey) {
+function usualMonth(byMonth, monthKey, runningKey, perYear) {
   const year = Number(monthKey.slice(0, 4)), month = Number(monthKey.slice(5, 7));
   const keyOf = (y, m) => y + '-' + String(m).padStart(2, '0');
   const of = (key, cat) => (byMonth[key] || {})[cat] || 0;
   const spent = key => Object.keys(byMonth[key] || {}).reduce((sum, c) => sum + byMonth[key][c], 0) > 0;
   const own = Object.keys(byMonth).filter(k => Number(k.slice(0, 4)) === year && k !== monthKey && k < runningKey);
   const others = own.filter(spent).length;
-  const keys = own.concat([12, 11, 10].filter((_, i) => others <= 2 - i).map(m => keyOf(year - 1, m))), months = keys.filter(spent).sort();
+  const keys = own.concat([12, 11, 10].filter((_, i) => !perYear && others <= 2 - i).map(m => keyOf(year - 1, m))), months = keys.filter(spent).sort();
   const three = [1, 2, 3].map(k => (month > k ? keyOf(year, month - k) : keyOf(year - 1, month - k + 12)));
   const out = { byCategory: {}, total: 0, months: months }, cats = {};
   keys.concat(three).forEach(k => Object.keys(byMonth[k] || {}).forEach(c => { cats[c] = true; }));
   Object.keys(cats).forEach(c => {
     const last = three.map(k => of(k, c)), mean = last.reduce((sum, v) => sum + v, 0) / 3;
-    const same = isFixedCategory(c) && last.every(v => v > 0 && v >= (1 - USUAL_FIXED_MARGIN) * mean && v <= (1 + USUAL_FIXED_MARGIN) * mean);
+    const same = isFixedCategory(c) && (!perYear || month > 3) && last.every(v => v > 0 && v >= (1 - USUAL_FIXED_MARGIN) * mean && v <= (1 + USUAL_FIXED_MARGIN) * mean);
     out.byCategory[c] = same ? mean : months.length ? keys.reduce((sum, k) => sum + of(k, c), 0) / months.length : 0;
     out.total += out.byCategory[c];
   });
@@ -155,8 +160,8 @@ function computeDailySummary(values, opts) {
   const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
 
   const s = {
-    day: day, dayKey: dayKey, spent: 0, spentDayToDay: 0, purchases: 0, received: 0, receivedCategories: [], items: [], openTransfers: [], openTransfersTotal: 0,
-    mtd: 0, mtdFixed: 0, mtdByCategory: {}, prevByCategory: {}, prevMonthsWithData: 0,
+    day: day, dayKey: dayKey, spent: 0, spentDayToDay: 0, purchases: 0, transfers: 0, received: 0, receivedCategories: [], items: [], openTransfers: [], openTransfersTotal: 0,
+    mtd: 0, mtdFixed: 0, mtdDayToDay: 0, spentTransfers: 0, mtdByCategory: {}, prevByCategory: {}, prevMonthsWithData: 0,
     mtdOpenCount: 0, mtdOpenTotal: 0, firstKey: null, prevMtd: 0, prevMonthAny: false,
     dayOfMonth: day.getDate(), daysInMonth: new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate(),
     netIncomeDop: Number(opts.netIncomeDop) || 0
@@ -203,21 +208,23 @@ function computeDailySummary(values, opts) {
       if (spend) s.items.push(item);
       if (out) {
         s.spent += amt;
-        if (!part.purchase || !bought[part.purchase]) s.purchases++;
+        if (!part.purchase || !bought[part.purchase]) { if (type === 'Transfer') s.transfers++; else s.purchases++; }   // v1.1.202: apart
         if (part.purchase) bought[part.purchase] = true;
-        if (!isBillCategory(cat)) s.spentDayToDay += amt;
+        if (isDayToDay(type, cat)) s.spentDayToDay += amt;
+        else if (type === 'Transfer' && !isFixedCategory(cat)) s.spentTransfers += amt;   // v1.1.202
       } else if (spend && amt < 0) {
         s.received += -amt;
         if (s.receivedCategories.indexOf(cat) === -1) s.receivedCategories.push(cat);
       }
       if (open) { s.openTransfers.push(item); s.openTransfersTotal += amt; }
     }
-    if (out && !isBillCategory(cat) && key >= windowStartKey && key < dayKey) dayToDayTotals[key] = (dayToDayTotals[key] || 0) + amt;
+    if (out && isDayToDay(type, cat) && key >= windowStartKey && key < dayKey) dayToDayTotals[key] = (dayToDayTotals[key] || 0) + amt;
     if (out && key >= weekStartKey && key <= dayKey) dayTotals[key] = (dayTotals[key] || 0) + amt;
     if (month === monthKey && key <= dayKey) {
       if (spend) {
         s.mtd += amt; s.mtdByCategory[cat] = (s.mtdByCategory[cat] || 0) + amt;
         if (isBillCategory(cat)) s.mtdFixed += amt;
+        if (isDayToDay(type, cat)) s.mtdDayToDay += amt;
       }
       if (open) { s.mtdOpenCount++; s.mtdOpenTotal += amt; }
     }
@@ -247,23 +254,22 @@ function computeDailySummary(values, opts) {
   s.highDay = comparable && s.highDayThreshold > 0 && s.spentDayToDay > s.highDayThreshold;
   s.vsTypical = comparable && s.spentDayToDay > 0 ? s.spentDayToDay / s.typicalDay - 1 : null;
   // Purchases of several typical days at once (fuel, an appliance): named apart, the rest compared on its own
-  s.sporadic = comparable ? joinSplitParts(s.items.filter(it => !isBillCategory(it.category))).filter(it => it.amount >= s.typicalDay * SUMMARY_SPORADIC_MULTIPLE)
+  s.sporadic = comparable ? joinSplitParts(s.items.filter(it => isDayToDay(it.type, it.category))).filter(it => it.amount >= s.typicalDay * SUMMARY_SPORADIC_MULTIPLE)
     .sort((a, b) => b.amount - a.amount).map(it => ({ merchant: it.merchant, amount: it.amount })) : [];
   s.restDayToDay = s.spentDayToDay - s.sporadic.reduce((sum, it) => sum + it.amount, 0);
   s.vsTypicalRest = comparable ? s.restDayToDay / s.typicalDay - 1 : null;
   s.prevMonthsWithData = Object.keys(monthsSeen).length;
-  s.usualByCategory = usualMonth(byMonth, monthKey, normalizeDateForCompare(today).slice(0, 7)).byCategory;   // v1.1.191: the Dashboard's
+  s.usualByCategory = usualMonth(byMonth, monthKey, normalizeDateForCompare(today).slice(0, 7), opts.usualPerYear).byCategory;   // v1.1.191: the Dashboard's
   // v1.1.65: bills and fixed costs are paid once a month, mostly at its start: they count once, not times the days
   // left (a rent paid on day 1 made day 5 project the month at 6.2 rents). Bills of a usual month not paid yet are
   // added, so the pace is not low before rent day. Only day-to-day spending is extrapolated. What a bill still to come costs is
   // what it cost lately: the average of the three months before, here and in the Dashboard (Year!W), not the usual month.
-  s.mtdDayToDay = s.mtd - s.mtdFixed;
   // v1.1.189: the email of the 1st is about the month's last day: it is over, and no bill is still to come
   s.monthOver = s.dayOfMonth === s.daysInMonth;
   s.monthName = SUMMARY_MONTHS_FULL[day.getMonth()];
   s.pendingFixed = s.monthOver ? 0 : fixedCategoryNames()
     .reduce((sum, c) => sum + Math.max(0, (s.prevByCategory[c] || 0) / (s.prevMonthsWithData || 1) - (s.mtdByCategory[c] || 0)), 0);
-  s.projected = s.dayOfMonth ? s.mtdFixed + s.pendingFixed + s.mtdDayToDay / s.dayOfMonth * s.daysInMonth : 0;
+  s.projected = s.dayOfMonth ? s.mtd - s.mtdDayToDay + s.pendingFixed + s.mtdDayToDay / s.dayOfMonth * s.daysInMonth : 0;   // v1.1.202: transfers once too
   s.mtdPct = s.netIncomeDop > 0 ? s.mtd / s.netIncomeDop : null;
   s.projectedPct = s.netIncomeDop > 0 ? s.projected / s.netIncomeDop : null;
   s.items.sort((a, b) => b.amount - a.amount);
@@ -377,7 +383,7 @@ function summaryRecommendations(s) {
     out.push({ icon: '🟢', text: 'No spending logged yesterday.' });
   } else if (s.highDay) {
     // v1.1.64: from the day's rank among the last 60 days, not from a percentage over the average
-    const top = joinSplitParts(s.items.filter(it => !isBillCategory(it.category))).sort((a, b) => b.amount - a.amount)[0];
+    const top = joinSplitParts(s.items.filter(it => isDayToDay(it.type, it.category))).sort((a, b) => b.amount - a.amount)[0];
     out.push({ icon: '🟠', text: 'Day-to-day spending (' + summaryMoney(s.spentDayToDay) + ') was one of your highest days in the last ' +
       s.historyDays + ' days (the top ' + summaryPct(1 - SUMMARY_HIGH_DAY_PERCENTILE) + ' start above ' + summaryMoney(s.highDayThreshold) +
       '). A typical day is ' + summaryMoney(s.typicalDay) + '.' + (s.sporadic.length ? ' It includes ' + summarySporadicText(s.sporadic) + '.'
@@ -429,7 +435,11 @@ function summarySporadicText(list) {
 function summaryTypicalView(s) {
   const typical = summaryMoney(s.typicalDay);
   if (s.spent <= 0) return { chip: { text: 'No spending logged', tone: 'good' }, line: '', subject: '' };
-  if (s.spentDayToDay <= 0) return { chip: { text: 'Only bills and fixed costs', tone: 'info' }, line: '', subject: '' };
+  // v1.1.202: what is not compared, by its name: bills, transfers or both
+  const sent = s.spentTransfers || 0, fixed = s.spent - s.spentDayToDay - sent, some = n => n >= 0.005;
+  if (s.spentDayToDay <= 0) {
+    return { chip: { text: !some(sent) ? 'Only bills and fixed costs' : some(fixed) ? 'Only bills and transfers' : 'Only transfers', tone: 'info' }, line: '', subject: '' };
+  }
   if (s.typicalDay === null) {
     return { chip: { text: 'Typical day available after ' + SUMMARY_MIN_HISTORY_DAYS + ' days of history', tone: 'note' }, line: '', subject: '' };
   }
@@ -442,20 +452,19 @@ function summaryTypicalView(s) {
     : { text: 'Close to a typical day', tone: 'info' };
   // v1.1.80: the subject shows the day's total, rent included, but only day-to-day spending is compared — "RD$38,000
   // spent (−50% vs. typical day)" read as if the whole day was below a typical one. With fixed costs that day, say so.
-  const fixed = s.spent - s.spentDayToDay;
-  const hasFixed = fixed >= 0.005;
-  const fixedNote = hasFixed ? ' · bills and fixed costs (' + summaryMoney(fixed) + ') not compared' : '';
+  const apart = [some(fixed) ? 'bills and fixed costs (' + summaryMoney(fixed) + ')' : '', some(sent) ? 'transfers (' + summaryMoney(sent) + ')' : ''].filter(Boolean);
+  const apartNote = apart.length ? ' · ' + apart.join(' and ') + ' not compared' : '';
   if (s.sporadic.length) {
     const first = s.sporadic[0];
     return { chip: chip,
       line: 'Includes ' + summarySporadicText(s.sporadic) + ' · ' + (s.restDayToDay > 0
         ? 'the rest of the day (' + summaryMoney(s.restDayToDay) + ') ' + summarySignedPct(s.vsTypicalRest) + ' vs. a typical day (' + typical + ')'
-        : 'nothing else day-to-day (a typical day is ' + typical + ')') + fixedNote,
+        : 'nothing else day-to-day (a typical day is ' + typical + ')') + apartNote,
       subject: ' (incl. ' + first.merchant + ' ' + summaryMoney(first.amount) + (s.sporadic.length > 1 ? ' and ' + (s.sporadic.length - 1) + ' more' : '') + ')' };
   }
-  if (hasFixed) {
+  if (apart.length) {
     return { chip: chip,
-      line: 'Day-to-day ' + summaryMoney(s.spentDayToDay) + ' ' + summarySignedPct(s.vsTypical) + ' vs. a typical day (' + typical + ')' + fixedNote,
+      line: 'Day-to-day ' + summaryMoney(s.spentDayToDay) + ' ' + summarySignedPct(s.vsTypical) + ' vs. a typical day (' + typical + ')' + apartNote,
       subject: ' (day-to-day ' + summaryMoney(s.spentDayToDay) + ', ' + summarySignedPct(s.vsTypical) + ' vs. typical day)' };
   }
   // v1.1.145 (requested): the comparison and its verdict in one chip (they were a chip, a line and a tile)
@@ -658,6 +667,11 @@ function summaryUsd(n) {
   return (v < 0 ? '−' : '') + 'US$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 function summarySignedUsd(n) { return (n > 0 ? '+' : '') + summaryUsd(n); }
+/** v1.1.202: in a tile, no cents from US$10 up: with them, the three of Investments were wider than a phone. The text version has them. */
+function summaryUsdTile(n, signed) {
+  const v = Number(n) || 0, whole = Math.round(Math.abs(v) * 100) >= 1000;
+  return (v < 0 ? '−' : signed && v > 0 ? '+' : '') + (whole ? 'US$' + Math.round(Math.abs(v)).toLocaleString('en-US') : summaryUsd(Math.abs(v)));
+}
 /** Investment moves are mostly under 1% a day: two decimals (spending percentages stay whole numbers). */
 function summarySignedPctFine(x) { const v = Number(x) || 0; return (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(2) + '%'; }
 
@@ -717,6 +731,8 @@ function buildDailySummaryEmail(s, opts) {
   const view = summaryTypicalView(s);   // v1.1.64
   const subject = summaryShortDate(d) + ' ' + d.getFullYear() + ': ' + summaryMoney(s.spent) + ' spent' + view.subject;
   const rows = [], T = [];
+  // v1.1.202: a transfer is not a purchase ("5 purchases" were 2 and 3 transfers)
+  const count = [s.purchases || !s.transfers ? summaryCount(s.purchases, 'purchase') : '', s.transfers ? summaryCount(s.transfers, 'transfer') : ''].filter(x => x).join(' · ');
 
   // ---- hero
   if (sec.totals) {
@@ -726,10 +742,10 @@ function buildDailySummaryEmail(s, opts) {
       ';margin-top:8px">' + summaryEscape(view.line) + '</div>' : '') + (receivedText ? '<div style="font-size:13px;color:' +
       EK.muted + ';margin-top:6px">' + summaryEscape(receivedText) + ' (counted in the month, not as spending of the day)</div>' : '');
     rows.push('<tr><td style="padding:24px 28px 0">' +
-      '<div style="font-size:13px;color:' + EK.muted + '">Spent yesterday · ' + summaryCount(s.purchases, 'purchase') + '</div>' +
+      '<div style="font-size:13px;color:' + EK.muted + '">Spent yesterday · ' + count + '</div>' +
       '<div style="font-size:40px;font-weight:800;color:' + EK.navy + ';line-height:1.15;margin:4px 0 10px">' +
       summaryMoney(s.spent) + '</div>' + chip + '</td></tr>');
-    T.push('Yesterday (' + summaryLongDate(d) + '): ' + summaryMoney(s.spent) + ' · ' + summaryCount(s.purchases, 'purchase') +
+    T.push('Yesterday (' + summaryLongDate(d) + '): ' + summaryMoney(s.spent) + ' · ' + count +
       (s.typicalDay !== null && view.chip.text.indexOf('typical day (') === -1 ? ' · typical day ' + summaryMoney(s.typicalDay) : '') + ' · ' + view.chip.text);
     if (view.line) T.push(view.line);
     if (receivedText) T.push('Received toward your spending yesterday: ' + summaryMoney(s.received) + ' (' + s.receivedCategories.join(', ') + ')');
@@ -805,7 +821,7 @@ function buildDailySummaryEmail(s, opts) {
       if (s.items.length > shown.length) {
         inner += '<div style="font-size:12px;color:' + EK.muted + ';padding-top:6px">+ ' + (s.items.length - shown.length) + ' more in Transactions</div>';
       }
-      rows.push(ekSection('Yesterday\'s purchases', inner));
+      rows.push(ekSection('Yesterday\'s ' + (!s.transfers ? 'purchases' : s.purchases ? 'purchases and transfers' : 'transfers'), inner));
       shown.forEach(it => T.push('  • ' + it.merchant + ' — ' + it.bank + ' — ' + summaryMoney(it.amount)));
     }
   }
@@ -886,15 +902,21 @@ function buildDailySummaryEmail(s, opts) {
     // against the end of the 21st — named "20 → 21 Oct", not "Since Wed 21 Oct" (read as "from the 21st to today")
     const since = iv.prevDay ? summaryDayChangeLabel(iv.prevDay) : null;
     let inner = ekKpis([
-      { label: 'Portfolio', value: summaryUsd(iv.total), sub: iv.totalDop ? summaryMoney(iv.totalDop) : '' },
-      { label: since || 'Change', value: iv.change === null ? '—' : summarySignedUsd(iv.change),
+      { label: 'Portfolio', value: summaryUsdTile(iv.total), sub: iv.totalDop ? summaryMoney(iv.totalDop) : '' },
+      { label: since || 'Change', value: iv.change === null ? '—' : summaryUsdTile(iv.change, true),
         sub: iv.change === null ? (iv.missingDay ? 'no update on ' + summaryShortDate(keyToDate(iv.missingDay)) : 'first day recorded') :
           summarySignedPctFine(iv.changePct || 0) + (iv.deposits ? ' · deposits left out' : '') +
           (iv.added && iv.added.length ? ' · new account(s) not counted' : ''),
         tone: iv.change > 0 ? 'good' : iv.change < 0 ? 'bad' : null },
       { label: 'Since tracking began', value: iv.returns && iv.returns.periodReturn !== null ? summarySignedPctFine(iv.returns.periodReturn) : '—',
-        sub: iv.returns ? summarySignedUsd(iv.returns.gain) : '' }
+        sub: iv.returns ? summaryUsdTile(iv.returns.gain, true) : '' }
     ]);
+    // v1.1.202: a balance in pesos moves in dollars with the rate alone, and an update later in the day changes that part again
+    const by = iv.byRate && Math.abs(iv.byRate.amount) >= 1 ? iv.byRate : null, last = by ? by.accounts.length - 1 : 0;
+    const rateLine = by ? 'Of that change, ' + summarySignedUsd(by.amount) + ' is only the exchange rate: ' +
+      (last ? by.accounts.slice(0, last).join(', ') + ' and ' + by.accounts[last] + ' are' : by.accounts[0] + ' is') + ' in pesos (RD$' + by.from.toFixed(2) + ' → RD$' +
+      by.to.toFixed(2) + ' per US$). Everything else: ' + summarySignedUsd(iv.change - by.amount) + '.' : '';
+    if (rateLine) inner += '<div style="font-size:12px;color:' + EK.muted + ';margin-top:8px;line-height:1.5">' + summaryEscape(rateLine) + '</div>';
     if (iv.movers.length) {
       inner += '<div style="height:10px;font-size:0">&nbsp;</div>' + ekList(iv.movers.map(m => ({
         title: m.ticker, meta: m.account + (m.session ? ' · last session' : ' · ' + since),   // v1.1.56; a price move needs the day before (v1.1.74)
@@ -927,6 +949,7 @@ function buildDailySummaryEmail(s, opts) {
     }
     rows.push(ekSection('Investments', inner));
     T.push('', 'Investments: ' + summaryUsd(iv.total) + (iv.change !== null ? ' (' + summarySignedUsd(iv.change) + ', ' + since + ')' : ''));
+    if (rateLine) T.push('  ' + rateLine);
     splitLines.forEach(l => T.push('  ⚠️ ' + l));
   }
 
@@ -1106,6 +1129,7 @@ function deliverDailySummary(now) {
       sharedBanks: fetchSharedList().banks, publishedSeen: readPublishedSeen(),   // v1.1.106 (the list is fetched once)
       cardDues: readCardDues(),   // v1.1.104
       cashbackSince: run.lastSent,   // v1.1.149
+      usualPerYear: config.usualPerYear,   // v1.1.201
       ibkrToken: ibkrTokenWarning(now || new Date()),   // v1.1.89
       notSent: summaryNotSentNotice(previous, now || new Date())   // v1.1.90
     });

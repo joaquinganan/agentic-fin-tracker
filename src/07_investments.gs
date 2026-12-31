@@ -1602,6 +1602,7 @@ function refreshHoldings(timeLap, opts) {
   const valueRows = holdingsValueRows(h, marketValues, { fetched: fetched, usdRate: usdRate, live: live, dayChange: dayChange,
     prevPrices: prevPrices });
   recordPortfolioHistory(valueRows, todayKey);
+  rememberSnapshotRate(todayKey, usdRate);   // v1.1.202
   timeLap('portfolio history');
   const current = {};
   valueRows.forEach(r => { current[r.account] = (current[r.account] || 0) + (Number(r.value) || 0); });
@@ -1836,6 +1837,25 @@ function keepFirstMarketData(valueRows, earlierRows) {
     }
     return Object.assign({}, r, { price: price, value: Number(r.qty) * price, dayChange: e[6] });
   });
+}
+
+/**
+ * v1.1.202: the RD$ per US$ each of the last snapshots valued the balances in pesos at. Portfolio History is in dollars, so without it the daily
+ * email could not tell the rate from the market: sent twice in a day, the same day of the market showed −US$84 and then −US$143.
+ */
+const SNAPSHOT_RATES_PROPERTY = 'SNAPSHOT_RATES';   // { yyyy-mm-dd: rate }
+const SNAPSHOT_RATES_DAYS = 7;
+function readSnapshotRates() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(SNAPSHOT_RATES_PROPERTY) || '{}') || {}; } catch (error) { return {}; }
+}
+function rememberSnapshotRate(dayKey, rate) {
+  if (!(rate > 0)) return;
+  try {
+    const all = readSnapshotRates(), kept = {};
+    all[dayKey] = rate;
+    Object.keys(all).sort().slice(-SNAPSHOT_RATES_DAYS).forEach(d => { kept[d] = all[d]; });
+    PropertiesService.getScriptProperties().setProperty(SNAPSHOT_RATES_PROPERTY, JSON.stringify(kept));
+  } catch (error) { Logger.log('The rate of the snapshot was not kept: ' + error); }
 }
 
 /** Writes today's rows (a later run of the same day replaces them, see keepFirstMarketData) and a TOTAL row. */
@@ -2336,6 +2356,7 @@ function investmentsDailyBrief(historyValues, ledgerValues, opts) {
     const after = common.reduce((t, a) => t + now[a], 0), before = after - change - brief.deposits;
     brief.change = change;
     brief.changePct = before > 0 ? change / before : null;
+    brief.byRate = changeByRate(rows, balanceAccounts, ledgerValues, prev, today, opts.snapshotRates || {});
     const bySession = {};
     session.forEach(m => { bySession[m.account + '|' + m.ticker] = true; });
     const byPrice = rows.filter(r => r.day === today && r.price > 0 && prevPrice[r.account + '|' + r.ticker] > 0 && !bySession[r.account + '|' + r.ticker] && !r.possibleSplit)
@@ -2352,6 +2373,23 @@ function investmentsDailyBrief(historyValues, ledgerValues, opts) {
     brief.movers = session.filter(m => Math.abs(m.change) >= 0.0005).sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 3);
   }
   return brief;
+}
+
+/**
+ * v1.1.202: how much of the day's change is only the dollar's rate: the balances in pesos of the day before, at the rate of each snapshot. A statement
+ * that arrived in between is not in it. → { amount, from, to, accounts } or null without both rates. Pure.
+ */
+function changeByRate(rows, balanceAccounts, ledgerValues, prev, today, rates) {
+  const from = Number(rates[prev]), to = Number(rates[today]), latest = {};
+  if (!(from > 0) || !(to > 0)) return null;
+  ledgerValues.slice(1).forEach(r => {   // the currency of an account's last balance is the one it is kept in (computeHoldings)
+    if (!r[LG.DATE] || r[LG.TYPE] !== 'Valuation') return;
+    const a = String(r[LG.ACCOUNT]).trim(), key = normalizeDateForCompare(r[LG.DATE]);
+    if (!latest[a] || key >= latest[a].key) latest[a] = { key: key, pesos: String(r[LG.CURRENCY] || 'USD').toUpperCase() === 'DOP' };
+  });
+  const held = rows.filter(r => r.day === prev && !r.ticker && r.value > 0 && balanceAccounts[r.account] && latest[r.account] && latest[r.account].pesos);
+  if (!held.length) return null;
+  return { amount: held.reduce((t, r) => t + r.value * (from / to - 1), 0), from: from, to: to, accounts: held.map(r => r.account) };
 }
 
 /** What the monthly email shows for the month of opts.month: value change, deposits, gain, dividends, fees, allocation. Pure. */
@@ -2566,7 +2604,7 @@ function investmentsReportData(kind, opts) {
   const returns = computeReturns(ledger, current, { usdRate: usdRate, today: latest,
     rates: recordedRates(readYearRecords(readYearSheet(YEARS_SHEET, YEARS_HEADERS.length)), Number(latest.slice(0, 4))) }).total;
   if (kind === 'daily') {
-    const brief = investmentsDailyBrief(history, ledger, { usdRate: usdRate, returns: returns });
+    const brief = investmentsDailyBrief(history, ledger, { usdRate: usdRate, returns: returns, snapshotRates: readSnapshotRates() });
     if (brief) brief.cryptoAt = cryptoAt;
     return brief;
   }

@@ -1081,7 +1081,7 @@ function extractBANESCOTransferTransactions(text) {
   let m;
   while ((m = re.exec(text)) !== null) {
     const after = text.substring(m.index, m.index + 800);
-    // v1.1.23: the bank's own unique id ("No. Referencia: E000073.A1195451") — the same
+    // v1.1.23: the bank's own unique id ("No. Referencia: E000001.A1234567") — the same
     // transfer notice arrived twice in one thread, with identical content.
     const refM = after.match(/No\.?\s*Referencia:\s*([A-Za-z0-9.\-]{4,40})/i);
     let name = flatText(m[3]);

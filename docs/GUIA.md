@@ -37,7 +37,8 @@ Abre **📊 Tracker › 🔧 Setup Wizard**. Te pide:
   eso, el tracker compara tu gasto contra lo que realmente te queda.
 - Tus **tarjetas de crédito**, con su día de corte y de pago. Si tienes más de una del mismo banco, **+ Another card**
   agrega otra fila (hasta 4 por banco); para quitar una, elige *No credit card*.
-- Los **correos de resumen** que quieres recibir: diario, mensual o ambos, y a qué hora.
+- Si tu **mes usual** empieza de cero cada enero (**Start it over each January**, sin marcar; v1.1.201). Ver *Where the money went*, más abajo.
+- Los **correos de resumen** que quieres recibir: diario, mensual, anual (v1.1.202) o varios, y a qué hora.
 
 Al guardar, el tracker crea las hojas y programa la **actualización diaria a las 6 AM**. Termina con "Next: 📘 Start
 here".
@@ -68,10 +69,15 @@ que esas líneas no aparezcan: los correos ya leídos se saltan, así que cada v
 - Cada mañana a las 6 AM se leen las alertas nuevas y se actualizan las hojas y el Dashboard.
 - Si los activaste, recibes el **resumen diario** (lo que gastaste ayer, cómo vas en el mes, recomendaciones) y el
   **resumen mensual** el día 1. El diario compara ayer con un **día típico** (la mediana de tus últimos 60 días, sin
-  facturas ni costos fijos; si ayer hubo un costo fijo, como el alquiler, el asunto dice cuánto fue el día a día que se
+  facturas, costos fijos ni transferencias (v1.1.202): cuenta lo que compras; si ayer hubo un costo fijo, como el alquiler, el asunto dice cuánto fue el día a día que se
   comparó; el dinero recibido para una categoría, como la parte del alquiler de un compañero, se resta en el mes pero no
   en el gasto del día), avisa solo si fue uno de tus días más altos (el 10% de arriba) y nombra aparte una compra
-  grande y esporádica, como un tanque de combustible.
+  grande y esporádica, como un tanque de combustible. En inversiones, dice qué parte del cambio del día es solo la tasa del
+  dólar en las cuentas que están en pesos, como la pensión (v1.1.202).
+- El **resumen anual** (v1.1.202) llega el **17 de enero** con el año que terminó: a dónde fue tu ingreso neto (gastos fijos, variables, lo
+  invertido, lo ahorrado y el resto), cada categoría mes por mes, qué cambió, los comercios y las personas a quienes más les
+  pagaste, las suscripciones, el cashback y lo que te cobraron los bancos, y tus inversiones y ahorros. Va a mitad de mes porque hasta entonces llegan
+  los estados de diciembre; si falta alguno, lo dice. Se activa en el Setup Wizard (**Yearly**).
 - **📊 Tracker › 🔄 Monitor Gmail Now** hace la misma actualización en el momento.
 - Al final de cada actualización (también de Recategorize y de Refresh Investments) se **ocultan** las hojas Raw_<BANCO>, Portfolio History,
   Investment Accounts, Configuration y Categories: casi nunca se abren (el Investment Ledger queda visible: a veces se
@@ -105,6 +111,8 @@ que esas líneas no aparezcan: los correos ya leídos se saltan, así que cada v
   otros meses del año (de enero a marzo, también los últimos del año anterior), entre todos esos meses (un viaje al año pesa poco cada mes, y el mes en que ocurre sale en rojo).
   Un gasto **fijo** (alquiler, gimnasio…) con casi el mismo monto en los tres meses anteriores usa ese monto (v1.1.181). Los correos de
   resumen usan el mismo mes usual (v1.1.191), y solo cuentan los meses que ya terminaron.
+  Si prefieres que **empiece de cero cada año**, marca *Start it over each January* en el Setup Wizard (v1.1.201): en enero no hay con qué
+  comparar, en febrero solo con enero, y desde abril es igual. Puedes marcarlo o quitarlo cuando quieras. Lo que falta por pagar del mes (el alquiler…) se sigue contando.
   **vs. usual** (v1.1.169): en el mes en curso muestra, en rojo, solo lo que ya pasó de tu mes usual completo; vacío si no te has
   pasado. En un mes cerrado, ▲ si gastaste más de lo usual y ▼ si gastaste menos.
 - **Your cards:** qué necesita cada tarjeta ahora (un mínimo, un tope, una promoción de hoy). **By bank** y **Not spending**:
@@ -369,6 +377,7 @@ inversiones y los ahorros.
     No retienen el cierre del año: si el estado de diciembre de una llega después, se completan solo su fila y la suma, hasta el 31 de marzo.
   - **Year-end Positions:** en qué estaba el dinero al cierre (acciones, ETF, cripto, efectivo, fondos y pensión) y qué hizo cada cosa en
     el año, también lo que vendiste entero. Primero los brokers, luego los fondos y la pensión; en cada cuenta, el efectivo, las acciones y ETF, y las cripto. Suma lo mismo que el *End US$* de Investment Years.
+    La cuenta y el *Kind* se leen una vez, donde empieza cada grupo (v1.1.202); todas las filas los tienen (haz clic en la celda), así que puedes filtrar por ellos.
   - Un año aparece el 25 de diciembre como *preliminary* y se recalcula en cada actualización. Pasa a *final* desde el 8 de enero, cuando
     cada fondo y pensión tiene su estado de diciembre y se conocen las tasas (después del 31 de marzo, con lo que haya). Ya *final*, no cambia más.
   - **La tasa del 1 de enero de 2026 la escribes tú**, una vez: celda amarilla *Rate start* de la fila TOTAL. Las siguientes salen solas.
@@ -423,8 +432,8 @@ System. Otras opciones:
 - **📊 Tracker › 📊 Dashboard**: arriba eliges el mes y el año: **Current month** y **Current
   year** siguen el calendario (el 1 de enero pasa solo al año nuevo, v1.1.95); un año elegido de la lista se queda fijo
   hasta que lo cambies o corras otra vez **📊 Dashboard** (v1.1.179).
-- **📊 Tracker › 📬 Send Daily Summary Now** y **🗓️ Send Monthly Summary Now** envían los resúmenes en el momento, para
-  probarlos.
+- **📊 Tracker › 📬 Send Daily Summary Now**, **🗓️ Send Monthly Summary Now** y **🎆 Send Yearly Summary Now** envían los resúmenes en
+  el momento, para probarlos. El anual es el del último año completo; desde el 25 de diciembre, el del año que termina.
 - **📊 Tracker › 🙈 Show / Hide Settings Tabs** oculta o muestra las hojas de configuración (Investment Accounts,
   Configuration, Categories).
 - **📊 Tracker › 🖥️ Display size** (v1.1.124): **FHD** (1920 de ancho, el de siempre) o **2K / 4K** (2560 de ancho; una

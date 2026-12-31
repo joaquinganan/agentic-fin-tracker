@@ -4,7 +4,7 @@
 
 A personal-finance tracker that reads the transaction alerts Dominican banks send by email (LAFISE, BANESCO,
 BHD, BDI, POPULAR, Scotiabank, QIK, Banreservas), turns them into categorized transactions in Google Sheets, keeps a live Dashboard, and sends
-a daily and a monthly summary email. It runs on Google Apps Script, bound to the spreadsheet, with no servers or
+a daily, a monthly and a yearly summary email. It runs on Google Apps Script, bound to the spreadsheet, with no servers or
 paid services.
 
 > **An AI-built system, quality-assured by a human.**
@@ -105,6 +105,8 @@ The full history — what was wrong, how it was found and what changed — is in
   apart), month pace against income, last 7 days, categories against their usual month, transfers to review, rule-based recommendations, card tips and a data-health line.
 - **Monthly email** (on the 1st): left over and savings rate, comparisons, a day-by-day heat calendar,
   subscriptions detected, cashback left on the table, and year to date.
+- **Yearly email** (on January 17): where the net income went, every category month by month, what changed, top stores,
+  subscriptions, cashback and bank fees, investments and savings.
 
 ```mermaid
 flowchart LR
@@ -115,6 +117,7 @@ flowchart LR
   S --> D[Dashboard<br/>live formulas]
   S --> E1[Daily email]
   S --> E2[Monthly email]
+  S --> E3[Yearly email]
 ```
 
 ---
@@ -140,6 +143,7 @@ src/                  Apps Script sources (bound to the spreadsheet) + appsscrip
   15_fundStatements.gs pension and investment fund statements (AFP Popular, BHD Fondos)
   16_investmentYears.gs the record of each investment year: Investment Years and Year-end Positions
   17_livePrices.gs    Holdings' prices between runs (every 5 minutes), with the time of each one
+  18_yearlySummary.gs yearly summary
 dist/FinancialTracker.gs   every file of src/ as ONE file — what you paste (generated: npm run bundle)
 data/promotions.json  the shared list of the banks' promotions (how it is updated: tools/promotions-update.md)
 tools/bundle.js       builds and checks dist/

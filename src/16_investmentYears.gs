@@ -423,7 +423,8 @@ function styleRecordSheet(sheet, o) {
   sheet.getRange(2, n, max, 1).setWrap(true);
   if (!rows.length) return;
   const data = sheet.getRange(2, 1, rows.length, n), tint = rows.map(r => tintOf(r, o.tints)), isAccount = (i, k) => i === YC.account && tint[k];
-  data.setNumberFormats(rows.map(r => o.headers.map((h, i) => o.format(i, r))));
+  data.setNumberFormats(rows.map((r, k) => o.headers.map((h, i) => o.format(i, r, rows[k - 1]))));
+  if (max > rows.length) sheet.getRange(rows.length + 2, 1, max - rows.length, n).setNumberFormat('General');   // v1.1.202: no hidden text left where a longer list was
   data.setBackgrounds(rows.map((r, k) => o.headers.map((h, i) => (isAccount(i, k) ? tint[k][0] : o.input(i, r) ? T.input : total(r) ? '#E3EEF0' : k % 2 ? T.stripe : '#FFFFFF'))));
   data.setFontColors(rows.map((r, k) => o.headers.map((h, i) => (isAccount(i, k) ? tint[k][1] : o.bold.indexOf(i) !== -1 ? T.navy : i >= o.grey || o.muted.indexOf(i) !== -1 || faint(i, r) ? '#5F6B7A' : '#1F2937'))));
   o.bold.forEach(c => sheet.getRange(2, c + 1, rows.length, 1).setFontWeight('bold'));
@@ -471,12 +472,16 @@ function styleYearsSheet(sheet, tints) {
     if (String(r[0]).trim().toUpperCase() === HISTORY_TOTAL) sheet.getRange(i + 2, YC.status + 1).setDataValidation(list);
   });
 }
+// v1.1.202 (asked): the account and the Kind said once, where each group starts, and the year with the account. The other rows still have
+// them, out of sight: the sheet is read back, and a filter or a formula needs them in every row. Their color says whose they are
+const saidAbove = (c, r, above) => !!above && c <= YP.kind && r[YP.year] === above[YP.year] && r[YP.account] === above[YP.account] && (c !== YP.kind || r[YP.kind] === above[YP.kind]);
 function styleYearPositionsSheet(sheet, tints) {
   const price = USD_PRICE_FORMAT, formats = { [YP.year]: '0', [YP.qty]: '#,##0.########', [YP.average]: price, [YP.cost]: RECORD_USD, [YP.price]: price, [YP.value]: RECORD_USD, [YP.weight]: '0.0%',
     [YP.unrealized]: RECORD_USD_SIGNED, [YP.unrealizedPct]: RECORD_PCT_SIGNED, [YP.bought]: RECORD_USD, [YP.sold]: RECORD_USD, [YP.dividends]: RECORD_USD, [YP.realized]: RECORD_USD_SIGNED, [YP.gain]: RECORD_USD_SIGNED };
   styleRecordSheet(sheet, { headers: YEAR_POSITIONS_HEADERS, teal: [YP.bought, YP.gain], grey: YP.notes, left: [YP.year, YP.account, YP.kind, YP.ticker, YP.notes],
-    bold: [YP.account, YP.ticker], muted: [YP.kind], kind: YP.kind, tints: tints, signed: [YP.unrealized, YP.unrealizedPct, YP.realized, YP.gain], format: c => formats[c] || 'General', input: () => false,
+    bold: [YP.account, YP.ticker], muted: [YP.kind], kind: YP.kind, tints: tints, signed: [YP.unrealized, YP.unrealizedPct, YP.realized, YP.gain], format: (c, r, above) => (saidAbove(c, r, above) ? ';;;' : formats[c] || 'General'), input: () => false,
     widths: [50, 140, 86, 86, 120, 96, 96, 100, 100, 66, 106, 80, 96, 96, 86, 106, 106],
-    notes: [[YP.value, 'Everything here is in US$, funds and pension too: what they were in pesos is in Notes.'], [YP.bought, 'Purchases of the year; for a fund or a pension, what you put in less what you took out.'],
+    notes: [[YP.account, 'Said once, where each account starts, like its Kind. Every row has both: click a cell to see it, and filters and formulas work.'],
+      [YP.value, 'Everything here is in US$, funds and pension too: what they were in pesos is in Notes.'], [YP.bought, 'Purchases of the year; for a fund or a pension, what you put in less what you took out.'],
       [YP.gain, 'What it gave in the year: value + sold + dividends − bought − what it was worth when the year started. Empty for one "Held before" the year: nobody knows what it was worth that day. Fees are in Investment Years, by account.']] });
 }

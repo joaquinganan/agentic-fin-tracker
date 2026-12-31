@@ -2,7 +2,7 @@
 
 > **Este archivo es el contexto compartido del proyecto.** Claude Code lo carga automáticamente al abrir el
 > repositorio; en una conversación de Claude, adjúntalo (o agrégalo al conocimiento de un Proyecto) y pide que lo lea
-> antes de cualquier cambio. Está al día con la **v1.1.200** (30 de diciembre de 2026). **Se actualiza en cada versión,
+> antes de cualquier cambio. Está al día con la **v1.1.202** (31 de diciembre de 2026). **Se actualiza en cada versión,
 > junto con el CHANGELOG** (ver sección 10). El código, el historial de cada cambio y las guías de uso están en el
 > repositorio; este archivo cubre lo que **no** está ahí: las reglas de trabajo, las trampas conocidas y los pendientes.
 > Las preferencias personales de cada uno (rutas locales, forma de trabajar) van en `CLAUDE.local.md`, que no se sube.
@@ -22,13 +22,13 @@
 
 Un sistema en **Google Apps Script** pegado a una hoja de Google Sheets. Lee las alertas bancarias de Gmail (bancos
 dominicanos), registra cada consumo y transferencia en la hoja **Transactions**, categoriza, arma un **Dashboard**, y
-envía un resumen diario y otro mensual por correo. También lleva inversiones (órdenes y dividendos de HAPI desde sus
+envía un resumen diario, otro mensual y otro anual por correo. También lleva inversiones (órdenes y dividendos de HAPI desde sus
 correos, fondos y pensión por saldo), lee estados de cuenta en PDF (Banesco —ahorros y tarjeta—, QIK, LAFISE, y con contraseña BDI —tarjeta y cuentas—, la tarjeta de BHD y la cuenta de Popular) y tiene un panel **📘 Start here** que
 verifica la configuración. Es de un solo usuario por hoja: cada persona instala su propia copia en su cuenta de Google.
 
-## 2. Estado actual (v1.1.200)
+## 2. Estado actual (v1.1.202)
 
-- **1129 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
+- **1171 pruebas** en Node (sin dependencias), que corren dos veces: sobre `src/` y sobre el archivo único `dist/`.
 - **CI** (GitHub Actions, Node 22 y 24): pruebas, verificación de que `dist/` corresponde a `src/`, y pruebas sobre `dist/`.
 
 | Archivo (`src/`) | Responsabilidad |
@@ -48,6 +48,7 @@ verifica la configuración. Es de un solo usuario por hoja: cada persona instala
 | `15_fundStatements.gs` | Estados de AFP Popular (balance mensual) y BHD Fondos (cuotas × valor), en PDF con contraseña → Valuation, Deposit y Withdrawal del Investment Ledger. |
 | `16_investmentYears.gs` | El registro de cada año de inversiones (v1.1.193): hojas *Investment Years* y *Year-end Positions*. |
 | `17_livePrices.gs` | Los precios de Holdings cada 5 minutos, entre corridas (v1.1.196): cripto de Coinbase, acciones y ETFs pedidos otra vez a Google, y la hora de cada precio. |
+| `18_yearlySummary.gs` | Correo de resumen anual (v1.1.202): el 17 de enero, sobre el año que terminó; también desde el menú. |
 | `12_pdfDecrypt.gs` | PDF con contraseña: RC4 y AES en JavaScript puro, y la contraseña (cédula) en las *User Properties*. |
 
 ## 3. Instalar y actualizar
@@ -232,6 +233,20 @@ git push
 - **Un solo *usual month* (v1.1.191):** `Year!P` y `usualMonth()` (`05_dailySummary.gs`, los dos correos) son la misma regla escrita dos veces: un cambio va en
   ambas (`tests/v291.test.js` las compara). Solo cuentan meses terminados. El ritmo de fin de mes no la usa: lo que falta por pagar es el promedio de
   los tres meses anteriores (`Year!W`, `pendingFixed`).
+- **El mes usual desde cero cada enero (v1.1.201):** opción del Setup Wizard, apagada (`usualPerYear` en Configuration): `perYear` en `buildYearSheet` y en `usualMonth()`,
+  también las dos a la vez (`tests/v301.test.js`). No toca lo que falta por pagar (`Year!W`, `pendingFixed`). A prueba: si se decide quitarla, buscar `usualPerYear`, `perYear` y `NO_USUAL_YET`.
+- **El día a día es lo que se compra (v1.1.202):** `isDayToDay(type, cat)` (`05_dailySummary.gs`) deja fuera los costos fijos y toda transferencia, enviada o recibida. Lo usan el día
+  típico, las compras grandes, el calendario mensual, los hábitos del año y el ritmo del mes (una transferencia cuenta una vez, no se multiplica por los días que faltan).
+  El ritmo del Dashboard es la misma regla escrita en fórmulas (`Year!W`, filas variables): un cambio va en ambas (`tests/v302.test.js`, `tests/v275.test.js`).
+- **La tasa y el mercado (v1.1.202):** Portfolio History guarda solo dólares; la tasa con que cada foto valoró los saldos en pesos va en la propiedad `SNAPSHOT_RATES` (`rememberSnapshotRate`,
+  7 días). `changeByRate` saca de ahí qué parte del cambio del día es solo la tasa. Nunca deducirla de los saldos: el día que llega un estado, el aumento parecería tasa.
+- **Una cifra en un recuadro de un correo (v1.1.202):** `summaryMoneyShort`, `summaryUsdTile` (sin centavos desde US$10) o `summaryUsdShort`; con centavos, tres recuadros no caben en un teléfono.
+- **El correo anual (v1.1.202):** apagado hasta marcarlo (`notifyYearly`). Apps Script no tiene disparador anual: el suyo corre el 17 de cada mes y `sendYearlySummary` sale si no es
+  enero. Va el 17 porque los estados de diciembre llegan hasta mediados de enero (el de la pensión, el 15). Sus inversiones se leen de Investment Years y Year-end
+  Positions (`yearlyInvestments`), nunca se recalculan. A diferencia de los otros, un error se lanza otra vez, para que Google avise: no hay otro envío en un año. Gmail corta un correo de más de 102 KB: la prueba lo limita a 95.
+  Las personas van por el número de cuenta de la transferencia si lo trae (`transferPerson`). Un correo cabe en un teléfono si no pasa de ~400 px de ancho mínimo: tres recuadros con cifras de más de 8 caracteres lo rompen.
+- **Year-end Positions dice la cuenta y el Kind una vez (v1.1.202):** las repetidas llevan el formato `;;;` (`saidAbove`), pero **todas las filas conservan el valor**: la hoja se relee.
+  Nunca vaciarlas ni unir celdas.
 - **El correo del día 1 habla de un mes que terminó** (`s.monthOver`): nada de "this month", ritmo ni "more by".
 - **¿Es el titular?** `sameHolder` (nombre completo; tolera cortes, Ñ perdida, iniciales y un apellido de menos), o `endsWithHolder` para la fila de un estado.
 - **El nombre del usuario** (Setup Wizard, opcional) es `holderName()` (v1.1.192): '' si no lo dio, y entonces todo sigue como antes. Hoy solo lo usa
@@ -461,6 +476,8 @@ Solo lo que sigue abierto: qué falta y qué lo resolvería. El porqué y la his
 - **By year (v1.1.178):** que en enero de 2027 la fila de 2026 tenga rendimiento (necesita una corrida entre el 25 dic. y el 3 ene.).
 - **El registro de cada año (v1.1.193):** 2026 ya sale *preliminary* y toma la tasa escrita (29 dic.). Falta: que con los estados de diciembre pase a
   *final* desde el 8 de enero, que ninguna cifra de 2026 cambie después, y que *By year* lo muestre como quedó.
+- **La línea de la tasa en el correo diario (v1.1.202):** que salga desde el segundo día con esta versión y que las dos partes sumen el cambio.
+- **Resumen anual (v1.1.202):** el envío automático del 17 de enero de 2027, y si para entonces el año ya es *final*.
 - **Splits (v1.1.81):** que Price source muestre "possible 3-for-1 split" y que, con la fila Split, la acción pase a *live*.
 - **Resumen diario:** que los umbrales del "día típico" (60 días, percentil 90, 3×; constantes `SUMMARY_*` en
   `05_dailySummary.gs`, v1.1.64) se sientan bien; que *Day change* (`changepct`) a las 6 AM sea el de la sesión

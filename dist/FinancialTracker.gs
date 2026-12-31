@@ -1,5 +1,5 @@
 /**
- * Financial Tracker v1.1.200 — https://github.com/joaquinganan/agentic-fin-tracker
+ * Financial Tracker v1.1.202 — https://github.com/joaquinganan/agentic-fin-tracker
  *
  * ONE file: in Extensions › Apps Script, this is the only code file of the project.
  * To update: select everything in this file (Ctrl+A), paste the new version, save (Ctrl+S).
@@ -31,7 +31,7 @@
 // it's possible to tell at a glance whether a specific run used the latest
 // deployed code, instead of guessing after the fact. Bump this whenever you
 // paste in an update.
-const SCRIPT_VERSION = "1.1.200"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
+const SCRIPT_VERSION = "1.1.202"; // bump on every release (v1.1.19 fixed it being stuck at 1.1.12)
 // v1.1.4: renamed "Config" → "Configuration" and (below) "CustomRules" →
 // "Custom Rules", to match the requested sheet naming/order and keep
 // spacing/casing consistent with the rest of the English UI.
@@ -64,6 +64,7 @@ function onOpen() {
     .addSeparator()
     .addItem("📬 Send Daily Summary Now", "sendDailySummaryNow")
     .addItem("🗓️ Send Monthly Summary Now", "sendMonthlySummaryNow")
+    .addItem("🎆 Send Yearly Summary Now", "sendYearlySummaryNow")   // v1.1.202
     .addSeparator()
     .addItem("🔧 Setup Wizard", "openSetupWizard")
     .addSubMenu(ui.createMenu("🖥️ Display size")   // v1.1.124
@@ -302,8 +303,8 @@ function openSetupWizard() {
     deductionMode: existing.deductionMode, ARS: existing.deductions.ARS, AFP: existing.deductions.AFP,
     taxRate: existing.deductions.taxRate, ISR: existing.deductions.ISR,
     banksToTrack: existing.banksToTrack || {}, holderName: existing.holderName,   // v1.1.192
-    notifyEnabled: existing.notifyEnabled, notifyMonthly: existing.notifyMonthly, notifyEmail: existing.notifyEmail,
-    notifyHour: existing.notifyHour, notifySections: existing.notifySections,
+    notifyEnabled: existing.notifyEnabled, notifyMonthly: existing.notifyMonthly, notifyYearly: existing.notifyYearly, notifyEmail: existing.notifyEmail,
+    notifyHour: existing.notifyHour, notifySections: existing.notifySections, usualPerYear: existing.usualPerYear,   // v1.1.201
     otherIncomes: existing.otherIncomes, otherDeductions: existing.otherDeductions,   // v1.1.59
     cards: (existing.cards || []).concat(existing.untickedCards || [])   // v1.1.188
   } : { email: defaultEmail };
@@ -479,14 +480,27 @@ function openSetupWizard() {
             ${hasPdfPassword ? '<div class="checkbox-item" style="margin-top:8px"><input type="checkbox" id="pdfPasswordRemove"><label for="pdfPasswordRemove">Delete the saved password</label></div>' : ''}
           </div>
 
+          <div class="section-title">📈 Usual Month</div>
+          <div class="checkbox-item">
+            <input type="checkbox" id="usualPerYear">
+            <label for="usualPerYear">Start it over each January</label>
+          </div>
+          <div class="hint" style="margin-bottom:12px">The Dashboard and the emails compare your spending with the average of the other months of the year.
+            From January to March, the last months of the year before complete it. Ticked, only the new year counts: nothing to compare with in
+            January, one month in February. From April on it is the same. You can change it at any time.</div>
+
           <div class="section-title">📬 Summary Emails</div>
           <div class="checkbox-item" style="margin-bottom:8px">
             <input type="checkbox" id="notifyEnabled" onchange="refresh()">
             <label for="notifyEnabled">Daily — a summary of the previous day, every morning</label>
           </div>
-          <div class="checkbox-item" style="margin-bottom:12px">
+          <div class="checkbox-item" style="margin-bottom:8px">
             <input type="checkbox" id="notifyMonthly" onchange="refresh()">
             <label for="notifyMonthly">Monthly — the previous month, on the 1st</label>
+          </div>
+          <div class="checkbox-item" style="margin-bottom:12px">
+            <input type="checkbox" id="notifyYearly" onchange="refresh()">
+            <label for="notifyYearly">Yearly — the previous year, on January ${YEARLY_SEND_DAY}</label>
           </div>
           <div id="notifyBox">
             <div class="row">
@@ -516,7 +530,8 @@ function openSetupWizard() {
             </div>
             </div>
             <div class="hint">Sent from your own Gmail account after the morning update, with links to this spreadsheet.
-              The monthly email covers the whole previous calendar month.</div>
+              The monthly email covers the whole previous calendar month. The yearly one waits for
+              the statements of December, which arrive until the middle of January.</div>
           </div>
 
           <div class="buttons">
@@ -551,7 +566,7 @@ function openSetupWizard() {
           show('manualBox', mode() === 'manual');
           show('taxRateGroup', !dop);
           show('isrGroup', dop);
-          show('notifyBox', el('notifyEnabled').checked || el('notifyMonthly').checked);
+          show('notifyBox', el('notifyEnabled').checked || el('notifyMonthly').checked || el('notifyYearly').checked);
           show('dailySections', el('notifyEnabled').checked);
           if (dop && mode() === 'auto') { clearTimeout(previewTimer); previewTimer = setTimeout(preview, 350); }
         }
@@ -718,6 +733,8 @@ function openSetupWizard() {
           }
           el('notifyEnabled').checked = !!EXISTING.notifyEnabled;
           el('notifyMonthly').checked = !!EXISTING.notifyMonthly;
+          el('notifyYearly').checked = !!EXISTING.notifyYearly;   // v1.1.202
+          el('usualPerYear').checked = !!EXISTING.usualPerYear;   // v1.1.201
           if (EXISTING.notifyEmail && EXISTING.notifyEmail !== EXISTING.email) setVal('notifyEmail', EXISTING.notifyEmail);
           setVal('notifyHour', EXISTING.notifyHour);
           if (EXISTING.notifySections) {
@@ -765,8 +782,9 @@ function openSetupWizard() {
               ISR: cur === 'DOP' ? num('isrAmount') : 0
             },
             banksToTrack: BANKS.reduce(function (o, b) { o[b] = el('bank_' + b.toLowerCase()).checked; return o; }, {}),
+            usualPerYear: el('usualPerYear').checked,   // v1.1.201
             notify: {
-              enabled: el('notifyEnabled').checked, monthly: el('notifyMonthly').checked, email: el('notifyEmail').value.trim(),
+              enabled: el('notifyEnabled').checked, monthly: el('notifyMonthly').checked, yearly: el('notifyYearly').checked, email: el('notifyEmail').value.trim(),
               hour: parseInt(el('notifyHour').value, 10), sections: sections
             },
             timestamp: new Date().toISOString()
@@ -1011,9 +1029,11 @@ function saveSetupConfig(config) {   // → { ok, message }; v1.1.188: only save
       ["setupDate", config.timestamp || new Date().toISOString()],
       ["notifyEnabled", !!n.enabled],
       ["notifyMonthly", !!n.monthly],
+      ["notifyYearly", !!n.yearly],   // v1.1.202
       ["notifyEmail", String(n.email || '').trim()],
       ["notifyHour", Number(n.hour) || 8],
-      ["notifySections", JSON.stringify(Object.assign({}, SUMMARY_SECTIONS_DEFAULT, n.sections || {}))]
+      ["notifySections", JSON.stringify(Object.assign({}, SUMMARY_SECTIONS_DEFAULT, n.sections || {}))],
+      ["usualPerYear", !!config.usualPerYear]   // v1.1.201: the usual month starts over each January
     ]);
     // v1.1.187: written over the one before — it was cleared first, and a cut in between left no configuration at all
     const width = Math.max(2, sheet.getLastColumn());
@@ -1079,6 +1099,7 @@ function setupSavedMessage(config, ss) {
     "🔄 Bank emails are read every morning around 6 AM."];
   if (config.notifyEnabled) lines.push("📬 Daily summary around " + config.notifyHour + ":00.");
   if (config.notifyMonthly) lines.push("🗓️ Monthly summary on the 1st around " + config.notifyHour + ":00.");
+  if (config.notifyYearly) lines.push("🎆 Yearly summary on January " + YEARLY_SEND_DAY + ", around " + config.notifyHour + ":00.");
   const cards = resolveCards(config.cards);
   lines.push("💳 Credit cards: " + (cards.length ? cards.map(c => c.bank + (c.name ? ' ' + c.name : '')).join(', ') : 'none set'));
   lines.push("", "Next: 📊 Tracker › 📘 Start here — a checklist of what's left, checked against your sheet.");   // v1.1.47
@@ -1631,6 +1652,8 @@ Monthly Income: ${config.monthlyIncome} ${config.incomeCurrency}
 
 📬 Daily summary: ${config.notifyEnabled ? 'on — around ' + config.notifyHour + ':00 to ' + (config.notifyEmail || config.email) : 'off'}
 🗓️ Monthly summary: ${config.notifyMonthly ? 'on — the 1st, around ' + config.notifyHour + ':00' : 'off'}
+🎆 Yearly summary: ${config.notifyYearly ? 'on — January ' + YEARLY_SEND_DAY + ', around ' + config.notifyHour + ':00' : 'off'}
+📈 Usual month: ${config.usualPerYear ? 'starts over each January' : 'January to March also count the last months of the year before'}
 
 🏦 Banks Tracked:
 ${BANK_ORDER.map(b => '  ' + b + ': ' + (config.banksToTrack[b] ? '✅' : '❌')).join('\n')}
@@ -1684,7 +1707,7 @@ function resetSystem() {
       // Not DISPLAY_SIZE (your screen) nor SAVINGS_BALANCES (on their way to the Investment Ledger, which stays)
       const props = PropertiesService.getScriptProperties();
       [LAST_RUN_PROPERTY, SUMMARY_RUN_PROPERTY, STATEMENT_LOG_PROPERTY, CARD_DUE_PROPERTY, PUBLISHED_SEEN_PROPERTY, DASH_EDITS_PROPERTY,
-        LIVE_PRICES_PROPERTY, LIVE_PRICES_BUSY_PROPERTY].forEach(p => props.deleteProperty(p));
+        LIVE_PRICES_PROPERTY, LIVE_PRICES_BUSY_PROPERTY, SNAPSHOT_RATES_PROPERTY].forEach(p => props.deleteProperty(p));
       forgetSheets(gone);
       safeAlert("✅ System reset (" + gone.length + " sheet(s) deleted). Run Setup Wizard to start again.");
     } catch (error) {
@@ -1747,6 +1770,10 @@ function getConfig() {
         config.notifyEnabled = asBool(value);
       } else if (key === 'notifyMonthly') {
         config.notifyMonthly = asBool(value);
+      } else if (key === 'notifyYearly') {   // v1.1.202
+        config.notifyYearly = asBool(value);
+      } else if (key === 'usualPerYear') {   // v1.1.201
+        config.usualPerYear = asBool(value);
       } else if (key === 'notifyHour') {
         config.notifyHour = parseInt(value, 10);
       } else if (key === 'notifySections') {
@@ -1773,6 +1800,8 @@ function getConfig() {
     if (config.deductionMode !== 'auto') config.deductionMode = 'manual';
     config.notifyEnabled = !!config.notifyEnabled;
     config.notifyMonthly = !!config.notifyMonthly;
+    config.notifyYearly = !!config.notifyYearly;
+    config.usualPerYear = !!config.usualPerYear;   // v1.1.201: a setup from before it has none
     if (!(config.notifyHour >= 0 && config.notifyHour <= 23)) config.notifyHour = 8;
     config.notifySections = Object.assign({}, SUMMARY_SECTIONS_DEFAULT, config.notifySections || {});
     config.notifyEmail = String(config.notifyEmail || '').trim();
@@ -1834,10 +1863,15 @@ function createTrigger() {
     ScriptApp.newTrigger("sendMonthlySummary").timeBased().onMonthDay(1).atHour(config.notifyHour).create();
     Logger.log("✅ Monthly summary trigger created for the 1st at " + config.notifyHour + ":00");
   }
+  // v1.1.202: every month, the 17th; only January's sends (sendYearlySummary): Apps Script has no yearly trigger
+  if (config && config.notifyYearly) {
+    ScriptApp.newTrigger("sendYearlySummary").timeBased().onMonthDay(YEARLY_SEND_DAY).atHour(config.notifyHour).create();
+    Logger.log("✅ Yearly summary trigger created for January " + YEARLY_SEND_DAY + " at " + config.notifyHour + ":00");
+  }
   ensureLivePricesTrigger();   // v1.1.196
 }
 
-const SYSTEM_TRIGGER_HANDLERS = ["runGmailMonitor", "sendDailySummary", "sendMonthlySummary", "updateLivePrices"];
+const SYSTEM_TRIGGER_HANDLERS = ["runGmailMonitor", "sendDailySummary", "sendMonthlySummary", "sendYearlySummary", "updateLivePrices"];
 
 /** v1.1.19 (M12) / v1.1.24: removes only this system's triggers (monitor, summaries and, v1.1.196, live prices). */
 function deleteSystemTriggers() {
@@ -3581,7 +3615,7 @@ function extractBANESCOTransferTransactions(text) {
   let m;
   while ((m = re.exec(text)) !== null) {
     const after = text.substring(m.index, m.index + 800);
-    // v1.1.23: the bank's own unique id ("No. Referencia: E000073.A1195451") — the same
+    // v1.1.23: the bank's own unique id ("No. Referencia: E000001.A1234567") — the same
     // transfer notice arrived twice in one thread, with identical content.
     const refM = after.match(/No\.?\s*Referencia:\s*([A-Za-z0-9.\-]{4,40})/i);
     let name = flatText(m[3]);
@@ -6577,7 +6611,7 @@ function isManualCategory(row, computedCategory) {
 }
 
 /**
- * v1.1.200: a name without the codes some stores add, others at each charge ("MUSICAPP*P47A284D4A", "TELEFONO PAGO 8095550123"): five digits in a
+ * v1.1.200: a name without the codes some stores add, others at each charge ("MUSICAPP*P11A222B3C", "TELEFONO PAGO 8095550123"): five digits in a
  * row, or eight letters and digits or more with a letter between two digits. "FD05" is a branch, "2026" a year; the first word is the name. Pure.
  */
 function withoutStoreCodes(name) {
@@ -7619,7 +7653,8 @@ function dashboardLines(categories) {
  */
 const YEAR_SHEET = 'Year';
 const USUAL_FIXED_MARGIN = 0.02;   // v1.1.181: how far from their average three months of a fixed cost are still "the same" (dollars move with the rate)
-function buildYearSheet(ss, lines, netRef) {
+const NO_USUAL_YET = 'no other month this year yet';   // v1.1.201
+function buildYearSheet(ss, lines, netRef, perYear) {   // perYear: v1.1.201, the usual month starts over each January (Setup Wizard)
   const T = DASH_THEME, border = SpreadsheetApp.BorderStyle;
   let sheet = ss.getSheetByName(YEAR_SHEET);
   if (!sheet) sheet = ss.insertSheet(YEAR_SHEET);
@@ -7665,7 +7700,8 @@ function buildYearSheet(ss, lines, netRef) {
   sheet.getRange(Y.head, 3, 1, 12).setFormulas([MONTHS12.map(m => `=DATE($D$3,${m + 1},1)`)]).setNumberFormat('mmm');
   sheet.getRange(Y.head, 15, 1, 3).setValues([['Total', 'Usual month', 'Type']]);
   sheet.getRange(Y.head, 16).setNote('The average of the other months: all those of the year that have ended, with spending, without the month chosen in the Dashboard. ' +
-    'With fewer than three, the last months of the year before complete them. ' +
+    (perYear ? 'It starts over each January, as you chose in the Setup Wizard: none in January, and one or two months until April. '
+      : 'With fewer than three, the last months of the year before complete them. ') +
     'A fixed category with about the same amount (within 2%) in the three months before the one chosen: that amount. The bars of the Dashboard and the summary emails compare with this number.');
   sheet.getRange(Y.head, 2, 1, 16).setFontWeight('bold').setFontSize(8).setFontColor(T.muted).setBackground(T.soft)
     .setBorder(null, null, true, null, null, null, T.line, border.SOLID);
@@ -7717,7 +7753,8 @@ function buildYearSheet(ss, lines, netRef) {
     });
   }));
   const totals = `$C$${Y.total}:$N$${Y.total}`;
-  const withSpending = n => ['T', 'S', 'R'].map((L, k) => `IF(AND(${n}<=${2 - k},$${L}$${Y.total}>0),1,0)`).join('+');
+  // v1.1.201: starting over each year, those months add nothing here; R:T stay for the bills still to come (W) and "vs. previous month"
+  const withSpending = n => perYear ? '0' : ['T', 'S', 'R'].map((L, k) => `IF(AND(${n}<=${2 - k},$${L}$${Y.total}>0),1,0)`).join('+');
   // v1.1.191: only months that have ended count. With a past month on show, the one running was one more, a few days old: on December 2
   // November's usual month was a twelfth lower. J, the first day of the month running; K, whether the month on show has ended
   const heads = `$C$${Y.head}:$N$${Y.head}`;
@@ -7726,7 +7763,7 @@ function buildYearSheet(ss, lines, netRef) {
     `=COUNTIFS(${totals},">0",${heads},"<"&$J$3)-$K$3*IF(INDEX(${totals},1,$C$3)>0,1,0)`, `=$E$3+${withSpending('$E$3')}`,
     `=COUNTIF(${totals},">0")-IF($D$3=YEAR(TODAY()),IF(INDEX(${totals},1,MONTH(TODAY()))>0,1,0),0)`, `=$G$3+${withSpending('$G$3')}`]]);
   sheet.getRange(Y.first, 21, rowsN, 2).setFormulas(Array.from({ length: rowsN }, (_, i) => ['$E$3', '$G$3'].map(n =>
-    '=' + ['T', 'S', 'R'].map((L, k) => `IF(${n}<=${2 - k},$${L}${Y.first + i},0)`).join('+'))));
+    perYear ? '=0' : '=' + ['T', 'S', 'R'].map((L, k) => `IF(${n}<=${2 - k},$${L}${Y.first + i},0)`).join('+'))));
   // v1.1.176 (asked: where to see each category's average): P, the usual month — it was only in the Dashboard's hidden
   // column M, which now reads it from here: one number for the column, the bars and the cards. v1.1.177: a month below
   // zero (a refund) is subtracted, as both emails do; left out, the categories added up to more than their group
@@ -7744,15 +7781,18 @@ function buildYearSheet(ss, lines, netRef) {
     const average = `IFERROR((SUMIF(${heads},"<"&$J$3,${months})-$K$3*INDEX(${months},1,$C$3)+$U$${r})/$F$3,0)`;
     if (!x || !isFixedCategory(x.category)) return ['=' + average];
     const three = [1, 2, 3].map(k => prior(r, k)), list = three.join(','), mean = `(${three.join('+')})/3`;
-    return [`=IF(AND(MIN(${list})>0,MIN(${list})>=${1 - USUAL_FIXED_MARGIN}*${mean},MAX(${list})<=${1 + USUAL_FIXED_MARGIN}*${mean}),${mean},${average})`];
+    return [`=IF(AND(${perYear ? '$C$3>3,' : ''}MIN(${list})>0,MIN(${list})>=${1 - USUAL_FIXED_MARGIN}*${mean},MAX(${list})<=${1 + USUAL_FIXED_MARGIN}*${mean}),${mean},${average})`];
   }));
   // v1.1.175: W, each fixed category's usual cost not paid yet this month, over the three months before — exactly the daily
   // email's (computeDailySummary, pendingFixed). As one sum, a fixed cost above its usual hid another one still to pay
   const back = (r, k) => `IF(MONTH(TODAY())>${k},INDEX($C$${r}:$N$${r},1,MAX(1,MONTH(TODAY())-${k})),INDEX($R$${r}:$T$${r},1,MIN(3,MAX(1,3+MONTH(TODAY())-${k}))))`;
   sheet.getRange(3, 9).setFormula('=' + [1, 2, 3].map(k => `IF(${back(Y.total, k)}=0,0,1)`).join('+'));
-  sheet.getRange(Y.first, 23, n, 1).setFormulas(lines.map((x, i) => [x.category && isFixedCategory(x.category)
+  // v1.1.202: and for each variable one, what was bought this month (no transfers): the pace multiplies only that, as the email (isDayToDay)
+  const bought = row => '=' + fxSum(`Transactions!$F:$F,$B${row},${spend},Transactions!$L:$L,"<>Transfer",Transactions!$L:$L,"<>Incoming",` +
+    'Transactions!$A:$A,">="&$J$3,Transactions!$A:$A,"<"&EDATE($J$3,1)');
+  sheet.getRange(Y.first, 23, n, 1).setFormulas(lines.map((x, i) => [x.category && !isFixedCategory(x.category) ? bought(Y.first + i) : x.category
     ? `=MAX(0,IFERROR((${[1, 2, 3].map(k => back(Y.first + i, k)).join('+')})/$I$3,0)-INDEX($C$${Y.first + i}:$N$${Y.first + i},1,MONTH(TODAY())))` : '=0']));
-  sheet.getRange(Y.fixed, 23).setFormula(`=SUM(W${Y.first}:W${Y.lastCat})`);
+  sheet.getRange(Y.fixed, 23, 2, 1).setFormulas(['Fixed', 'Variable'].map(kind => [`=SUMPRODUCT((${flags}="${kind}")*(W${Y.first}:W${Y.lastCat}))`]));
   sheet.hideColumns(beforeCol, 6);
   // the look
   sheet.getRange(Y.first, 3, Y.variable - Y.first + 1, 14).setNumberFormat(moneyFmt).setFontSize(9);
@@ -7956,7 +7996,7 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
 
   timeLap('reset and title band');
   // ---- the Year tab: every number below reads from it (built now: its formulas read the names just set)
-  const Y = buildYearSheet(ss, lines, `Dashboard!${NET_DOP}`);
+  const Y = buildYearSheet(ss, lines, `Dashboard!${NET_DOP}`, !!(config && config.usualPerYear));
   const yr = r => `Year!$C$${r}:$N$${r}`;
   const ofMonth = r => `INDEX(${yr(r)},1,${MONTH_NUM})`;
   // v1.1.146: the current calendar month's pace and the usual months without it (hidden row 3: L pace, M the month
@@ -7969,13 +8009,14 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
   const curOf = r => `INDEX(${yr(r)},1,MONTH(TODAY()))`;
   sheet.getRange('N3').setFormula(`=Year!$W$${Y.fixed}`);   // v1.1.175: the fixed costs still to pay, as the email's pace
   sheet.getRange('L3').setFormula(`=IF(${curYear},${curOf(Y.fixed)}+$N$3+${curOf(Y.transfers)}+` +
-    `${curOf(Y.variable)}/DAY(TODAY())*DAY(EOMONTH(TODAY(),0)),"")`);
+    `${curOf(Y.variable)}+Year!$W$${Y.variable}*(DAY(EOMONTH(TODAY(),0))/DAY(TODAY())-1),"")`);   // v1.1.202: only what was bought is extrapolated
   const PACE = '$L$3';
   // v1.1.147 (reported: "Restaurants ▲80%" where the email said about +40%): a usual month is the average of the year's
   // OTHER months with spending — the month on show (half of it, while it runs) lowered it
   // v1.1.163: over every other month with any spending, as the emails do — over the category's own months, a yearly trip was
   // "usual" every month, and the categories' usual months added up to more than the average month
   const usualOf = r => `Year!$P$${r}`;   // v1.1.176: computed and shown in the Year tab
+  const variableUsual = `="Variable in a usual month: "&IF(Year!$F$3=0,"${NO_USUAL_YET}","RD$"&TEXT(${usualOf(Y.variable)},"#,##0"))`;   // v1.1.201: not RD$0
 
   timeLap('Year tab');
   // ---- 7-10 KPI cards: B · C · D:F · H · I:K
@@ -8008,7 +8049,7 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
       value: `=SPARKLINE({${fixedCell},${varCell}},{"charttype","bar";"max",MAX(${fixedCell}+${varCell},1);"color1","${T.navy}";"color2","${T.accent}"})`,
       note: `="Fixed RD$"&TEXT(${fixedCell},"#,##0")&" · "&TEXT(IFERROR(${fixedCell}/(${fixedCell}+${varCell}),0),"0%")&"   ·   Variable RD$"&` +
         `TEXT(${varCell},"#,##0")&" · "&TEXT(IFERROR(${varCell}/(${fixedCell}+${varCell}),0),"0%")`,
-      note2: `="Variable in a usual month: RD$"&TEXT(${usualOf(Y.variable)},"#,##0")` });
+      note2: variableUsual });
     kpis.push({ c1: 22, c2: 24, label: 'INCOME & DEDUCTIONS', fmt: '@',
       value: `="gross "&${DASH_INCOME_PREFIX}&TEXT(CFG_MONTHLY_INCOME,"#,##0")&"  →  net RD$"&TEXT(${NET_DOP},"#,##0")`,   // v1.1.146: currencies
       note: `="ARS "&TEXT(D${R.income + 1},"#,##0")&" · AFP "&TEXT(D${R.income + 2},"#,##0")&" · "&IF(CFG_INCOME_CURRENCY="DOP","ISR","tax")&" "&` +
@@ -8170,7 +8211,7 @@ function buildOrRefreshDashboard(opts) {   // v1.1.179: { currentYear } from the
     .setFontWeight('bold').setFontColor(T.navy);
   sheet.getRange(R.fvText, 10, 1, 2).merge().setFormula(`="Variable RD$"&TEXT(${varCell},"#,##0")&"  ·  "&TEXT(IFERROR(${varCell}/(${fixedCell}+${varCell}),0),"0%")`)
     .setFontWeight('bold').setFontColor(T.accent).setHorizontalAlignment('right');
-  sheet.getRange(R.fvUsual, 8, 1, 4).merge().setFormula(`="Variable in a usual month: RD$"&TEXT(${usualOf(Y.variable)},"#,##0")`)
+  sheet.getRange(R.fvUsual, 8, 1, 4).merge().setFormula(variableUsual)
     .setFontSize(8).setFontColor(T.muted);
   sheet.getRange(R.fvBar, 8, 3, 4).setBackground(T.panel);
   }
@@ -9041,6 +9082,10 @@ const SUMMARY_MIN_HISTORY_DAYS = 7;
 // v1.1.70: the fixed categories of DEFAULT_CATEGORIES (02_categorizer.gs) — one list with the Dashboard's, which had
 // drifted from this one (Electricity was a bill here but variable there)
 function isBillCategory(cat) { return isFixedCategory(cat) || cat === OPEN_TRANSFERS_LABEL; }   // v1.1.175: those count once too
+// v1.1.202 (reported: money sent to someone made the day "one of your highest"): day-to-day spending is what you buy. A transfer, sent or
+// received, counts in the totals and in its category, but once: not in the typical day, the calendar, nor times the days left of the month.
+// The Dashboard's pace follows the same rule (Year!W, buildYearSheet): change both
+function isDayToDay(type, cat) { return (type || 'Transaction') === 'Transaction' && !isBillCategory(cat); }
 const SUMMARY_ABOVE_USUAL = 1.05;   // v1.1.26: only flag a category once it's 5%+ over its usual month
 // v1.1.148 (reported: one RD$250 parking, "above your usual month (RD$83)"): and by at least this many RD$
 const SUMMARY_ABOVE_USUAL_MIN = 500;
@@ -9133,22 +9178,23 @@ function computeNetIncomeDop(config, rates) {
  * v1.1.191 (the Dashboard and the emails had two usual months): each category's, as the Year tab's *Usual month* computes it: the average
  * of the year's other months that have ended — with fewer than three, the last ones of the year before complete them —, over those with any
  * spending; a fixed category with about the same amount in the three months before `monthKey` has that amount.
+ * v1.1.201: `perYear` (usualPerYear, a tick of the Setup Wizard) — it starts over each January: nothing of the year before, so none in January.
  * `byMonth`: { "yyyy-mm": { category: DOP } }; `runningKey`: the month of today → { byCategory, total, months (the ones averaged) }. Pure.
  */
-function usualMonth(byMonth, monthKey, runningKey) {
+function usualMonth(byMonth, monthKey, runningKey, perYear) {
   const year = Number(monthKey.slice(0, 4)), month = Number(monthKey.slice(5, 7));
   const keyOf = (y, m) => y + '-' + String(m).padStart(2, '0');
   const of = (key, cat) => (byMonth[key] || {})[cat] || 0;
   const spent = key => Object.keys(byMonth[key] || {}).reduce((sum, c) => sum + byMonth[key][c], 0) > 0;
   const own = Object.keys(byMonth).filter(k => Number(k.slice(0, 4)) === year && k !== monthKey && k < runningKey);
   const others = own.filter(spent).length;
-  const keys = own.concat([12, 11, 10].filter((_, i) => others <= 2 - i).map(m => keyOf(year - 1, m))), months = keys.filter(spent).sort();
+  const keys = own.concat([12, 11, 10].filter((_, i) => !perYear && others <= 2 - i).map(m => keyOf(year - 1, m))), months = keys.filter(spent).sort();
   const three = [1, 2, 3].map(k => (month > k ? keyOf(year, month - k) : keyOf(year - 1, month - k + 12)));
   const out = { byCategory: {}, total: 0, months: months }, cats = {};
   keys.concat(three).forEach(k => Object.keys(byMonth[k] || {}).forEach(c => { cats[c] = true; }));
   Object.keys(cats).forEach(c => {
     const last = three.map(k => of(k, c)), mean = last.reduce((sum, v) => sum + v, 0) / 3;
-    const same = isFixedCategory(c) && last.every(v => v > 0 && v >= (1 - USUAL_FIXED_MARGIN) * mean && v <= (1 + USUAL_FIXED_MARGIN) * mean);
+    const same = isFixedCategory(c) && (!perYear || month > 3) && last.every(v => v > 0 && v >= (1 - USUAL_FIXED_MARGIN) * mean && v <= (1 + USUAL_FIXED_MARGIN) * mean);
     out.byCategory[c] = same ? mean : months.length ? keys.reduce((sum, k) => sum + of(k, c), 0) / months.length : 0;
     out.total += out.byCategory[c];
   });
@@ -9172,8 +9218,8 @@ function computeDailySummary(values, opts) {
   const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
 
   const s = {
-    day: day, dayKey: dayKey, spent: 0, spentDayToDay: 0, purchases: 0, received: 0, receivedCategories: [], items: [], openTransfers: [], openTransfersTotal: 0,
-    mtd: 0, mtdFixed: 0, mtdByCategory: {}, prevByCategory: {}, prevMonthsWithData: 0,
+    day: day, dayKey: dayKey, spent: 0, spentDayToDay: 0, purchases: 0, transfers: 0, received: 0, receivedCategories: [], items: [], openTransfers: [], openTransfersTotal: 0,
+    mtd: 0, mtdFixed: 0, mtdDayToDay: 0, spentTransfers: 0, mtdByCategory: {}, prevByCategory: {}, prevMonthsWithData: 0,
     mtdOpenCount: 0, mtdOpenTotal: 0, firstKey: null, prevMtd: 0, prevMonthAny: false,
     dayOfMonth: day.getDate(), daysInMonth: new Date(day.getFullYear(), day.getMonth() + 1, 0).getDate(),
     netIncomeDop: Number(opts.netIncomeDop) || 0
@@ -9220,21 +9266,23 @@ function computeDailySummary(values, opts) {
       if (spend) s.items.push(item);
       if (out) {
         s.spent += amt;
-        if (!part.purchase || !bought[part.purchase]) s.purchases++;
+        if (!part.purchase || !bought[part.purchase]) { if (type === 'Transfer') s.transfers++; else s.purchases++; }   // v1.1.202: apart
         if (part.purchase) bought[part.purchase] = true;
-        if (!isBillCategory(cat)) s.spentDayToDay += amt;
+        if (isDayToDay(type, cat)) s.spentDayToDay += amt;
+        else if (type === 'Transfer' && !isFixedCategory(cat)) s.spentTransfers += amt;   // v1.1.202
       } else if (spend && amt < 0) {
         s.received += -amt;
         if (s.receivedCategories.indexOf(cat) === -1) s.receivedCategories.push(cat);
       }
       if (open) { s.openTransfers.push(item); s.openTransfersTotal += amt; }
     }
-    if (out && !isBillCategory(cat) && key >= windowStartKey && key < dayKey) dayToDayTotals[key] = (dayToDayTotals[key] || 0) + amt;
+    if (out && isDayToDay(type, cat) && key >= windowStartKey && key < dayKey) dayToDayTotals[key] = (dayToDayTotals[key] || 0) + amt;
     if (out && key >= weekStartKey && key <= dayKey) dayTotals[key] = (dayTotals[key] || 0) + amt;
     if (month === monthKey && key <= dayKey) {
       if (spend) {
         s.mtd += amt; s.mtdByCategory[cat] = (s.mtdByCategory[cat] || 0) + amt;
         if (isBillCategory(cat)) s.mtdFixed += amt;
+        if (isDayToDay(type, cat)) s.mtdDayToDay += amt;
       }
       if (open) { s.mtdOpenCount++; s.mtdOpenTotal += amt; }
     }
@@ -9264,23 +9312,22 @@ function computeDailySummary(values, opts) {
   s.highDay = comparable && s.highDayThreshold > 0 && s.spentDayToDay > s.highDayThreshold;
   s.vsTypical = comparable && s.spentDayToDay > 0 ? s.spentDayToDay / s.typicalDay - 1 : null;
   // Purchases of several typical days at once (fuel, an appliance): named apart, the rest compared on its own
-  s.sporadic = comparable ? joinSplitParts(s.items.filter(it => !isBillCategory(it.category))).filter(it => it.amount >= s.typicalDay * SUMMARY_SPORADIC_MULTIPLE)
+  s.sporadic = comparable ? joinSplitParts(s.items.filter(it => isDayToDay(it.type, it.category))).filter(it => it.amount >= s.typicalDay * SUMMARY_SPORADIC_MULTIPLE)
     .sort((a, b) => b.amount - a.amount).map(it => ({ merchant: it.merchant, amount: it.amount })) : [];
   s.restDayToDay = s.spentDayToDay - s.sporadic.reduce((sum, it) => sum + it.amount, 0);
   s.vsTypicalRest = comparable ? s.restDayToDay / s.typicalDay - 1 : null;
   s.prevMonthsWithData = Object.keys(monthsSeen).length;
-  s.usualByCategory = usualMonth(byMonth, monthKey, normalizeDateForCompare(today).slice(0, 7)).byCategory;   // v1.1.191: the Dashboard's
+  s.usualByCategory = usualMonth(byMonth, monthKey, normalizeDateForCompare(today).slice(0, 7), opts.usualPerYear).byCategory;   // v1.1.191: the Dashboard's
   // v1.1.65: bills and fixed costs are paid once a month, mostly at its start: they count once, not times the days
   // left (a rent paid on day 1 made day 5 project the month at 6.2 rents). Bills of a usual month not paid yet are
   // added, so the pace is not low before rent day. Only day-to-day spending is extrapolated. What a bill still to come costs is
   // what it cost lately: the average of the three months before, here and in the Dashboard (Year!W), not the usual month.
-  s.mtdDayToDay = s.mtd - s.mtdFixed;
   // v1.1.189: the email of the 1st is about the month's last day: it is over, and no bill is still to come
   s.monthOver = s.dayOfMonth === s.daysInMonth;
   s.monthName = SUMMARY_MONTHS_FULL[day.getMonth()];
   s.pendingFixed = s.monthOver ? 0 : fixedCategoryNames()
     .reduce((sum, c) => sum + Math.max(0, (s.prevByCategory[c] || 0) / (s.prevMonthsWithData || 1) - (s.mtdByCategory[c] || 0)), 0);
-  s.projected = s.dayOfMonth ? s.mtdFixed + s.pendingFixed + s.mtdDayToDay / s.dayOfMonth * s.daysInMonth : 0;
+  s.projected = s.dayOfMonth ? s.mtd - s.mtdDayToDay + s.pendingFixed + s.mtdDayToDay / s.dayOfMonth * s.daysInMonth : 0;   // v1.1.202: transfers once too
   s.mtdPct = s.netIncomeDop > 0 ? s.mtd / s.netIncomeDop : null;
   s.projectedPct = s.netIncomeDop > 0 ? s.projected / s.netIncomeDop : null;
   s.items.sort((a, b) => b.amount - a.amount);
@@ -9394,7 +9441,7 @@ function summaryRecommendations(s) {
     out.push({ icon: '🟢', text: 'No spending logged yesterday.' });
   } else if (s.highDay) {
     // v1.1.64: from the day's rank among the last 60 days, not from a percentage over the average
-    const top = joinSplitParts(s.items.filter(it => !isBillCategory(it.category))).sort((a, b) => b.amount - a.amount)[0];
+    const top = joinSplitParts(s.items.filter(it => isDayToDay(it.type, it.category))).sort((a, b) => b.amount - a.amount)[0];
     out.push({ icon: '🟠', text: 'Day-to-day spending (' + summaryMoney(s.spentDayToDay) + ') was one of your highest days in the last ' +
       s.historyDays + ' days (the top ' + summaryPct(1 - SUMMARY_HIGH_DAY_PERCENTILE) + ' start above ' + summaryMoney(s.highDayThreshold) +
       '). A typical day is ' + summaryMoney(s.typicalDay) + '.' + (s.sporadic.length ? ' It includes ' + summarySporadicText(s.sporadic) + '.'
@@ -9446,7 +9493,11 @@ function summarySporadicText(list) {
 function summaryTypicalView(s) {
   const typical = summaryMoney(s.typicalDay);
   if (s.spent <= 0) return { chip: { text: 'No spending logged', tone: 'good' }, line: '', subject: '' };
-  if (s.spentDayToDay <= 0) return { chip: { text: 'Only bills and fixed costs', tone: 'info' }, line: '', subject: '' };
+  // v1.1.202: what is not compared, by its name: bills, transfers or both
+  const sent = s.spentTransfers || 0, fixed = s.spent - s.spentDayToDay - sent, some = n => n >= 0.005;
+  if (s.spentDayToDay <= 0) {
+    return { chip: { text: !some(sent) ? 'Only bills and fixed costs' : some(fixed) ? 'Only bills and transfers' : 'Only transfers', tone: 'info' }, line: '', subject: '' };
+  }
   if (s.typicalDay === null) {
     return { chip: { text: 'Typical day available after ' + SUMMARY_MIN_HISTORY_DAYS + ' days of history', tone: 'note' }, line: '', subject: '' };
   }
@@ -9459,20 +9510,19 @@ function summaryTypicalView(s) {
     : { text: 'Close to a typical day', tone: 'info' };
   // v1.1.80: the subject shows the day's total, rent included, but only day-to-day spending is compared — "RD$38,000
   // spent (−50% vs. typical day)" read as if the whole day was below a typical one. With fixed costs that day, say so.
-  const fixed = s.spent - s.spentDayToDay;
-  const hasFixed = fixed >= 0.005;
-  const fixedNote = hasFixed ? ' · bills and fixed costs (' + summaryMoney(fixed) + ') not compared' : '';
+  const apart = [some(fixed) ? 'bills and fixed costs (' + summaryMoney(fixed) + ')' : '', some(sent) ? 'transfers (' + summaryMoney(sent) + ')' : ''].filter(Boolean);
+  const apartNote = apart.length ? ' · ' + apart.join(' and ') + ' not compared' : '';
   if (s.sporadic.length) {
     const first = s.sporadic[0];
     return { chip: chip,
       line: 'Includes ' + summarySporadicText(s.sporadic) + ' · ' + (s.restDayToDay > 0
         ? 'the rest of the day (' + summaryMoney(s.restDayToDay) + ') ' + summarySignedPct(s.vsTypicalRest) + ' vs. a typical day (' + typical + ')'
-        : 'nothing else day-to-day (a typical day is ' + typical + ')') + fixedNote,
+        : 'nothing else day-to-day (a typical day is ' + typical + ')') + apartNote,
       subject: ' (incl. ' + first.merchant + ' ' + summaryMoney(first.amount) + (s.sporadic.length > 1 ? ' and ' + (s.sporadic.length - 1) + ' more' : '') + ')' };
   }
-  if (hasFixed) {
+  if (apart.length) {
     return { chip: chip,
-      line: 'Day-to-day ' + summaryMoney(s.spentDayToDay) + ' ' + summarySignedPct(s.vsTypical) + ' vs. a typical day (' + typical + ')' + fixedNote,
+      line: 'Day-to-day ' + summaryMoney(s.spentDayToDay) + ' ' + summarySignedPct(s.vsTypical) + ' vs. a typical day (' + typical + ')' + apartNote,
       subject: ' (day-to-day ' + summaryMoney(s.spentDayToDay) + ', ' + summarySignedPct(s.vsTypical) + ' vs. typical day)' };
   }
   // v1.1.145 (requested): the comparison and its verdict in one chip (they were a chip, a line and a tile)
@@ -9675,6 +9725,11 @@ function summaryUsd(n) {
   return (v < 0 ? '−' : '') + 'US$' + Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 function summarySignedUsd(n) { return (n > 0 ? '+' : '') + summaryUsd(n); }
+/** v1.1.202: in a tile, no cents from US$10 up: with them, the three of Investments were wider than a phone. The text version has them. */
+function summaryUsdTile(n, signed) {
+  const v = Number(n) || 0, whole = Math.round(Math.abs(v) * 100) >= 1000;
+  return (v < 0 ? '−' : signed && v > 0 ? '+' : '') + (whole ? 'US$' + Math.round(Math.abs(v)).toLocaleString('en-US') : summaryUsd(Math.abs(v)));
+}
 /** Investment moves are mostly under 1% a day: two decimals (spending percentages stay whole numbers). */
 function summarySignedPctFine(x) { const v = Number(x) || 0; return (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(2) + '%'; }
 
@@ -9734,6 +9789,8 @@ function buildDailySummaryEmail(s, opts) {
   const view = summaryTypicalView(s);   // v1.1.64
   const subject = summaryShortDate(d) + ' ' + d.getFullYear() + ': ' + summaryMoney(s.spent) + ' spent' + view.subject;
   const rows = [], T = [];
+  // v1.1.202: a transfer is not a purchase ("5 purchases" were 2 and 3 transfers)
+  const count = [s.purchases || !s.transfers ? summaryCount(s.purchases, 'purchase') : '', s.transfers ? summaryCount(s.transfers, 'transfer') : ''].filter(x => x).join(' · ');
 
   // ---- hero
   if (sec.totals) {
@@ -9743,10 +9800,10 @@ function buildDailySummaryEmail(s, opts) {
       ';margin-top:8px">' + summaryEscape(view.line) + '</div>' : '') + (receivedText ? '<div style="font-size:13px;color:' +
       EK.muted + ';margin-top:6px">' + summaryEscape(receivedText) + ' (counted in the month, not as spending of the day)</div>' : '');
     rows.push('<tr><td style="padding:24px 28px 0">' +
-      '<div style="font-size:13px;color:' + EK.muted + '">Spent yesterday · ' + summaryCount(s.purchases, 'purchase') + '</div>' +
+      '<div style="font-size:13px;color:' + EK.muted + '">Spent yesterday · ' + count + '</div>' +
       '<div style="font-size:40px;font-weight:800;color:' + EK.navy + ';line-height:1.15;margin:4px 0 10px">' +
       summaryMoney(s.spent) + '</div>' + chip + '</td></tr>');
-    T.push('Yesterday (' + summaryLongDate(d) + '): ' + summaryMoney(s.spent) + ' · ' + summaryCount(s.purchases, 'purchase') +
+    T.push('Yesterday (' + summaryLongDate(d) + '): ' + summaryMoney(s.spent) + ' · ' + count +
       (s.typicalDay !== null && view.chip.text.indexOf('typical day (') === -1 ? ' · typical day ' + summaryMoney(s.typicalDay) : '') + ' · ' + view.chip.text);
     if (view.line) T.push(view.line);
     if (receivedText) T.push('Received toward your spending yesterday: ' + summaryMoney(s.received) + ' (' + s.receivedCategories.join(', ') + ')');
@@ -9822,7 +9879,7 @@ function buildDailySummaryEmail(s, opts) {
       if (s.items.length > shown.length) {
         inner += '<div style="font-size:12px;color:' + EK.muted + ';padding-top:6px">+ ' + (s.items.length - shown.length) + ' more in Transactions</div>';
       }
-      rows.push(ekSection('Yesterday\'s purchases', inner));
+      rows.push(ekSection('Yesterday\'s ' + (!s.transfers ? 'purchases' : s.purchases ? 'purchases and transfers' : 'transfers'), inner));
       shown.forEach(it => T.push('  • ' + it.merchant + ' — ' + it.bank + ' — ' + summaryMoney(it.amount)));
     }
   }
@@ -9903,15 +9960,21 @@ function buildDailySummaryEmail(s, opts) {
     // against the end of the 21st — named "20 → 21 Oct", not "Since Wed 21 Oct" (read as "from the 21st to today")
     const since = iv.prevDay ? summaryDayChangeLabel(iv.prevDay) : null;
     let inner = ekKpis([
-      { label: 'Portfolio', value: summaryUsd(iv.total), sub: iv.totalDop ? summaryMoney(iv.totalDop) : '' },
-      { label: since || 'Change', value: iv.change === null ? '—' : summarySignedUsd(iv.change),
+      { label: 'Portfolio', value: summaryUsdTile(iv.total), sub: iv.totalDop ? summaryMoney(iv.totalDop) : '' },
+      { label: since || 'Change', value: iv.change === null ? '—' : summaryUsdTile(iv.change, true),
         sub: iv.change === null ? (iv.missingDay ? 'no update on ' + summaryShortDate(keyToDate(iv.missingDay)) : 'first day recorded') :
           summarySignedPctFine(iv.changePct || 0) + (iv.deposits ? ' · deposits left out' : '') +
           (iv.added && iv.added.length ? ' · new account(s) not counted' : ''),
         tone: iv.change > 0 ? 'good' : iv.change < 0 ? 'bad' : null },
       { label: 'Since tracking began', value: iv.returns && iv.returns.periodReturn !== null ? summarySignedPctFine(iv.returns.periodReturn) : '—',
-        sub: iv.returns ? summarySignedUsd(iv.returns.gain) : '' }
+        sub: iv.returns ? summaryUsdTile(iv.returns.gain, true) : '' }
     ]);
+    // v1.1.202: a balance in pesos moves in dollars with the rate alone, and an update later in the day changes that part again
+    const by = iv.byRate && Math.abs(iv.byRate.amount) >= 1 ? iv.byRate : null, last = by ? by.accounts.length - 1 : 0;
+    const rateLine = by ? 'Of that change, ' + summarySignedUsd(by.amount) + ' is only the exchange rate: ' +
+      (last ? by.accounts.slice(0, last).join(', ') + ' and ' + by.accounts[last] + ' are' : by.accounts[0] + ' is') + ' in pesos (RD$' + by.from.toFixed(2) + ' → RD$' +
+      by.to.toFixed(2) + ' per US$). Everything else: ' + summarySignedUsd(iv.change - by.amount) + '.' : '';
+    if (rateLine) inner += '<div style="font-size:12px;color:' + EK.muted + ';margin-top:8px;line-height:1.5">' + summaryEscape(rateLine) + '</div>';
     if (iv.movers.length) {
       inner += '<div style="height:10px;font-size:0">&nbsp;</div>' + ekList(iv.movers.map(m => ({
         title: m.ticker, meta: m.account + (m.session ? ' · last session' : ' · ' + since),   // v1.1.56; a price move needs the day before (v1.1.74)
@@ -9944,6 +10007,7 @@ function buildDailySummaryEmail(s, opts) {
     }
     rows.push(ekSection('Investments', inner));
     T.push('', 'Investments: ' + summaryUsd(iv.total) + (iv.change !== null ? ' (' + summarySignedUsd(iv.change) + ', ' + since + ')' : ''));
+    if (rateLine) T.push('  ' + rateLine);
     splitLines.forEach(l => T.push('  ⚠️ ' + l));
   }
 
@@ -10123,6 +10187,7 @@ function deliverDailySummary(now) {
       sharedBanks: fetchSharedList().banks, publishedSeen: readPublishedSeen(),   // v1.1.106 (the list is fetched once)
       cardDues: readCardDues(),   // v1.1.104
       cashbackSince: run.lastSent,   // v1.1.149
+      usualPerYear: config.usualPerYear,   // v1.1.201
       ibkrToken: ibkrTokenWarning(now || new Date()),   // v1.1.89
       notSent: summaryNotSentNotice(previous, now || new Date())   // v1.1.90
     });
@@ -10269,18 +10334,18 @@ function computeMonthlySummary(values, opts) {
       m.monthTotals[mk] = (m.monthTotals[mk] || 0) + amt;
       const sums = byMonth[mk] || (byMonth[mk] = {}); sums[cat] = (sums[cat] || 0) + amt;
     }
-    if (spend && !isBillCategory(cat)) m.dayToDayTotals[mk] = (m.dayToDayTotals[mk] || 0) + amt;   // v1.1.141
+    if (spend && isDayToDay(type, cat)) m.dayToDayTotals[mk] = (m.dayToDayTotals[mk] || 0) + amt;   // v1.1.141
 
     if (mk === monthKey) {
       if (spend) {
         m.spent += amt;
         m.byCategory[cat] = (m.byCategory[cat] || 0) + amt;
         m.byDay[Number(key.slice(8, 10))] += amt;
-        if (!isBillCategory(cat)) {   // calendar colours: no rent/bill spikes
+        if (isDayToDay(type, cat)) {   // calendar colours: no rent/bill spikes; v1.1.202: nor transfers
           const d = Number(key.slice(8, 10));
           m.byDayToDay[d] += amt;
           const dm = m.dayMerchants[d] || (m.dayMerchants[d] = {});   // v1.1.141: what made a day high
-          storeEntry(dm, merchant, type === 'Transaction').total += amt;
+          storeEntry(dm, merchant, true).total += amt;
         }
         m.byBank[bank] = (m.byBank[bank] || 0) + amt;
         const g = storeEntry(m.merchants, merchant, type === 'Transaction');
@@ -10312,9 +10377,10 @@ function computeMonthlySummary(values, opts) {
 
   // comparisons
   m.prevTotal = m.monthTotals[prevKey] || 0;
-  const usual = usualMonth(byMonth, monthKey, monthKeyOf(ref));   // v1.1.191: the Dashboard's, not the three months before
+  const usual = usualMonth(byMonth, monthKey, monthKeyOf(ref), opts.usualPerYear);   // v1.1.191: the Dashboard's, not the three months before
   m.usualTotal = usual.total;
   m.usualMonths = usual.months.length;
+  m.usualPerYear = !!opts.usualPerYear;   // v1.1.201
   m.vsPrev = m.prevTotal > 0 ? m.spent / m.prevTotal - 1 : null;
   m.vsUsual = m.usualTotal > 0 ? m.spent / m.usualTotal - 1 : null;
   m.leftOver = m.netIncomeDop > 0 ? m.netIncomeDop - m.spent : null;
@@ -10483,7 +10549,7 @@ function buildMonthlySummaryEmail(m, opts) {
       sub: !m.hasCards ? 'set your cards in the wizard' : m.missed.total >= 50 ? '≈ ' + summaryMoneyShort(m.missed.total) + ' missed' : 'best card each time',
       tone: m.hasCards && m.cashbackEarned > 0 ? 'good' : null },   // v1.1.142: what was earned is good news; the missed part is the line under it
     { label: 'Usual month', value: m.usualTotal ? summaryMoneyShort(m.usualTotal) : '—',
-      sub: m.usualMonths ? 'avg. of ' + summaryCount(m.usualMonths, 'month') : 'no history yet' }
+      sub: m.usualMonths ? 'avg. of ' + summaryCount(m.usualMonths, 'month') : m.usualPerYear ? NO_USUAL_YET : 'no history yet' }
   ];
   let inner = ekKpis(tiles);
   if (m.incomeUsed !== null) {
@@ -10511,7 +10577,8 @@ function buildMonthlySummaryEmail(m, opts) {
   const dayLine = x => monthShort + ' ' + x.day + ': ' + summaryMoney(x.amount) +
     (x.merchant ? ' — ' + x.merchant + (x.merchantAmount < x.amount - 0.5 ? ' ' + summaryMoney(x.merchantAmount) : '') : '');
   const paceTone = m.usualPerDay && m.perDay > m.usualPerDay * 1.15 ? ekTone('warn').fg : EK.text;
-  rows.push(ekSection('Day by day · day-to-day spending', ekCalendar(m.month, m.byDayToDay) +
+  rows.push(ekSection('Day by day · day-to-day spending', '<div style="font-size:12px;color:' + EK.muted + ';margin:-4px 0 6px">What you bought: bills and transfers are not here.</div>' +
+    ekCalendar(m.month, m.byDayToDay) +
     (m.perDay > 0 ? '<div style="font-size:14px;color:' + paceTone + ';padding:10px 4px 0"><b>' + summaryEscape(pace) + '</b></div>' : '') +
     (m.topDays.length ? '<div style="font-size:13px;color:' + EK.muted + ';padding:4px 4px 0;line-height:1.5">Highest days:<br>' +
       m.topDays.map(x => summaryEscape(dayLine(x))).join('<br>') + '</div>' : '')));
@@ -10607,11 +10674,11 @@ function buildMonthlySummaryEmail(m, opts) {
   } else if (m.investments) {
     const iv = m.investments;
     let inner = ekKpis([
-      { label: 'Value at month end', value: summaryUsd(iv.endValue), sub: iv.partial ? 'tracking began this month'
-        : iv.added && iv.added.length ? 'added this month: ' + iv.added.join(', ') : 'from ' + summaryUsd(iv.startValue) },
-      { label: 'Gain in ' + SUMMARY_MONTHS[m.month.getMonth()], value: summarySignedUsd(iv.gain),
+      { label: 'Value at month end', value: summaryUsdTile(iv.endValue), sub: iv.partial ? 'tracking began this month'
+        : iv.added && iv.added.length ? 'added this month: ' + iv.added.join(', ') : 'from ' + summaryUsdTile(iv.startValue) },
+      { label: 'Gain in ' + SUMMARY_MONTHS[m.month.getMonth()], value: summaryUsdTile(iv.gain, true),
         sub: (iv.gainPct !== null ? summarySignedPctFine(iv.gainPct) + ' · ' : '') + 'deposits left out', tone: iv.gain > 0 ? 'good' : iv.gain < 0 ? 'bad' : null },
-      { label: 'Deposited', value: summaryUsd(iv.deposits), sub: 'dividends ' + summaryUsd(iv.dividends) + ' · fees ' + summaryUsd(iv.fees) }
+      { label: 'Deposited', value: summaryUsdTile(iv.deposits), sub: 'dividends ' + summaryUsd(iv.dividends) + ' · fees ' + summaryUsd(iv.fees) }
     ]);
     if (iv.allocation.length) {
       inner += '<div style="height:12px;font-size:0">&nbsp;</div>' + iv.allocation.map(a =>
@@ -10671,7 +10738,8 @@ function deliverMonthlySummary(now) {
     today: ref, rates: rates, netIncomeDop: computeNetIncomeDop(config, rates),
     cards: readDashboardCards(ss), lastRun: readLastRun(), now: ref, investments: investments,
     promotions: (() => { try { return allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); return []; } })(),   // v1.1.104
-    sharedBanks: fetchSharedList().banks   // v1.1.200 (the list is fetched once)
+    sharedBanks: fetchSharedList().banks,   // v1.1.200 (the list is fetched once)
+    usualPerYear: config.usualPerYear   // v1.1.201
   });
   const mail = buildMonthlySummaryEmail(summary, { sheetName: ss.getName(), links: summaryLinks(ss) });
   const to = config.notifyEmail || config.email;
@@ -12314,6 +12382,7 @@ function refreshHoldings(timeLap, opts) {
   const valueRows = holdingsValueRows(h, marketValues, { fetched: fetched, usdRate: usdRate, live: live, dayChange: dayChange,
     prevPrices: prevPrices });
   recordPortfolioHistory(valueRows, todayKey);
+  rememberSnapshotRate(todayKey, usdRate);   // v1.1.202
   timeLap('portfolio history');
   const current = {};
   valueRows.forEach(r => { current[r.account] = (current[r.account] || 0) + (Number(r.value) || 0); });
@@ -12548,6 +12617,25 @@ function keepFirstMarketData(valueRows, earlierRows) {
     }
     return Object.assign({}, r, { price: price, value: Number(r.qty) * price, dayChange: e[6] });
   });
+}
+
+/**
+ * v1.1.202: the RD$ per US$ each of the last snapshots valued the balances in pesos at. Portfolio History is in dollars, so without it the daily
+ * email could not tell the rate from the market: sent twice in a day, the same day of the market showed −US$84 and then −US$143.
+ */
+const SNAPSHOT_RATES_PROPERTY = 'SNAPSHOT_RATES';   // { yyyy-mm-dd: rate }
+const SNAPSHOT_RATES_DAYS = 7;
+function readSnapshotRates() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(SNAPSHOT_RATES_PROPERTY) || '{}') || {}; } catch (error) { return {}; }
+}
+function rememberSnapshotRate(dayKey, rate) {
+  if (!(rate > 0)) return;
+  try {
+    const all = readSnapshotRates(), kept = {};
+    all[dayKey] = rate;
+    Object.keys(all).sort().slice(-SNAPSHOT_RATES_DAYS).forEach(d => { kept[d] = all[d]; });
+    PropertiesService.getScriptProperties().setProperty(SNAPSHOT_RATES_PROPERTY, JSON.stringify(kept));
+  } catch (error) { Logger.log('The rate of the snapshot was not kept: ' + error); }
 }
 
 /** Writes today's rows (a later run of the same day replaces them, see keepFirstMarketData) and a TOTAL row. */
@@ -13048,6 +13136,7 @@ function investmentsDailyBrief(historyValues, ledgerValues, opts) {
     const after = common.reduce((t, a) => t + now[a], 0), before = after - change - brief.deposits;
     brief.change = change;
     brief.changePct = before > 0 ? change / before : null;
+    brief.byRate = changeByRate(rows, balanceAccounts, ledgerValues, prev, today, opts.snapshotRates || {});
     const bySession = {};
     session.forEach(m => { bySession[m.account + '|' + m.ticker] = true; });
     const byPrice = rows.filter(r => r.day === today && r.price > 0 && prevPrice[r.account + '|' + r.ticker] > 0 && !bySession[r.account + '|' + r.ticker] && !r.possibleSplit)
@@ -13064,6 +13153,23 @@ function investmentsDailyBrief(historyValues, ledgerValues, opts) {
     brief.movers = session.filter(m => Math.abs(m.change) >= 0.0005).sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 3);
   }
   return brief;
+}
+
+/**
+ * v1.1.202: how much of the day's change is only the dollar's rate: the balances in pesos of the day before, at the rate of each snapshot. A statement
+ * that arrived in between is not in it. → { amount, from, to, accounts } or null without both rates. Pure.
+ */
+function changeByRate(rows, balanceAccounts, ledgerValues, prev, today, rates) {
+  const from = Number(rates[prev]), to = Number(rates[today]), latest = {};
+  if (!(from > 0) || !(to > 0)) return null;
+  ledgerValues.slice(1).forEach(r => {   // the currency of an account's last balance is the one it is kept in (computeHoldings)
+    if (!r[LG.DATE] || r[LG.TYPE] !== 'Valuation') return;
+    const a = String(r[LG.ACCOUNT]).trim(), key = normalizeDateForCompare(r[LG.DATE]);
+    if (!latest[a] || key >= latest[a].key) latest[a] = { key: key, pesos: String(r[LG.CURRENCY] || 'USD').toUpperCase() === 'DOP' };
+  });
+  const held = rows.filter(r => r.day === prev && !r.ticker && r.value > 0 && balanceAccounts[r.account] && latest[r.account] && latest[r.account].pesos);
+  if (!held.length) return null;
+  return { amount: held.reduce((t, r) => t + r.value * (from / to - 1), 0), from: from, to: to, accounts: held.map(r => r.account) };
 }
 
 /** What the monthly email shows for the month of opts.month: value change, deposits, gain, dividends, fees, allocation. Pure. */
@@ -13278,7 +13384,7 @@ function investmentsReportData(kind, opts) {
   const returns = computeReturns(ledger, current, { usdRate: usdRate, today: latest,
     rates: recordedRates(readYearRecords(readYearSheet(YEARS_SHEET, YEARS_HEADERS.length)), Number(latest.slice(0, 4))) }).total;
   if (kind === 'daily') {
-    const brief = investmentsDailyBrief(history, ledger, { usdRate: usdRate, returns: returns });
+    const brief = investmentsDailyBrief(history, ledger, { usdRate: usdRate, returns: returns, snapshotRates: readSnapshotRates() });
     if (brief) brief.cryptoAt = cryptoAt;
     return brief;
   }
@@ -13850,6 +13956,12 @@ function startHereStatus(now) {
     const ok = handlers.indexOf('sendMonthlySummary') !== -1;
     add('Setup', 'monthlyEmail', 'Monthly summary email', ok ? 'done' : 'error',
       ok ? 'Sent on the 1st of every month.' : 'Turned on but not scheduled — save the Setup Wizard again.',
+      ok ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
+  }
+  if (configured && config.notifyYearly) {   // v1.1.202
+    const ok = handlers.indexOf('sendYearlySummary') !== -1;
+    add('Setup', 'yearlyEmail', 'Yearly summary email', ok ? 'done' : 'error',
+      ok ? 'Sent on January ' + YEARLY_SEND_DAY + ', about the year before.' : 'Turned on but not scheduled — save the Setup Wizard again.',
       ok ? null : { label: 'Open the Setup Wizard', fn: 'openSetupWizard' });
   }
 
@@ -17626,7 +17738,8 @@ function styleRecordSheet(sheet, o) {
   sheet.getRange(2, n, max, 1).setWrap(true);
   if (!rows.length) return;
   const data = sheet.getRange(2, 1, rows.length, n), tint = rows.map(r => tintOf(r, o.tints)), isAccount = (i, k) => i === YC.account && tint[k];
-  data.setNumberFormats(rows.map(r => o.headers.map((h, i) => o.format(i, r))));
+  data.setNumberFormats(rows.map((r, k) => o.headers.map((h, i) => o.format(i, r, rows[k - 1]))));
+  if (max > rows.length) sheet.getRange(rows.length + 2, 1, max - rows.length, n).setNumberFormat('General');   // v1.1.202: no hidden text left where a longer list was
   data.setBackgrounds(rows.map((r, k) => o.headers.map((h, i) => (isAccount(i, k) ? tint[k][0] : o.input(i, r) ? T.input : total(r) ? '#E3EEF0' : k % 2 ? T.stripe : '#FFFFFF'))));
   data.setFontColors(rows.map((r, k) => o.headers.map((h, i) => (isAccount(i, k) ? tint[k][1] : o.bold.indexOf(i) !== -1 ? T.navy : i >= o.grey || o.muted.indexOf(i) !== -1 || faint(i, r) ? '#5F6B7A' : '#1F2937'))));
   o.bold.forEach(c => sheet.getRange(2, c + 1, rows.length, 1).setFontWeight('bold'));
@@ -17674,13 +17787,17 @@ function styleYearsSheet(sheet, tints) {
     if (String(r[0]).trim().toUpperCase() === HISTORY_TOTAL) sheet.getRange(i + 2, YC.status + 1).setDataValidation(list);
   });
 }
+// v1.1.202 (asked): the account and the Kind said once, where each group starts, and the year with the account. The other rows still have
+// them, out of sight: the sheet is read back, and a filter or a formula needs them in every row. Their color says whose they are
+const saidAbove = (c, r, above) => !!above && c <= YP.kind && r[YP.year] === above[YP.year] && r[YP.account] === above[YP.account] && (c !== YP.kind || r[YP.kind] === above[YP.kind]);
 function styleYearPositionsSheet(sheet, tints) {
   const price = USD_PRICE_FORMAT, formats = { [YP.year]: '0', [YP.qty]: '#,##0.########', [YP.average]: price, [YP.cost]: RECORD_USD, [YP.price]: price, [YP.value]: RECORD_USD, [YP.weight]: '0.0%',
     [YP.unrealized]: RECORD_USD_SIGNED, [YP.unrealizedPct]: RECORD_PCT_SIGNED, [YP.bought]: RECORD_USD, [YP.sold]: RECORD_USD, [YP.dividends]: RECORD_USD, [YP.realized]: RECORD_USD_SIGNED, [YP.gain]: RECORD_USD_SIGNED };
   styleRecordSheet(sheet, { headers: YEAR_POSITIONS_HEADERS, teal: [YP.bought, YP.gain], grey: YP.notes, left: [YP.year, YP.account, YP.kind, YP.ticker, YP.notes],
-    bold: [YP.account, YP.ticker], muted: [YP.kind], kind: YP.kind, tints: tints, signed: [YP.unrealized, YP.unrealizedPct, YP.realized, YP.gain], format: c => formats[c] || 'General', input: () => false,
+    bold: [YP.account, YP.ticker], muted: [YP.kind], kind: YP.kind, tints: tints, signed: [YP.unrealized, YP.unrealizedPct, YP.realized, YP.gain], format: (c, r, above) => (saidAbove(c, r, above) ? ';;;' : formats[c] || 'General'), input: () => false,
     widths: [50, 140, 86, 86, 120, 96, 96, 100, 100, 66, 106, 80, 96, 96, 86, 106, 106],
-    notes: [[YP.value, 'Everything here is in US$, funds and pension too: what they were in pesos is in Notes.'], [YP.bought, 'Purchases of the year; for a fund or a pension, what you put in less what you took out.'],
+    notes: [[YP.account, 'Said once, where each account starts, like its Kind. Every row has both: click a cell to see it, and filters and formulas work.'],
+      [YP.value, 'Everything here is in US$, funds and pension too: what they were in pesos is in Notes.'], [YP.bought, 'Purchases of the year; for a fund or a pension, what you put in less what you took out.'],
       [YP.gain, 'What it gave in the year: value + sold + dividends − bought − what it was worth when the year started. Empty for one "Held before" the year: nobody knows what it was worth that day. Fees are in Investment Years, by account.']] });
 }
 
@@ -17881,4 +17998,498 @@ function ensureLivePricesTrigger() {
     ScriptApp.newTrigger(LIVE_PRICES_HANDLER).timeBased().everyMinutes(LIVE_PRICES_MINUTES).create();
     Logger.log('✅ Live prices scheduled every ' + LIVE_PRICES_MINUTES + ' minutes');
   } catch (error) { Logger.log('⚠️ The live prices could not be scheduled: ' + error); }
+}
+
+// ====================================================================================================
+// 18_yearlySummary.gs
+// ====================================================================================================
+
+/**
+ * YEARLY SUMMARY EMAIL — v1.1.202 (asked: the year's spending by category, investments and savings, with charts)
+ *
+ * Sent on January 17 about the year that ended: the last statements of December (the pension's, a card's) arrive until the middle of
+ * January, and by then Investment Years usually has them. If one is still missing, the email says which and sends what there is.
+ *
+ * Same rules as the monthly email and the Dashboard: spending is every purchase and transfer with a category that isn't reserved, and the
+ * transfers without one, in DOP-equivalent at the Dashboard's rates. The investments and the savings are read from Investment Years
+ * and Year-end Positions, not worked out again: one figure for each thing. The charts are tables (EMAIL KIT, 05_dailySummary.gs).
+ *
+ * Menu "🎆 Send Yearly Summary Now": the last complete year; from December 25 on, the one that is ending, so far.
+ */
+const YEARLY_SEND_DAY = 17;
+const YEARLY_TOP_STORES = 8, YEARLY_TOP_PEOPLE = 5, YEARLY_TOP_PURCHASES = 5, YEARLY_GRID_ROWS = 12, YEARLY_SUBSCRIPTIONS = 10, YEARLY_CHANGES = 3;
+const YEARLY_CHANGE_MIN = 500, YEARLY_CHANGE_SHARE = 0.15;   // what a category must move, a month, to be one that changed
+const YEARLY_COMPARE_MONTHS = 3;   // months with spending the year before needs to be compared with
+// the year's money, a color each: fixed and variable are the monthly email's; none of the pairs side by side is alike to a color-blind eye
+const YEARLY_COLORS = { fixed: EK.navy, variable: '#7FA6E8', open: '#C3C9D4', invested: '#0B8457', saved: '#E0A030', rest: EK.track };
+const FEES_CATEGORY = 'Bank fees & taxes';
+
+/**
+ * A subscription's name → the company's, to add up what each one took in the year: its first word that says something ("NUBE *Nube Fotos",
+ * "Nube", "PAYPAL *NUBE" are one). Only among subscriptions: two stores can begin alike. Pure.
+ */
+function subscriptionCompany(name) {
+  const words = storeKey(name).split(' ');
+  return words.filter(w => !STORE_COMMON_WORD_RE.test(w))[0] || words[0] || String(name || '');
+}
+
+/**
+ * Whom a transfer went to → { key, name }. Banesco writes the account, with the name or without it ("MB a 800000000 ANA", "IB a 800000000"): the
+ * account says who it is, and is not shown. Without one, the exact name: two people can begin alike. Pure.
+ */
+function transferPerson(merchant) {
+  const m = String(merchant).match(/\ba (\d{6,})\b[\s,]*(.*)$/), named = m && /[A-Za-z]{2}/.test(m[2]);
+  return m ? { key: 'account ' + Number(m[1]), name: named ? m[2].trim() : '' } : { key: String(merchant).trim().toUpperCase(), name: String(merchant).trim() };
+}
+
+/** A store's name to read, without the phone or the code of one charge some write in it ("TELEFONO PAGO 8095550123"). Pure. */
+function shownStore(name) {
+  return withoutStoreCodes(name).replace(/\*(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim() || String(name || '');
+}
+
+/** Everything the yearly email needs. Pure. opts: as computeMonthlySummary()'s plus `year` and `investments` (yearlyInvestments'). */
+function computeYearlySummary(values, opts) {
+  const rates = opts.rates, year = opts.year, todayKey = normalizeDateForCompare(opts.today), running = todayKey <= year + '-12-31';
+  const until = running ? todayKey : year + '-12-31';
+  const toDop = (amount, cur) => (Number(amount) || 0) * ({ USD: rates.USD, EUR: rates.EUR, COP: rates.COP }[cur] || 1);
+  const y = { year: year, running: running, until: until, netIncomeDop: Number(opts.netIncomeDop) || 0, usdRate: Number(rates.USD) || 0,
+    spent: 0, fixed: 0, variable: 0, openTotal: 0, openCount: 0, purchases: 0, unclassified: 0, fees: 0, subscriptionsBack: 0,
+    months: Array.from({ length: 12 }, (_, i) => ({ month: i, fixed: 0, variable: 0, open: 0, total: 0 })) };
+  const byCategory = {}, before = { byCategory: {}, months: {}, total: 0 }, stores = {}, people = {}, subs = {}, credits = {}, banks = {};
+  const items = [], dayTotals = {}, dayStores = {}, monthRows = Array.from({ length: 12 }, () => []);
+  const splits = splitIndex(values), bought = {}, sent = {}, subscribed = {};   // a split purchase is one, as in the monthly email
+  const first = (seen, id) => { if (!id) return 1; if (seen[id]) return 0; seen[id] = true; return 1; };
+  let firstKey = null;
+  for (let i = 1; i < values.length; i++) {
+    const r = values[i];
+    if (!r[TX_COL.DATE]) continue;
+    const key = normalizeDateForCompare(r[TX_COL.DATE]), of = Number(key.slice(0, 4));
+    if (key > until || of < year - 1) continue;
+    const type = r[TX_COL.TYPE] || 'Transaction', bank = String(r[TX_COL.BANK] || ''), amt = toDop(r[TX_COL.AMOUNT], r[TX_COL.CURRENCY]);
+    if (type === 'Cashback') { if (of === year) credits[bank] = (credits[bank] || 0) + Math.abs(amt); continue; }
+    const saved = canonicalCategory(r[TX_COL.CATEGORY]), open = type === 'Transfer' && saved === '', cat = open ? OPEN_TRANSFERS_LABEL : saved;
+    if (!((type === 'Transaction' || type === 'Transfer' || type === 'Incoming') && isSpendingCategory(cat))) continue;
+    if (firstKey === null || key < firstKey) firstKey = key;
+    if (of === year - 1) {
+      before.total += amt; before.byCategory[cat] = (before.byCategory[cat] || 0) + amt; before.months[key.slice(0, 7)] = (before.months[key.slice(0, 7)] || 0) + amt;
+      continue;
+    }
+    const m = Number(key.slice(5, 7)) - 1, month = y.months[m], merchant = splitMerchant(r[TX_COL.MERCHANT]), part = splits.of(r);
+    const kind = open ? 'open' : isFixedCategory(cat) ? 'fixed' : 'variable';
+    y.spent += amt; month.total += amt; month[kind] += amt;
+    if (kind === 'open') { y.openTotal += amt; y.openCount++; } else y[kind] += amt;
+    if (cat === FALLBACK_CATEGORY) y.unclassified += amt;
+    if (cat === FEES_CATEGORY) y.fees += amt;
+    const c = byCategory[cat] || (byCategory[cat] = { cat: cat, amount: 0, months: new Array(12).fill(0) });
+    c.amount += amt; c.months[m] += amt;
+    if (type === 'Transaction') {
+      storeEntry(stores, merchant, true).total += amt;
+      banks[bank] = (banks[bank] || 0) + amt;
+      if (amt > 0) { const one = first(bought, part.purchase); y.purchases += one; storeEntry(stores, merchant, true).count += one; }
+    } else if (type === 'Transfer' && amt > 0 && cat !== FEES_CATEGORY) {   // whom you sent money to: the bank's own charge is no one
+      const who = transferPerson(merchant), e = people[who.key] || (people[who.key] = { merchant: '', raw: merchant, total: 0, count: 0 });
+      e.merchant = e.merchant || who.name;
+      e.total += amt; e.count += first(sent, part.purchase); e.cats = e.cats || {}; e.cats[cat] = (e.cats[cat] || 0) + amt;
+    }
+    if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY && type === 'Incoming') y.subscriptionsBack += -amt;   // someone's share of one
+    else if (cat === SUMMARY_SUBSCRIPTIONS_CATEGORY) {
+      const k = subscriptionCompany(merchant), e = subs[k] || (subs[k] = { merchant: merchant, total: 0, count: 0 });
+      if (merchant.length < e.merchant.length) e.merchant = merchant;
+      e.total += amt; if (amt > 0) e.count += first(subscribed, part.purchase);
+    }
+    if (isDayToDay(type, cat) && amt > 0) {
+      if (!isCashWithdrawal({ category: cat, merchant: merchant })) items.push({ day: key, merchant: merchant, bank: bank, amount: amt, purchase: part.purchase });
+      dayTotals[key] = (dayTotals[key] || 0) + amt;
+      storeEntry(dayStores[key] || (dayStores[key] = {}), merchant, true).total += amt;
+    }
+    if (!open) monthRows[m].push({ day: key, bank: bank, merchant: merchant, category: cat, amount: amt, type: type, whole: toDop(part.whole, r[TX_COL.CURRENCY]) });
+  }
+
+  // ---- the months: an average over those with spending; the one running, by the days it has had
+  const nowMonth = Number(until.slice(5, 7)) - 1, daysOf = m => new Date(year, m + 1, 0).getDate();
+  const ended = m => !running || m.month < nowMonth || Number(until.slice(8, 10)) === daysOf(m.month);
+  const done = y.months.filter(m => m.total > 0 && ended(m));
+  y.monthsCounted = done.length + y.months.filter(m => m.total > 0 && !ended(m)).reduce((n, m) => n + Number(until.slice(8, 10)) / daysOf(m.month), 0);
+  y.perMonth = y.monthsCounted > 0 ? y.spent / y.monthsCounted : 0;
+  const ranked = done.slice().sort((a, b) => b.total - a.total);
+  y.highest = ranked.length > 1 ? ranked[0] : null; y.lowest = ranked.length > 1 ? ranked[ranked.length - 1] : null;
+  // the net income is the one of the setup, for every month: what it was before a change is not kept (the monthly email does the same)
+  const hasIncome = y.netIncomeDop > 0 && y.monthsCounted > 0;
+  y.income = hasIncome ? y.netIncomeDop * y.monthsCounted : null;
+  y.leftOver = hasIncome ? y.income - y.spent : null;
+  y.savingsRate = hasIncome ? y.leftOver / y.income : null;
+  y.overIncome = hasIncome ? done.filter(m => m.total > y.netIncomeDop).map(m => m.month) : [];
+
+  // ---- against the year before or, without one, the second half against the first
+  const list = Object.keys(byCategory).map(k => byCategory[k]), beforeMonths = Object.keys(before.months).filter(k => before.months[k] > 0).length;
+  const compared = beforeMonths >= YEARLY_COMPARE_MONTHS;
+  y.vsBefore = compared && y.perMonth > 0 ? y.perMonth / (before.total / beforeMonths) - 1 : null;
+  const half = Math.floor(done.length / 2), one = done.slice(0, half), two = half ? done.slice(-half) : [];
+  const span = ms => SUMMARY_MONTHS[ms[0].month] + (ms.length > 1 ? '–' + SUMMARY_MONTHS[ms[ms.length - 1].month] : '');
+  y.changesTitle = compared ? year - 1 + ' → ' + year : half >= YEARLY_COMPARE_MONTHS ? span(one) + ' → ' + span(two) : '';
+  const names = Object.keys(before.byCategory).filter(c => compared && !byCategory[c]).map(c => ({ cat: c, amount: 0, months: new Array(12).fill(0) }));
+  const of = (c, ms) => ms.reduce((t, m) => t + c.months[m.month], 0) / ms.length;
+  y.changes = !y.changesTitle ? [] : list.concat(names).filter(c => c.cat !== OPEN_TRANSFERS_LABEL).map(c => {
+    const was = compared ? (before.byCategory[c.cat] || 0) / beforeMonths : of(c, one), now = compared ? c.amount / y.monthsCounted : of(c, two);
+    return { cat: c.cat, was: was, now: now, diff: now - was };
+  }).filter(x => Math.abs(x.diff) >= YEARLY_CHANGE_MIN && Math.abs(x.diff) >= YEARLY_CHANGE_SHARE * Math.max(x.was, x.now)).sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
+  y.changes = [1, -1].reduce((out, sign) => out.concat(y.changes.filter(x => x.diff * sign > 0).slice(0, YEARLY_CHANGES)), []);
+
+  // ---- categories, by group and month by month
+  y.categories = list.map(c => Object.assign({ share: y.spent > 0 ? c.amount / y.spent : 0, fixed: isFixedCategory(c.cat) }, c)).sort((a, b) => b.amount - a.amount);
+  const groups = {};
+  y.categories.forEach(c => {
+    const name = c.cat === OPEN_TRANSFERS_LABEL ? c.cat : categoryGroup(c.cat), g = groups[name] || (groups[name] = { group: name, amount: 0, categories: [] });
+    g.amount += c.amount; g.categories.push(c);
+  });
+  y.groups = Object.keys(groups).map(k => groups[k]).sort((a, b) => b.amount - a.amount);
+
+  // ---- who and what
+  y.topStores = storeList(stores).filter(x => x.total > 0).slice(0, YEARLY_TOP_STORES);
+  // the category most of that money had
+  y.topPeople = Object.keys(people).map(k => people[k]).sort((a, b) => b.total - a.total).slice(0, YEARLY_TOP_PEOPLE).map(x => ({ merchant: x.merchant || x.raw, total: x.total, count: x.count, cat: Object.keys(x.cats).sort((a, b) => x.cats[b] - x.cats[a])[0] }));
+  y.topPurchases = joinSplitParts(items).sort((a, b) => b.amount - a.amount).slice(0, YEARLY_TOP_PURCHASES);
+  y.subscriptions = Object.keys(subs).map(k => subs[k]).filter(x => x.total > 0).sort((a, b) => b.total - a.total);
+  y.subscriptionsTotal = (byCategory[SUMMARY_SUBSCRIPTIONS_CATEGORY] || { amount: 0 }).amount;   // the category's, as everywhere
+
+  // ---- habits: the days from the first one tracked; today is not over
+  const from = firstKey && firstKey > year + '-01-01' ? firstKey : year + '-01-01', lastDay = running ? addDaysKey(until, -1) : until;
+  const week = Array.from({ length: 7 }, () => ({ total: 0, days: 0 })), totals = [];
+  for (let d = keyToDate(from), key = from; firstKey && key <= lastDay; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12), key = normalizeDateForCompare(d)) {
+    const v = dayTotals[key] || 0;
+    week[d.getDay()].total += v; week[d.getDay()].days++; totals.push({ day: key, amount: v });
+  }
+  y.weekdays = [1, 2, 3, 4, 5, 6, 0].map(d => ({ day: d, average: week[d].days ? week[d].total / week[d].days : 0 }));   // Monday first
+  y.days = totals.length;
+  y.typicalDay = summaryMedian(totals.map(x => x.amount)) || 0;
+  y.quietDays = totals.filter(x => x.amount === 0).length;
+  const top = totals.slice().sort((a, b) => b.amount - a.amount)[0];
+  y.highestDay = top && top.amount > 0 ? { day: top.day, amount: top.amount, merchant: (storeList(dayStores[top.day])[0] || { merchant: '' }).merchant } : null;
+
+  // ---- the cards: what the banks credited, and what another card of yours would have added, month by month (minimums and caps are a month's)
+  y.credits = Object.keys(credits).map(b => ({ bank: b, amount: credits[b] })).sort((a, b) => b.amount - a.amount);
+  y.creditsTotal = y.credits.reduce((t, x) => t + x.amount, 0);
+  y.hasCards = (opts.cards || []).length > 0;
+  y.missed = y.hasCards ? monthRows.reduce((t, rows) => t + missedCashback(rows, opts.cards, opts.promotions || []).total, 0) : 0;
+  y.banks = Object.keys(banks).map(b => ({ bank: b, amount: banks[b] })).filter(x => x.amount > 0).sort((a, b) => b.amount - a.amount);
+
+  // ---- where the net income went. The pension's money never was in it: it is a deduction of the salary
+  const iv = y.investments = opts.investments || null;
+  const pesos = usd => Math.max(0, (usd || 0) * y.usdRate);
+  y.flow = null;
+  if (hasIncome) {
+    const parts = [{ key: 'fixed', label: 'Fixed costs', value: y.fixed }, { key: 'variable', label: 'Variable spending', value: y.variable },
+      { key: 'open', label: OPEN_TRANSFERS_LABEL, value: y.openTotal }, { key: 'invested', label: 'Invested', value: iv ? pesos(iv.putIn) : 0 },
+      { key: 'saved', label: 'Moved to savings accounts', value: iv ? pesos(iv.savedIn) : 0 }];
+    const rest = y.income - parts.reduce((t, p) => t + Math.max(0, p.value), 0);
+    y.flow = { parts: parts.concat([{ key: 'rest', label: 'The rest', value: rest }]).filter(p => p.value >= 0.5), over: rest < -0.5 ? -rest : 0 };
+  }
+  y.cushion = iv && iv.savingsUsd > 0 && y.usdRate > 0 && y.perMonth > 0 ? iv.savingsUsd * y.usdRate / y.perMonth : null;
+  y.recommendations = yearlyRecommendations(y);
+  y.lastRun = opts.lastRun || null;
+  y.now = opts.now || opts.today;
+  return y;
+}
+
+/**
+ * The year's investments and savings for the email, from Investment Years, Year-end Positions and Portfolio History, or null when the year
+ * isn't in them. o: usdRate, kinds { accountKey: Kind }. putIn, savedIn: US$ of the net income put in, without the pension's. Pure.
+ */
+function yearlyInvestments(year, yearsValues, positionsValues, historyValues, o) {
+  const record = readYearRecords(yearsValues)[year];
+  if (!record) return null;
+  const whole = yearFromRecord(year, record), rate = record.rateEnd || o.usdRate, num = v => (typeof v === 'number' ? v : null);
+  const kindOf = a => String((o.kinds || {})[accountKey(a)] || '').trim().toLowerCase(), mine = yearsValues.slice(1).filter(r => Number(r[YC.year]) === year);
+  const accounts = whole.accounts.map(a => ({ account: a.account, value: a.endValue, gain: a.gain, back: a.periodReturn, deposits: a.netDeposits, pension: kindOf(a.account) === 'pension' }));
+  const savings = mine.filter(isSavingsRow).map(r => {
+    const cur = String(r[YC.cur]).toUpperCase(), deposits = num(r[YC.deposits]);
+    return { account: String(r[YC.account]).trim(), cur: cur, end: num(r[YC.end]), value: num(r[YC.endUsd]), interest: num(r[YC.gain]), from: r[YC.from] ? normalizeDateForCompare(r[YC.from]) : '',
+      deposits: deposits === null || cur !== 'DOP' ? deposits : rate > 0 ? deposits / rate : null };
+  });
+  const both = mine.filter(isWithSavingsRow)[0], add = (list, k) => list.reduce((t, x) => t + (x[k] || 0), 0);
+  // what each position held had won or lost when the year ended, since it was bought
+  const held = positionsValues.slice(1).filter(r => Number(r[YP.year]) === year && !(String(r[YP.account]).trim().toUpperCase() === HISTORY_TOTAL) && num(r[YP.unrealized]) !== null)
+    .map(r => ({ ticker: String(r[YP.ticker]), account: String(r[YP.account]), result: r[YP.unrealized], pct: num(r[YP.unrealizedPct]) })).sort((a, b) => b.result - a.result);
+  const byMonth = {};
+  historyValues.slice(1).filter(r => r[0] && r[1] === HISTORY_TOTAL).map(r => ({ day: normalizeDateForCompare(r[0]), value: invNumber(r[5]) }))
+    .filter(x => Number(x.day.slice(0, 4)) === year).sort((a, b) => (a.day < b.day ? -1 : 1)).forEach(x => { byMonth[Number(x.day.slice(5, 7)) - 1] = x.value; });
+  return { final: record.status === YEAR_FINAL, note: record.status === YEAR_FINAL ? '' : String(record.total[YC.notes] || ''),
+    start: whole.startValue, end: whole.endValue, gain: whole.gain, back: whole.periodReturn, deposits: whole.netDeposits, dividends: whole.dividends, fees: whole.fees,
+    realized: whole.sales ? whole.realized : null, accounts: accounts, savings: savings, savingsUsd: add(savings, 'value'), all: both ? num(both[YC.endUsd]) : null,
+    putIn: add(accounts.filter(a => !a.pension), 'deposits'), savedIn: add(savings, 'deposits'),
+    // the day their first balance is of, when none is known from the start of the year: what went in before it is not in savedIn
+    savedFrom: savings.map(s => s.from).filter(Boolean).sort().filter((d, i) => !i && d > year + YEAR_TURN_TO)[0] || '',
+    best: held.filter(x => x.result >= 1).slice(0, 3), worst: held.filter(x => x.result <= -1).slice(-3).reverse(),
+    months: Object.keys(byMonth).map(m => ({ month: Number(m), value: byMonth[m] })) };
+}
+
+/** Fixed rules → [{tone, text}]. */
+function yearlyRecommendations(y) {
+  const out = [], name = m => SUMMARY_MONTHS_FULL[m];
+  if (y.savingsRate !== null) {
+    if (y.savingsRate < 0) out.push({ tone: 'bad', text: 'You spent ' + summaryMoney(-y.leftOver) + ' more than your net income in ' + y.year + '.' });
+    else out.push({ tone: y.savingsRate < 0.1 ? 'warn' : 'good', text: 'You kept ' + summaryPct(y.savingsRate) + ' of your net income' + (y.running ? ' so far' : '') + ': ' + summaryMoney(y.leftOver) + '.' });
+  }
+  if (y.overIncome.length) out.push({ tone: 'warn', text: summaryCount(y.overIncome.length, 'month') + ' went over your net income: ' + y.overIncome.map(name).join(', ') + '.' });
+  const top = y.categories.filter(c => !c.fixed && c.cat !== OPEN_TRANSFERS_LABEL && c.cat !== FALLBACK_CATEGORY && c.amount > 0)[0];
+  if (top) out.push({ tone: 'info', text: top.cat + ' was what you spent the most on after the fixed costs: ' + summaryMoney(top.amount) + '. Spending 10% less on it would leave you ' + summaryMoney(top.amount / 10) + ' a year.' });
+  if (y.subscriptions.length) out.push({ tone: 'info', text: summaryCount(y.subscriptions.length, 'subscription') + ' cost ' + summaryMoney(y.subscriptionsTotal) + ' in the year. The start of a year is a good time to cancel the ones you no longer use.' });
+  if (y.missed >= 500) out.push({ tone: 'info', text: 'About ' + summaryMoney(y.missed) + ' more cashback with the best of your cards in each purchase. "Which card for what", in the Cards sheet, says which one.' });
+  if (y.cushion !== null) out.push({ tone: y.cushion < 3 ? 'info' : 'good', text: 'Your savings accounts would pay for ' + y.cushion.toFixed(1) + ' months like the ones of this year.' });
+  if (y.openCount || y.unclassified >= 0.5) {
+    out.push({ tone: 'note', text: 'To know the year better: ' + [y.openCount ? summaryCount(y.openCount, 'transfer') + ' without a category (' + summaryMoney(y.openTotal) + ')' : '',
+      y.unclassified >= 0.5 ? summaryMoney(y.unclassified) + ' in ' + FALLBACK_CATEGORY : ''].filter(Boolean).join(' and ') + '. Set their category in Transactions and send this summary again.' });
+  }
+  return out;
+}
+
+/** The investments and the savings in one figure, on the header's color: what everything adds up to (asked: it was a small line under them). */
+function ekTogether(iv, usdRate) {
+  const parts = [['Investments', iv.all - iv.savingsUsd, '#17996A'], ['Savings', iv.savingsUsd, YEARLY_COLORS.saved]], pct = v => Math.round(v / iv.all * 100);
+  const bar = parts.every(p => p[1] > 0) ? '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;border-radius:6px;overflow:hidden;margin-top:14px"><tr>' + parts.map((p, i) =>
+    '<td width="' + Math.max(1, Math.min(99, pct(p[1]))) + '%" style="background:' + p[2] + ';height:12px;font-size:0;line-height:0' + (i ? '' : ';border-right:2px solid ' + EK.navy) + '">&nbsp;</td>').join('') + '</tr></table>' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px"><tr>' + parts.map((p, i) => '<td valign="top" align="' + (i ? 'right' : 'left') + '" style="font-size:13px;color:#FFFFFF;line-height:1.5">' +
+      '<span style="white-space:nowrap">' + ekSwatch(p[2]) + p[0] + '</span> <span style="white-space:nowrap"><b>' + summaryEscape(summaryUsd(p[1])) + '</b> <span style="color:' + EK.heat[2] + '">' + pct(p[1]) + '%</span></span></td>').join('') + '</tr></table>' : '';
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:' + EK.navy + ';border-radius:12px"><tr><td style="padding:18px 20px">' +
+    '<div style="font-size:11px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:' + EK.heat[2] + '">Investments and savings together</div>' +
+    '<div style="font-size:30px;font-weight:800;color:#FFFFFF;line-height:1.2;margin:4px 0 2px">' + summaryEscape(summaryUsd(iv.all)) + '</div>' +
+    '<div style="font-size:14px;color:' + EK.heat[1] + '">&asymp; ' + summaryEscape(summaryMoney(iv.all * usdRate)) + '</div>' + bar + '</td></tr></table>';
+}
+
+/** One bar split in parts, with a white gap between them, and a line per part under it: [{label, value, color}], `whole`: what 100% is. */
+function ekParts(parts, whole) {
+  const sum = parts.reduce((t, p) => t + p.value, 0) || 1;
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;border-radius:6px;overflow:hidden"><tr>' + parts.map((p, i) =>
+    '<td width="' + Math.max(1, Math.round(p.value / sum * 100)) + '%" style="background:' + p.color + ';height:22px;font-size:0;line-height:0' +
+      (i < parts.length - 1 ? ';border-right:2px solid #FFFFFF' : '') + '">&nbsp;</td>').join('') + '</tr></table>' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:8px">' + parts.map(p =>
+      '<tr><td style="font-size:14px;color:' + EK.text + ';padding:4px 0">' + ekSwatch(p.color) + summaryEscape(p.label) + '</td><td align="right" style="font-size:14px;font-weight:600;color:' +
+      EK.text + ';padding:4px 0;white-space:nowrap">' + summaryEscape(summaryMoney(p.value)) + '</td><td align="right" width="48" style="font-size:12px;color:' + EK.muted +
+      ';padding:4px 0">' + summaryPct(p.value / whole) + '</td></tr>').join('') + '</table>';
+}
+function ekSwatch(color) {
+  return '<span style="color:' + color + '">■</span>&nbsp; ';
+}
+
+/** The twelve months in columns, each one stacked: [{label, note, parts: [{value, color}] from the bottom up}]. Only the columns with a note say their amount. */
+function ekMonthColumns(cols) {
+  const max = Math.max.apply(null, cols.map(c => c.parts.reduce((t, p) => t + Math.max(0, p.value), 0)).concat([1]));
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed"><tr>' + cols.map(c => {
+    const shown = c.parts.filter(p => p.value / max * 110 >= 1).reverse();   // drawn from the top down
+    return '<td valign="bottom" align="center" style="padding:0 3px;height:130px"><div style="font-size:10px;font-weight:700;color:' + EK.navy + ';margin:0 0 3px;white-space:nowrap">' +
+      summaryEscape(c.note || '') + '</div>' + (shown.length ? shown.map((p, i) => '<div style="height:' + Math.round(p.value / max * 110) + 'px;background:' + p.color +
+      (i ? ';border-top:2px solid #FFFFFF' : ';border-radius:4px 4px 0 0') + ';font-size:0;line-height:0">&nbsp;</div>').join('') : '<div style="height:2px;background:' + EK.line + ';font-size:0;line-height:0">&nbsp;</div>') + '</td>';
+  }).join('') + '</tr><tr>' + cols.map(c => '<td align="center" style="font-size:11px;padding:6px 0 0;color:' + EK.muted + '">' + summaryEscape(c.label) + '</td>').join('') + '</tr></table>';
+}
+
+/** A category in each row, a month in each column, darker the more it took: against that category's own highest month. */
+function ekYearGrid(rows) {
+  const cell = 'font-size:10px;color:' + EK.faint;
+  return '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="table-layout:fixed;border-collapse:separate;border-spacing:2px"><tr><td width="32%"></td>' +
+    SUMMARY_MONTHS.map(m => '<td align="center" style="' + cell + '">' + m.charAt(0) + '</td>').join('') + '<td width="14%"></td></tr>' + rows.map(r => {
+      const max = Math.max.apply(null, r.months.concat([1]));
+      return '<tr><td style="font-size:12px;color:' + EK.text + ';padding:2px 4px 2px 0">' + summaryEscape(r.cat) + '</td>' + r.months.map(v =>
+        '<td style="background:' + EK.heat[v <= 0 ? 0 : Math.min(5, 1 + Math.floor(v / max * 4.999))] + ';border-radius:3px;font-size:0">&nbsp;</td>').join('') +
+        '<td align="right" style="font-size:11px;font-weight:600;color:' + EK.text + ';white-space:nowrap">' + summaryEscape(summaryMoneyShort(r.amount).replace('RD$', '')) + '</td></tr>';
+    }).join('') + '</table>';
+}
+
+/** US$ for a tile: "US$24K", "US$3.4K". Three tiles with every digit made the email wider than a phone. fine: always with its decimal. */
+function summaryUsdShort(v, fine) {
+  const n = Math.abs(v), short = n >= 999500 ? (n / 1e6).toFixed(1) + 'M' : n >= 1000 ? (n / 1000).toFixed(fine || n < 9950 ? 1 : 0) + 'K' : String(Math.round(n));
+  return (v <= -0.5 ? '\u2212' : '') + 'US$' + short;
+}
+
+/** Subject, HTML and plain-text bodies of the yearly email. Pure — see tests/. */
+function buildYearlySummaryEmail(y, opts) {
+  opts = opts || {};
+  const links = opts.links || { dashboard: opts.sheetUrl }, rows = [], T = [], so = y.running ? ' so far' : '', name = y.year + so;
+  const small = t => '<div style="font-size:12px;color:' + EK.muted + ';padding-top:6px;line-height:1.5">' + summaryEscape(t) + '</div>', gap = '<div style="height:12px;font-size:0">&nbsp;</div>';
+  const day = key => { const d = keyToDate(key); return SUMMARY_MONTHS[d.getMonth()] + ' ' + d.getDate(); };
+  const subject = name + ': ' + summaryMoney(y.spent) + ' spent' + (y.savingsRate !== null ? ' · ' + summaryPct(y.savingsRate) + (y.savingsRate < 0 ? ' over income' : ' left over') : '');
+
+  // hero and tiles
+  rows.push('<tr><td style="padding:24px 28px 0"><div style="font-size:13px;color:' + EK.muted + '">Spent in ' + name + ' · ' + summaryCount(y.purchases, 'purchase') + '</div>' +
+    '<div style="font-size:40px;font-weight:800;color:' + EK.navy + ';line-height:1.15;margin:4px 0 10px">' + summaryMoney(y.spent) + '</div>' +
+    (y.vsBefore !== null ? ekChip(summarySignedPct(y.vsBefore) + ' a month vs. ' + (y.year - 1), y.vsBefore > 0.15 ? 'warn' : y.vsBefore < -0.05 ? 'good' : 'info') : '') + '</td></tr>');
+  T.push(name + ': ' + summaryMoney(y.spent) + ' spent · ' + summaryCount(y.purchases, 'purchase'));
+  if (y.vsBefore !== null) T.push(summarySignedPct(y.vsBefore) + ' a month vs. ' + (y.year - 1));
+  const iv = y.investments;
+  rows.push(ekSection('The year in numbers', ekKpis([
+    { label: 'Per month', value: summaryMoneyShort(y.perMonth), sub: 'average of ' + summaryCount(Math.round(y.monthsCounted), 'month') },
+    { label: 'Left over', value: y.leftOver !== null ? summaryMoneyShort(y.leftOver) : '—', sub: y.savingsRate !== null ? summaryShare(y.savingsRate) + ' of net income' : 'set income in the wizard',
+      tone: y.savingsRate === null ? null : y.savingsRate < 0 ? 'bad' : y.savingsRate < 0.1 ? 'warn' : 'good' },
+    iv && iv.all !== null ? { label: 'Invested + savings', value: summaryUsdShort(iv.all), sub: '≈ ' + summaryMoneyShort(iv.all * y.usdRate) }
+      : { label: 'Cashback', value: summaryMoneyShort(y.creditsTotal), sub: 'credited by your banks', tone: y.creditsTotal > 0 ? 'good' : null }])));
+  T.push('Per month: ' + summaryMoney(y.perMonth));
+  if (y.leftOver !== null) T.push('Left over: ' + summaryMoney(y.leftOver) + ' (' + summaryShare(y.savingsRate) + ' of net income)');
+
+  if (y.flow) {
+    rows.push(ekSection('Where your net income went', ekParts(y.flow.parts.map(p => Object.assign({ color: YEARLY_COLORS[p.key] }, p)), y.income) +
+      small('Net income: ' + summaryMoney(y.income) + ', the one in your setup today for every month.' + (y.flow.over ? ' All of it adds up to ' + summaryMoney(y.flow.over) + ' more: that came from money you already had.'
+        : ' "The rest" stayed in your accounts or left as Exclude.' + (y.flow.parts.some(p => p.key === 'invested' || p.key === 'saved') ? ' What was left over is that, plus what you invested and saved.' : '')) +
+        (iv && iv.savedFrom && y.flow.parts.some(p => p.key === 'saved') ? ' Savings count from ' + day(iv.savedFrom) + ', their first known balance.' : ''))));
+    T.push('', 'Where your net income (' + summaryMoney(y.income) + ') went:', ...y.flow.parts.map(p => '  • ' + p.label + ': ' + summaryMoney(p.value) + ' (' + summaryPct(p.value / y.income) + ')'));
+  }
+
+  // month by month
+  const says = m => (y.highest && (m === y.highest || m === y.lowest) ? summaryMoneyShort(m.total).replace('RD$', '') : ''), hasOpen = y.months.some(m => m.open > 0);
+  const legend = [['Fixed', 'fixed'], ['Variable', 'variable']].concat(hasOpen ? [['Without a category', 'open']] : []);
+  const extremes = y.highest ? 'Highest: ' + SUMMARY_MONTHS_FULL[y.highest.month] + ', ' + summaryMoney(y.highest.total) + ' · lowest: ' + SUMMARY_MONTHS_FULL[y.lowest.month] + ', ' + summaryMoney(y.lowest.total) : '';
+  rows.push(ekSection('Month by month', '<div style="font-size:12px;color:' + EK.muted + ';margin:-2px 0 6px">' + legend.map(l => ekSwatch(YEARLY_COLORS[l[1]]) + l[0]).join(' &nbsp; ') + '</div>' +
+    ekMonthColumns(y.months.map(m => ({ label: SUMMARY_MONTHS[m.month], note: says(m), parts: ['fixed', 'variable', 'open'].map(k => ({ value: m[k], color: YEARLY_COLORS[k] })) }))) +
+    (extremes ? '<div style="font-size:13px;color:' + EK.text + ';padding-top:8px">' + summaryEscape(extremes) + '</div>' : '')));
+  T.push('', 'Month by month:', ...y.months.filter(m => m.total).map(m => '  • ' + SUMMARY_MONTHS_FULL[m.month] + ': ' + summaryMoney(m.total)));
+
+  // categories: the groups, the grid, what changed
+  const maxGroup = Math.max.apply(null, y.groups.map(g => g.amount).concat([1]));
+  if (y.groups.length) {
+    rows.push(ekSection('Where it went', y.groups.map(g => ekBar(g.group, g.amount / maxGroup, EK.accent, summaryMoney(g.amount), summaryEscape(summaryPct(g.amount / (y.spent || 1)) + ' of the year' +
+      (g.group === OPEN_TRANSFERS_LABEL ? '' : ' · ' + g.categories.map(c => c.cat + ' ' + summaryMoneyShort(c.amount)).join(' · '))))).join('')));
+    T.push('', 'Categories:', ...y.categories.map(c => '  • ' + c.cat + ': ' + summaryMoney(c.amount) + ' (' + summaryPct(c.share) + ')'));
+    const grid = y.categories.filter(c => c.amount > 0).slice(0, YEARLY_GRID_ROWS);
+    rows.push(ekSection('Each category, month by month', ekYearGrid(grid) + small('The darker, the closer to that category\'s highest month. At the right, its total in RD$.' +
+      (y.categories.length > grid.length ? ' The ' + grid.length + ' largest; all of them are in the Year tab.' : ''))));
+  }
+  if (y.changes.length) {
+    const line = c => ({ title: c.cat, meta: summaryMoney(c.was) + ' → ' + summaryMoney(c.now) + ' a month', right: (c.diff > 0 ? '+' : '') + summaryMoney(c.diff), rightTone: c.diff > 0 ? 'warn' : 'good' });
+    rows.push(ekSection('What changed · ' + y.changesTitle, ekList(y.changes.map(line))));
+    T.push('', 'What changed, ' + y.changesTitle + ':', ...y.changes.map(c => '  • ' + c.cat + ': ' + line(c).meta));
+  }
+
+  // who and what
+  const add = (title, list, text) => { if (!list.length) return; rows.push(ekSection(title, ekList(list) + (text ? small(text) : ''))); T.push('', title + ':', ...list.map(x => '  • ' + x.title + ': ' + x.right + (x.meta ? ' (' + x.meta + ')' : ''))); };
+  add('Top stores', y.topStores.map(x => ({ title: shownStore(x.merchant), meta: summaryCount(x.count, 'purchase'), right: summaryMoney(x.total) })));
+  add('Whom you sent the most money to', y.topPeople.map(x => ({ title: x.merchant, meta: summaryCount(x.count, 'transfer') + ' · ' + (x.cat === OPEN_TRANSFERS_LABEL ? 'without a category' : x.cat), right: summaryMoney(x.total) })));
+  add('Biggest purchases', y.topPurchases.map(x => ({ title: shownStore(x.merchant), meta: day(x.day) + ' · ' + x.bank, right: summaryMoney(x.amount) })), 'Without bills and fixed costs.');
+  const moreSubs = y.subscriptions.slice(YEARLY_SUBSCRIPTIONS);
+  add('Subscriptions · ' + summaryMoney(y.subscriptionsTotal), y.subscriptions.slice(0, YEARLY_SUBSCRIPTIONS).map(x => ({ title: shownStore(x.merchant), meta: summaryCount(x.count, 'charge'), right: summaryMoney(x.total) })),
+    [moreSubs.length ? 'And ' + moreSubs.length + ' more, ' + summaryMoney(moreSubs.reduce((t, x) => t + x.total, 0)) + '.' : '',
+      y.subscriptionsBack >= 0.5 ? 'The total is what you paid less the ' + summaryMoney(y.subscriptionsBack) + ' others paid you back.' : ''].filter(Boolean).join(' '));
+
+  // habits
+  const peak = Math.max.apply(null, y.weekdays.map(w => w.average));
+  if (peak > 0) {
+    const facts = ['Typical day: ' + summaryMoney(y.typicalDay), y.quietDays + ' of ' + y.days + ' days without buying anything'].concat(y.highestDay
+      ? ['Highest day: ' + day(y.highestDay.day) + ', ' + summaryMoney(y.highestDay.amount) + (y.highestDay.merchant ? ' (' + shownStore(y.highestDay.merchant) + ')' : '')] : []);
+    rows.push(ekSection('Your days · day-to-day spending', '<div style="font-size:12px;color:' + EK.muted + ';margin:-4px 0 6px">What you bought on average each day of the week, in RD$, without bills or transfers.</div>' +
+      ekColumns(y.weekdays.map(w => ({ label: SUMMARY_DAYS[w.day], sub: summaryMoneyShort(w.average).replace('RD$', ''), value: w.average, highlight: w.average === peak }))) +
+      '<div style="font-size:13px;color:' + EK.text + ';padding-top:10px;line-height:1.6">' + facts.map(summaryEscape).join('<br>') + '</div>'));
+    T.push('', 'Your days:', ...facts.map(f => '  • ' + f));
+  }
+
+  // cards and banks
+  if (y.credits.length || y.banks.length) {
+    const maxBank = Math.max.apply(null, y.banks.map(b => b.amount).concat([1])), back = b => (y.credits.filter(c => c.bank === b)[0] || { amount: 0 }).amount;
+    const others = y.credits.filter(c => !y.banks.some(b => b.bank === c.bank));
+    const lines = ['Cashback credited: ' + summaryMoney(y.creditsTotal) + (y.missed >= 50 ? ' · ≈ ' + summaryMoney(y.missed) + ' more with the best card each time' : '')]
+      .concat(y.fees > 0 ? ['Bank fees and taxes you paid: ' + summaryMoney(y.fees)] : []);
+    rows.push(ekSection('Cards and banks', y.banks.map(b => ekBar(b.bank, b.amount / maxBank, '#7FA6E8', summaryMoney(b.amount), back(b.bank) ? summaryEscape(summaryMoney(back(b.bank)) + ' of cashback') : '')).join('') +
+      others.map(c => small(c.bank + ': ' + summaryMoney(c.amount) + ' of cashback')).join('') + '<div style="font-size:13px;color:' + EK.text + ';line-height:1.6">' + lines.map(summaryEscape).join('<br>') + '</div>'));
+    T.push('', 'Purchases by bank: ' + y.banks.map(b => b.bank + ' ' + summaryMoney(b.amount)).join(', '), ...lines);
+  }
+
+  // investments and savings, as Investment Years keeps them
+  if (iv) {
+    const pct = v => (v === null ? '' : summarySignedPctFine(v));
+    const waits = iv.note.replace(/\b(\d{4})-\d{2}-\d{2}\b/g, (d, of) => day(d) + ', ' + of);   // "2027-01-08" was cut in two lines at its hyphen
+    const known = iv.end !== null;
+    let inner = ekKpis([{ label: 'Value', value: known ? summaryUsdShort(iv.end) : '—', sub: iv.start !== null ? 'from ' + summaryUsdShort(iv.start) : 'a balance is missing' },
+      { label: 'Gain', value: iv.gain !== null ? (iv.gain >= 0.5 ? '+' : '') + summaryUsdShort(iv.gain) : '—', sub: iv.back !== null ? pct(iv.back) + ' · deposits left out' : 'deposits left out', tone: iv.gain > 0 ? 'good' : iv.gain < 0 ? 'bad' : null },
+      { label: 'Net deposits', value: summaryUsdShort(iv.deposits || 0), sub: 'dividends ' + summaryUsd(iv.dividends) }]);
+    const maxAccount = Math.max.apply(null, iv.accounts.map(a => a.value || 0).concat([1]));
+    inner += gap + iv.accounts.map(a => ekBar(a.account, (a.value || 0) / maxAccount, YEARLY_COLORS.invested, a.value === null ? '—' : summaryUsd(a.value),
+      summaryEscape(a.gain === null ? '' : summarySignedUsd(a.gain) + ' in the year' + (a.back === null ? '' : ' · ' + pct(a.back))))).join('');
+    if (iv.months.length >= 3) {
+      inner += '<div style="font-size:13px;color:' + EK.text + ';margin:4px 0 6px">Value at the end of each month, in US$</div>' + ekColumns(iv.months.map((m, i) => ({ label: SUMMARY_MONTHS[m.month],
+        sub: summaryUsdShort(m.value, iv.months.length <= 6).replace('US$', ''), value: m.value, highlight: i === iv.months.length - 1 })));
+    }
+    const held = iv.best.concat(iv.worst).map(p => ({ title: p.ticker, meta: p.account + (p.pct === null ? '' : ' · ' + summarySignedPct(p.pct) + ' since you bought it'), right: summarySignedUsd(p.result), rightTone: p.result > 0 ? 'good' : 'bad' }));
+    if (held.length) inner += '<div style="font-size:13px;color:' + EK.text + ';margin:14px 0 0">What you held: the ones that won and lost the most</div>' + ekList(held);
+    if (iv.realized !== null || iv.fees) inner += small([iv.realized !== null ? 'Sales: ' + summarySignedUsd(iv.realized) : '', iv.fees ? 'fees: ' + summaryUsd(iv.fees) : ''].filter(Boolean).join(' · '));
+    if (iv.note) inner += gap + ekNotes([{ tone: 'note', text: 'Not final yet. ' + waits + '.' }]);
+    rows.push(ekSection('Investments', inner));
+    T.push('', 'Investments: ' + (known ? summaryUsd(iv.end) : 'a balance is missing') + (iv.gain !== null ? ' · gain ' + summarySignedUsd(iv.gain) + (iv.back !== null ? ' (' + pct(iv.back) + ')' : '') : '') + ' · net deposits ' + summaryUsd(iv.deposits),
+      ...iv.accounts.map(a => '  • ' + a.account + ': ' + (a.value === null ? '—' : summaryUsd(a.value))));
+    if (iv.note) T.push('  Not final yet. ' + waits + '.');
+    if (iv.savings.length) {
+      const own = (v, cur) => (cur === 'DOP' ? summaryMoney(v) : summaryUsd(v));
+      const accounts = iv.savings.map(s => ({ title: s.account, meta: s.interest === null ? 'its interest is not known' : own(s.interest, s.cur) + ' of interest, after what was withheld', right: s.end === null ? '—' : own(s.end, s.cur) }));
+      rows.push(ekSection('Savings accounts', ekList(accounts) + (iv.all > 0 ? gap + ekTogether(iv, y.usdRate) : '')));
+      T.push('', 'Savings accounts:', ...accounts.map(x => '  • ' + x.title + ': ' + x.right + ' (' + x.meta + ')'));
+      if (iv.all > 0) T.push('', 'Investments and savings together: ' + summaryUsd(iv.all) + ', about ' + summaryMoney(iv.all * y.usdRate));
+    }
+  }
+
+  const recs = y.recommendations.length ? y.recommendations : [{ tone: 'good', text: 'Nothing to flag.' }];
+  rows.push(ekSection('For ' + (y.year + 1), ekNotes(recs)));
+  T.push('', 'For ' + (y.year + 1) + ':', ...recs.map(r => '  • ' + r.text));
+  const health = summaryDataHealth(y.lastRun, y.now || new Date());
+  rows.push('<tr><td style="padding:20px 28px 0"><div style="font-size:12px;color:' + ekTone(health.tone).fg + ';background:' + ekTone(health.tone).bg + ';border-radius:8px;padding:9px 12px">' + summaryEscape(health.text) + '</div></td></tr>');
+  const sheetName = opts.sheetName || 'the spreadsheet';
+  if (links.dashboard) T.push('', 'Open ' + sheetName + ': ' + links.dashboard);
+  const preheader = summaryMoney(y.perMonth) + ' a month' + (y.leftOver !== null ? ' · ' + summaryMoney(y.leftOver) + ' left over' : '') + (iv && iv.all !== null ? ' · ' + summaryUsd(iv.all) + ' invested and saved' : '');
+  const html = ekShell({ eyebrow: 'Yearly summary', title: 'Your ' + y.year + (y.running ? ', so far' : ''),
+    subtitle: (y.running ? 'Through ' + day(y.until) : 'January to December') + ' · amounts in DOP-equivalent', preheader: preheader, body: rows.join(''),
+    buttons: ekButtons([{ text: 'Open ' + sheetName + ' →', url: links.dashboard, primary: true }, { text: 'Transactions', url: links.transactions }]),
+    footer: 'Financial Tracker · amounts converted at the Dashboard\'s exchange rates of today. Turn this email off in 📊 Tracker › Setup Wizard.' });
+  return { subject: stripAstral(subject), html: toAsciiHtml(html), text: stripAstral(T.join('\n')), preheader: preheader };
+}
+
+/** The year the menu sends: the last complete one; the one running from December 25 on (Investment Years has it then), or when it is the first one. Pure. */
+function yearlySummaryYear(values, now) {
+  const todayKey = normalizeDateForCompare(now), year = Number(todayKey.slice(0, 4));
+  if (todayKey >= year + YEAR_TURN_FROM) return year;
+  return values.slice(1).some(r => r[TX_COL.DATE] && Number(normalizeDateForCompare(r[TX_COL.DATE]).slice(0, 4)) === year - 1) ? year - 1 : year;
+}
+
+/** The investments of the email, read from the sheets. */
+function yearlyInvestmentsData(year, usdRate) {
+  const listed = listedAccounts(), kinds = {};
+  listed.forEach(a => { kinds[accountKey(a.account)] = a.kind; });
+  return yearlyInvestments(year, readYearSheet(YEARS_SHEET, YEARS_HEADERS.length), readYearSheet(YEAR_POSITIONS_SHEET, YEAR_POSITIONS_HEADERS.length), readHistory(), { usdRate: usdRate, kinds: kinds });
+}
+
+/** Builds and sends the yearly email. Returns { to, subject }. */
+function deliverYearlySummary(now) {
+  refreshAutoDeductions();
+  const config = getConfig();
+  if (!config) throw new Error('Setup not completed.');
+  const ss = SpreadsheetApp.getActiveSpreadsheet(), sheet = ss.getSheetByName(TRANSACTIONS_SHEET), values = sheet ? sheet.getDataRange().getValues() : [[]];
+  const rates = readDashboardRates(ss), ref = now || new Date(), year = yearlySummaryYear(values, ref);
+  let investments = null, promotions = [];
+  try { investments = yearlyInvestmentsData(year, rates.USD); } catch (error) { Logger.log('Yearly summary, investments: ' + error); }
+  try { promotions = allPromotions(ss); } catch (error) { Logger.log('Promotions: ' + error); }
+  const mail = buildYearlySummaryEmail(computeYearlySummary(values, { today: ref, year: year, rates: rates, netIncomeDop: computeNetIncomeDop(config, rates),
+    cards: readDashboardCards(ss), promotions: promotions, investments: investments, lastRun: readLastRun(), now: ref }), { sheetName: ss.getName(), links: summaryLinks(ss) });
+  const to = config.notifyEmail || config.email;
+  GmailApp.sendEmail(to, mail.subject, mail.text, { htmlBody: mail.html, name: 'Financial Tracker' });
+  Logger.log('🎆 Yearly summary sent to ' + to + ' — ' + mail.subject);
+  return { to: to, subject: mail.subject };
+}
+
+/**
+ * Trigger handler. Apps Script has no yearly trigger: this one fires on the 17th of every month and only January's sends. An error is thrown
+ * again, so Google emails it: unlike the other summaries, there is no next one in a day or a month.
+ */
+function sendYearlySummary() {
+  const now = new Date();
+  if (now.getMonth() !== 0) return;
+  const config = getConfig();
+  if (!config || !config.notifyYearly) { Logger.log('Yearly summary is turned off — nothing sent.'); return; }
+  try { deliverYearlySummary(now); } catch (error) {
+    Logger.log('❌ Yearly summary failed: ' + error);
+    throw new Error('The yearly summary was not sent: ' + error + '. Send it from the 📊 Tracker menu, Send Yearly Summary Now.');
+  }
+}
+
+/** Menu "🎆 Send Yearly Summary Now" — even when the yearly email is off. */
+function sendYearlySummaryNow() {
+  if (!requireConfig()) return;
+  try {
+    const sent = deliverYearlySummary();
+    safeAlert('🎆 Sent to ' + sent.to + '\n' + sent.subject);
+  } catch (error) {
+    safeAlert('❌ Could not send the summary: ' + error);
+  }
 }

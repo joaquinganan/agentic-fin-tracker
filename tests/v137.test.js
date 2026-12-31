@@ -24,7 +24,7 @@ test('daily change: accounts added since the previous day are not gain (reported
   assert.deepEqual(b.added.sort(), ['Liquidity fund', 'Pension fund']);
   const email = h.ctx.buildDailySummaryEmail(h.ctx.computeDailySummary([new Array(14).fill('h')], { today: h.date(2026, 9, 29),
     rates: { USD: 60, EUR: 64, COP: 0.015 }, netIncomeDop: 80000, cards: [], investments: b }), { sheetName: 'T' }).html;
-  assert.ok(email.includes('+US$100.00') && email.includes('new account(s) not counted'));
+  assert.ok(email.includes('>+US$100<') && email.includes('new account(s) not counted'));   // v1.1.202: no cents in the tile
 });
 
 test('status colours are far from every category chip (ΔE ≥ 25) — reported: "uncategorized" looked like Electricity', () => {

@@ -100,7 +100,7 @@ test('the menu: in groups, nothing lost, Start here first and Reset System last 
     ['runGmailMonitor', 'openDateRangeDialog', 'recategorizeAllTransactionsPrompt', 'openSplitDialog'],
     ['openDashboard', 'openPromotions'],
     ['refreshInvestmentsNow', 'openValuationDialog', 'openPortfolioPasteDialog', 'openIbkrDialog'],
-    ['sendDailySummaryNow', 'sendMonthlySummaryNow'],
+    ['sendDailySummaryNow', 'sendMonthlySummaryNow', 'sendYearlySummaryNow'],
     ['openSetupWizard', '🖥️ Display size', 'toggleSettingsTabs', 'viewConfig'],
     ['resetSystem']]);
 });

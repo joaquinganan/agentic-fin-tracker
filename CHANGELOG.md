@@ -2,6 +2,49 @@
 
 Every release, newest first. Each entry says what was wrong, how it was found and what changed.
 
+### v1.1.202 (Dec 31, 2026) — transfers are not day-to-day spending; a yearly summary email; Year-end Positions easier to read
+- **Reported: transfers counted in the "day-to-day" spending of the daily email.** Money sent to someone with a category that isn't a fixed cost
+  (*Pets*, *Shopping & home*…) was compared with a typical day as if it were a purchase, and made the day "one of your highest". Those of the
+  60 days before raised the typical day too. Only transfers without a category were left out.
+- **Now day-to-day spending is what you buy** (`isDayToDay`): transfers, sent or received, still count in the day's and the month's totals and in their
+  category, but not in the typical day, the days called high, the big purchases named apart, the monthly email's calendar and its highest days.
+  The daily email says how much was not compared: *bills and fixed costs (…) and transfers (…) not compared*.
+- **The month's pace counts a transfer once**, instead of multiplying it by the days left, in both the emails and the Dashboard. Checked on nine months
+  of a real sheet, at six days of each: on average, the pace came closer to how the month ended at each of the six.
+- **New (asked): a yearly summary email**, on January 17, about the year that ended (`18_yearlySummary.gs`). Tick *Yearly* in the Setup Wizard, under the daily
+  and the monthly ones: it is off until you do. On the 17th because the last statements of December arrive until the middle of January; one still missing
+  doesn't hold it back, and it says which. **📊 Tracker › 🎆 Send Yearly Summary Now** sends it at once: the last complete year or, from December 25, the one ending, so far.
+  - *Where your net income went*: fixed costs, variable spending, invested, moved to savings, and the rest, in one bar. The income is today's setup for every month.
+  - Month by month, fixed and variable; the categories by group; each category in the twelve months; what changed against the year before or, without
+    one, the second half of the year against the first.
+  - Top stores and, apart, whom you sent the most money to, by the account it went to (Banesco writes one account in more than one way); the biggest purchases; the year's subscriptions, one line per company; your weekdays, your
+    typical day and your highest; cashback credited, what another of your cards would have added, and what the banks charged you.
+  - Investments and savings: value, gain, return, deposits, dividends, each account, the positions that won and lost the most, each savings account
+    and its interest. Read from Investment Years and Year-end Positions, not worked out again: the email never says another number.
+    *Investments and savings together* closes that part in a panel of its own (asked, on seeing the first one), with the share of each.
+  - Its charts are tables, as in the other emails: no pictures to load. A test keeps it under the size at which Gmail cuts a message.
+- **The daily email says how much of the portfolio's change is only the exchange rate.** A pension or a fund kept in pesos moves in dollars with the rate, and an
+  update later in the day values it again: the same day of the market read as a much larger loss in the second email. The change is the same as before; a line
+  under it says the part of the rate, the accounts it comes from and what everything else moved. Each update keeps the rate of its snapshot (`SNAPSHOT_RATES`),
+  so a statement that arrives that day is not taken for the rate. It needs the rate of two days: the first line comes the day after this version's first update.
+- **The daily email counts purchases and transfers apart**: *2 purchases · 3 transfers*, not *5 purchases*.
+- **The Investments tiles of the daily and monthly emails have no cents** from US$10 up: with them they were wider than a phone. The text version keeps them.
+- Codes of real charges and one amount that were in comments, a test and this file are invented now.
+- **Asked: Year-end Positions says the account and the Kind once**, where each group starts, and the year with the account. The other rows still have them, out of
+  sight (click a cell to see it), so filters, sorting and formulas work as before, and the account's color runs down its rows.
+
+### v1.1.201 (Dec 30, 2026) — the usual month can start over each January
+- **Asked: could the averages of fixed and variable spending start over with the year?** A usual month is the average of the year's other months that
+  have ended; from January to March, the last ones of the year before complete it (v1.1.174). That stays the default: without it, January has nothing
+  to compare with and February compares with a single month.
+- **Setup Wizard › Usual Month › *Start it over each January*** (*usualPerYear* in Configuration, off unless you tick it): only the year's own months
+  count, in the Dashboard, the Year tab and both emails at once. Nothing is stored: tick it or take it off at any time, and saving rebuilds the
+  Dashboard. It changes January to March only.
+- With no month to compare with, the Dashboard and the monthly email say *no other month this year yet* instead of RD$0. No bar turns red for it.
+- **The bills still to come don't start over:** the pace of January keeps counting the rent not paid yet, by the three months before. Without them it
+  would be too low.
+- *View Config* says which one is in use.
+
 ### v1.1.200 (Dec 30, 2026) — a transfer's category changed in Transactions stays; the savings accounts in Investment Years; a regression
 - **Reported: the category of some transfers, cleared in Transactions so their Custom Rule would apply, came back at the next Recategorize.**
   Purchases did change. Bank Transfers and Incoming Transfers show a copy of each transfer's category, and since v1.1.39 any difference
@@ -3149,7 +3192,7 @@ over 2026 to pick up the missing month-end days (dedup makes this safe).
   replaced by a space). Use the shorter, unaccented fragment that's actually stored (e.g. just
   the first name) as the Custom Rules keyword, not the fully-accented name.
 - **Currency detection broadened beyond USD/DOP.** A real POPULAR sample showed a transaction in
-  Colombian Pesos ("COP$587,720.00") that the old USD-vs-DOP-only check missed entirely,
+  Colombian Pesos ("COP$120,000.00") that the old USD-vs-DOP-only check missed entirely,
   defaulting it to DOP and risking it silently inflating DOP totals. `detectCurrencyFromMatch()`
   now captures whichever 2-3 letter code actually precedes the amount (DOP, USD, COP, EUR, ...).
 - **LAFISE transfers weren't found — a second real sender confirmed.** LAFISE sends consumption
