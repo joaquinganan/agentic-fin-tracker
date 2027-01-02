@@ -1,18 +1,18 @@
 {
  "version": 1,
- "updated": "2026-12-28",
+ "updated": "2027-01-02",
  "banks": {
   "BANESCO": {
    "published": "2026-12",
-   "checked": "2026-12-28"
+   "checked": "2027-01-02"
   },
   "BDI": {
    "published": "2026-12",
-   "checked": "2026-12-28"
+   "checked": "2027-01-02"
   },
   "LAFISE": {
    "published": "2026-12",
-   "checked": "2026-12-28"
+   "checked": "2027-01-02"
   }
  },
  "promotions": [
@@ -471,48 +471,6 @@
    "checked": "2026-12-28"
   },
   {
-   "id": "lafise-supermercados-2026-12",
-   "bank": "LAFISE",
-   "title": "Supermarkets",
-   "cards": [],
-   "categories": [
-    "Groceries"
-   ],
-   "merchants": [],
-   "rate": 0.2,
-   "days": [],
-   "from": "2026-12-23",
-   "until": "2026-12-24",
-   "min": null,
-   "minPer": null,
-   "cap": null,
-   "capPer": null,
-   "notes": "eligible cards, minimum and cap: see the rule (PDF)",
-   "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-supermercados-cena-de-navidad-diciembre-2026.pdf",
-   "checked": "2026-12-28"
-  },
-  {
-   "id": "lafise-salones-2026-12-a",
-   "bank": "LAFISE",
-   "title": "Beauty salons and barbershops",
-   "cards": [],
-   "categories": [
-    "Personal care"
-   ],
-   "merchants": [],
-   "rate": 0.2,
-   "days": [],
-   "from": "2026-12-23",
-   "until": "2026-12-24",
-   "min": null,
-   "minPer": null,
-   "cap": null,
-   "capPer": null,
-   "notes": "eligible cards, minimum and cap: see the rule (PDF)",
-   "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-salones-barberias-diciembre-2026.pdf",
-   "checked": "2026-12-28"
-  },
-  {
    "id": "lafise-salones-2026-12-b",
    "bank": "LAFISE",
    "title": "Beauty salons and barbershops",
@@ -531,7 +489,7 @@
    "capPer": null,
    "notes": "eligible cards, minimum and cap: see the rule (PDF)",
    "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-salones-barberias-diciembre-2026.pdf",
-   "checked": "2026-12-28"
+   "checked": "2027-01-02"
   },
   {
    "id": "lafise-merca-jumbo-2026-12",
@@ -552,7 +510,7 @@
    "capPer": null,
    "notes": "eligible cards, minimum and cap: see the rule (PDF)",
    "source": "https://www.lafise.com/blrd/web-resources/docs/reglamentos-de-promociones/reglamento-merca-jumbo-fin-de-ano-diciembre-2026.pdf",
-   "checked": "2026-12-28"
+   "checked": "2027-01-02"
   },
   {
    "bank": "BANESCO",
